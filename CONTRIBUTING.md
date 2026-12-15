@@ -18,6 +18,23 @@ dotnet build
 dotnet test tests/Eleris.XisfNet.Tests -c Release
 ```
 
+### Interoperability tests
+
+The tests in `tests/Eleris.XisfNet.Tests/Interop` check the library against the reference Python implementation of XISF (the `xisf`
+package) and python-lz4: files go both ways and are compared value for value. They need Python 3.12 or later and the pinned packages:
+
+```shell
+python -m venv .venv
+.venv/bin/pip install -r tests/Eleris.XisfNet.Tests/Interop/requirements.txt   # Windows: .venv\Scripts\pip
+XISFNET_PYTHON=.venv/bin/python dotnet test tests/Eleris.XisfNet.Tests -c Release --filter "FullyQualifiedName~Interop"
+```
+
+* `XISFNET_PYTHON` is the interpreter to run (default `python`).
+* `XISFNET_SKIP_INTEROP=1` skips these tests. Without it, a missing interpreter or package makes them **fail** with a message that says
+  what to install: they never pass silently. The `test` job of the CI skips them, the `interop` job runs them.
+* The Python side is `Interop/xisf_interop.py`. When the packages are updated (dependabot proposes it), change the versions in
+  `Interop/requirements.txt` and in [docs/compatibility.md](docs/compatibility.md) together.
+
 ## What a pull request needs
 
 * **Tests.** A change is finished when automated tests for it pass. A bug fix comes with a test that fails without it. For a

@@ -27,6 +27,8 @@ jobs:
         run: dotnet test tests/Eleris.XisfNet.Tests -c Release --no-build
         env:
           XISFNET_REQUIRE_LIBZSTD: "1"
+          # The comparisons with the Python implementation have a job of their own (interop).
+          XISFNET_SKIP_INTEROP: "1"
 
   docs:
     runs-on: ubuntu-latest
@@ -71,3 +73,22 @@ jobs:
           name: nuget-package
           path: artifacts/
           if-no-files-found: error
+
+  # Files written by Eleris.XisfNet are read by the Python implementation of XISF, and the other way round (issue #18).
+  interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r tests/Eleris.XisfNet.Tests/Interop/requirements.txt
+      - name: Build
+        run: dotnet build -c Release
+      - name: Test against the Python implementation (nothing may be skipped)
+        run: |
+          dotnet test tests/Eleris.XisfNet.Tests -c Release --no-build --filter "FullyQualifiedName~Eleris.XisfNet.Tests.Interop" | tee interop.log
+          grep -E "Failed: +0, Passed: +[1-9][0-9]*, Skipped: +0," interop.log

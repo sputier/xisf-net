@@ -40,6 +40,9 @@ jobs:
         run: dotnet build -c Release
       - name: Test
         run: dotnet test tests/Eleris.XisfNet.Tests -c Release --no-build
+        env:
+          # The comparisons with the Python implementation run in the interop job of the CI.
+          XISFNET_SKIP_INTEROP: "1"
       - name: Pack
         run: dotnet pack src/Eleris.XisfNet -c Release --no-build -o artifacts
       - name: Check the package and use it from a new project
