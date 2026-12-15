@@ -100,14 +100,16 @@ The samples are copied into the image. An image in memory holds at most 2 GB of 
 | Member | Attribute | Notes |
 | --- | --- | --- |
 | `ColorSpace` | `colorSpace` | `Gray` (default), `Rgb`, `CieLab`. RGB and CIE L\*a\*b\* need at least 3 channels; more channels are alpha channels. |
-| `Bounds` | `bounds` | The range of the values, `lower:upper`. Required by XISF for floating point images: `Create` sets 0 to 1 for them, and a floating point image without bounds is written with 0 to 1. |
-| `ImageType` | `imageType` | `Light`, `MasterDark`, `RejectionMapLow`..., kept as text |
-| `Offset` | `offset` | A pedestal, 0 by default |
+| `Bounds` | `bounds` | The range of the values, `lower:upper`. Required by XISF for `Float32` and `Float64` images: `Create` sets 0 to 1 for them, and such an image without bounds is written with 0 to 1. Complex images have no range: no bounds unless you set them. |
+| `ImageType` | `imageType` | Text, one of the values of section 11.5.2 to be saved: `Bias`, `Dark`, `Flat`, `Light`, `MasterBias`, `MasterDark`, `MasterFlat`, `MasterLight`, `DefectMap`, `RejectionMapHigh`, `RejectionMapLow`, `BinaryRejectionMapHigh`, `BinaryRejectionMapLow`, `SlopeMap`, `WeightMap` |
+| `Offset` | `offset` | A pedestal, 0 by default; at least 0 to be saved |
 | `Orientation` | `orientation` | `0`, `flip`, `90`, `90;flip`, `-90`, `-90;flip`, `180`, `180;flip` |
-| `Id`, `Uuid` | `id`, `uuid` | Kept as text |
+| `Id`, `Uuid` | `id`, `uuid` | Text. To be saved, an `Id` is `[_a-zA-Z][_a-zA-Z0-9]*` and unique among the images of the file, a `Uuid` the canonical text of a UUID |
 | `DataBlock` | `location`... | How the pixels were stored in the file read: location, byte order, checksum, compression |
 
 Other attributes and child elements that XISF 1.0 does not define are kept and written back as they were (see [Optional elements](#optional-elements)).
+
+Attributes read from a file are kept as they are, even when they break the rules of the specification. A save writes only what a conforming encoder may write: an `Id`, `Uuid`, `ImageType` or `Offset` outside the rules above makes it throw an `InvalidOperationException` that names the attribute and the section. Correct the value, or set it to null, before saving.
 
 ## Optional elements
 
@@ -118,9 +120,9 @@ An `Image` can carry six optional child elements. Each is a typed, immutable val
 | `ColorFilterArray` | `ColorFilterArray` | `XisfColorFilterArray`: `Pattern`, `Width`, `Height`, `Name` |
 | `Resolution` | `Resolution` | `XisfResolution`: `Horizontal`, `Vertical` (pixels per unit), `Unit` (`Inch` or `Centimeter`) |
 | `DisplayFunction` | `DisplayFunction` | `XisfDisplayFunction`: `Midtones`, `Shadows`, `Highlights`, `LowRange`, `HighRange` (an `XisfChannelValues` each: red, green, blue, luminance), `Name` |
-| `RgbWorkingSpace` | `RGBWorkingSpace` | `XisfRgbWorkingSpace`: `X`, `Y` (chromaticity of the primaries), `Luminance`, `Gamma` (`XisfGamma`: a number, or sRGB), `Name` |
+| `RgbWorkingSpace` | `RGBWorkingSpace` | `XisfRgbWorkingSpace`: `X`, `Y` (chromaticity of the primaries, relative to D50), `Luminance`, `Gamma` (`XisfGamma`: a number, or sRGB), `Name`. `FromPrimaries` derives `Luminance`; `Srgb` holds the values of the specification |
 | `IccProfile` | `ICCProfile` | `XisfIccProfile`: the bytes of the profile, in `Data` |
-| `Thumbnail` | `Thumbnail` | `XisfThumbnail`: a 2-D image of 8 or 16 bits per sample, `Width`, `Height`, `ChannelCount`, `ColorSpace`, `PixelStorage`, `Bounds`, `ReadPixels<T>()` |
+| `Thumbnail` | `Thumbnail` | `XisfThumbnail`: a 2-D image of 8 or 16 bits per sample, gray or RGB with at most one alpha channel, `Width`, `Height`, `ChannelCount`, `ColorSpace`, `PixelStorage`, `Bounds` (read only from files that have them), `ReadPixels<T>()` |
 
 ```csharp
 using var file = XisfFile.Open("raw.xisf");
@@ -158,13 +160,19 @@ Every value is validated when it is created and when it is read, so a value you 
 | `ICCProfile` | a data block of at least one byte, within `MaxBlockSize` (and the budget `MaxTotalDecodedBytes`) |
 | `Thumbnail` | `geometry` of the form `width:height:channels` (two dimensions), `sampleFormat` `UInt8` or `UInt16`, a color space that the channels allow, a data block of exactly the size of the geometry; within `MaxPixelCount` and `MaxBlockSize` |
 
-The data of the profile and of the thumbnail is read, with its checksum verified and decompressed, when the header is read, and counts against the limits of `XisfReadOptions`. A thumbnail is written like the pixels: attached, or inline when small, with the checksum and the compression of the save options.
+The data of the profile and of the thumbnail is read, with its checksum verified and decompressed, when the header is read, and counts against the limits of `XisfReadOptions`. A thumbnail is written like the pixels: attached, or embedded when small (never inline, as an image), with the checksum and the compression of the save options.
 
-An optional element that this version cannot interpret is not interpreted: it stays in `UnknownElements`, the matching property is null, and the element is written back exactly as it was. That is the case of an element that has an attribute or a child element the specification does not give it, or whose data is in another file (`location="path(...)"` or `url(...)`, a distributed unit, not read by this version), or compressed with a codec this version cannot decode. A second element of the same kind is kept the same way: the first is typed. The profile is written uncompressed; a thumbnail follows the compression of the save options. The bounds of a thumbnail must have the lower below the upper.
+What a save writes follows the specification:
+
+- `RGBWorkingSpace`: the luminance coefficients `Y` are not free parameters (section 8.5.4.1): they are derived from `x`, `y` and the D50 reference white, and written with six decimals. A space read with other coefficients is written with the derived ones; primaries that define no working space make the save throw an `InvalidOperationException`.
+- `ICCProfile`: the embedded profile flag (bit 0 of the flags of the profile header) is set, as section 11.7 requires; nothing else of the profile changes, and the `XisfIccProfile` you hold is not changed.
+- `Thumbnail`: no `bounds` attribute (section 11.12); the bounds of a thumbnail read from a file are not written back.
+
+An optional element that this version cannot interpret is not interpreted: it stays in `UnknownElements`, the matching property is null, and the element is written back exactly as it was. That is the case of an element that has an attribute or a child element the specification does not give it, or whose data is in another file (`location="path(...)"` or `url(...)`, which is not read with the header), or compressed with a codec this version cannot decode. A second element of the same kind is kept the same way: the first is typed. The profile is written uncompressed; a thumbnail follows the compression of the save options. The bounds of a thumbnail must have the lower below the upper.
 
 ## FITS keywords
 
-`FitsKeywords` holds the `FITSKeyword` elements of the image, in order. The value and the comment are kept as text, exactly as written: a string value keeps its single quotes, a number its digits. `UnquotedValue` gives the text of a string value.
+`FitsKeywords` holds the `FITSKeyword` elements of the image, in order. The value and the comment are kept as text, exactly as written: a string value keeps its single quotes, a number its digits. `UnquotedValue` gives the text of a string value. A save writes the names as section 11.6 wants them, without padding and in upper case, and the value of a `COMMENT` or `HISTORY` keyword empty: its text goes to the comment.
 
 ```csharp
 foreach (XisfFitsKeyword keyword in image.FitsKeywords)

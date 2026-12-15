@@ -29,7 +29,7 @@ public class WriterTests
         uint length = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(8));
         Assert.Equal(0u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(12)));
         string xml = Encoding.UTF8.GetString(bytes, 16, (int)length);
-        Assert.StartsWith("<?xml version=\"1.0\" encoding=\"utf-8\"?><!--", xml);
+        Assert.StartsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?><!--", xml);
         Assert.EndsWith("</xisf>", xml);
 
         var root = XDocument.Parse(xml).Root!;

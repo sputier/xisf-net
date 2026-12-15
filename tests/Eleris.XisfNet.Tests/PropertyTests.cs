@@ -121,6 +121,96 @@ public class PropertyTests
         Assert.Equal(new short[,] { { 1 }, { -2 } }, p.Get<short[,]>("M:M"));
     }
 
+    [Fact]
+    public void Integers_are_read_in_every_form_of_the_specification()
+    {
+        // Sections 8.3.1 and 8.3.2: decimal with a sign, and binary, octal and hexadecimal with their prefixes.
+        string body = "<Property id=\"A\" type=\"UInt16\" value=\"0xff39\"/><Property id=\"B\" type=\"Int32\" value=\"0b101\"/>"
+            + "<Property id=\"C\" type=\"UInt8\" value=\"0o17\"/><Property id=\"D\" type=\"Int64\" value=\" +45678 \"/>"
+            + "<Property id=\"E\" type=\"UInt64\" value=\"0XFFFFFFFFFFFFFFFF\"/><Property id=\"F\" type=\"Int8\" value=\"-128\"/>"
+            + "<Property id=\"G\" type=\"Complex\" value=\"(1,2)\"/>";
+        using var file = Raw.Read(Raw.File(body));
+        var p = file.Properties;
+        Assert.Equal((ushort)0xff39, p.Get<ushort>("A"));
+        Assert.Equal(5, p.Get<int>("B"));
+        Assert.Equal((byte)15, p.Get<byte>("C"));
+        Assert.Equal(45678L, p.Get<long>("D"));
+        Assert.Equal(ulong.MaxValue, p.Get<ulong>("E"));
+        Assert.Equal((sbyte)-128, p.Get<sbyte>("F"));
+        // Section 8.4.4.2: Complex is the alternate name of Complex64.
+        Assert.Equal(XisfPropertyType.Complex64, p.Find("G")!.Type);
+        Assert.Equal(new Complex(1, 2), p.Get<Complex>("G"));
+    }
+
+    [Theory]
+    [InlineData("Int8", "0xff")]
+    [InlineData("UInt8", "0x100")]
+    [InlineData("UInt32", "0b2")]
+    [InlineData("UInt32", "0o8")]
+    [InlineData("UInt32", "0x")]
+    [InlineData("UInt32", "-0x1")]
+    [InlineData("UInt64", "0x10000000000000000")]
+    public void Integers_out_of_their_type_or_form_are_refused(string type, string value)
+    {
+        var e = Assert.Throws<XisfException>(() => Raw.Read(Raw.File($"<Property id=\"A\" type=\"{type}\" value=\"{value}\"/>")));
+        Assert.Contains($"not a valid {type}", e.Message);
+    }
+
+    [Fact]
+    public void Non_finite_values_are_written_as_the_specification_recommends()
+    {
+        // Section 8.3.3: encoders should write NaN, +Inf and -Inf; decoders also accept nan, inf and -inf.
+        var file = new XisfFile();
+        file.Properties.Set("A:NaN", double.NaN);
+        file.Properties.Set("A:Inf", float.PositiveInfinity);
+        file.Properties.Set("A:MinusInf", double.NegativeInfinity);
+        string header = Raw.HeaderOf(Raw.Save(file));
+        Assert.Contains("id=\"A:NaN\" type=\"Float64\" value=\"NaN\"", header);
+        Assert.Contains("id=\"A:Inf\" type=\"Float32\" value=\"+Inf\"", header);
+        Assert.Contains("id=\"A:MinusInf\" type=\"Float64\" value=\"-Inf\"", header);
+        var read = Raw.Read(Raw.Save(file)).Properties;
+        Assert.True(double.IsNaN(read.Get<double>("A:NaN")));
+        Assert.Equal(float.PositiveInfinity, read.Get<float>("A:Inf"));
+        Assert.Equal(double.NegativeInfinity, read.Get<double>("A:MinusInf"));
+    }
+
+    [Fact]
+    public void Reserved_identifiers_get_the_type_of_the_specification()
+    {
+        // Sections 11.4 and 11.5.3: the reserved identifiers have fixed types.
+        var properties = new XisfPropertyCollection();
+        properties.Set("Instrument:Sensor:Temperature", -10.0).Set("Instrument:Camera:XBinning", 2).Set("Image:FrameNumber", 7)
+            .Set("XISF:CompressionLevel", 50).Set("Observation:Center:RA", 83.8f).Set("Custom:Value", -10.0);
+        Assert.Equal(XisfPropertyType.Float32, properties.Find("Instrument:Sensor:Temperature")!.Type);
+        Assert.Equal(-10f, properties.Get<float>("Instrument:Sensor:Temperature"));
+        Assert.Equal(XisfPropertyType.Int32, properties.Find("Instrument:Camera:XBinning")!.Type);
+        Assert.Equal(XisfPropertyType.UInt32, properties.Find("Image:FrameNumber")!.Type);
+        Assert.Equal(XisfPropertyType.Int32, properties.Find("XISF:CompressionLevel")!.Type);
+        Assert.Equal(XisfPropertyType.Float64, properties.Find("Observation:Center:RA")!.Type);
+        Assert.Equal(XisfPropertyType.Float64, properties.Find("Custom:Value")!.Type);
+
+        Assert.Throws<ArgumentException>(() => new XisfProperty("Instrument:ExposureTime", XisfPropertyType.Float64, 300.0));
+        Assert.Throws<ArgumentException>(() => new XisfProperty("XISF:Title", 5));
+        Assert.Throws<ArgumentException>(() => new XisfProperty("Image:FrameNumber", -1));
+        Assert.Throws<ArgumentException>(() => new XisfProperty("Instrument:ExposureTime", 1e300)); // beyond Float32
+        Assert.Equal(float.PositiveInfinity, new XisfProperty("Instrument:ExposureTime", double.PositiveInfinity).GetValue<float>());
+
+        // Read from a file with another type: kept as written.
+        using var file = Raw.Read(Raw.File("<Property id=\"Instrument:ExposureTime\" type=\"Float64\" value=\"300\"/>"));
+        Assert.Equal(XisfPropertyType.Float64, file.Properties.Find("Instrument:ExposureTime")!.Type);
+        Assert.Contains("type=\"Float64\"", Raw.HeaderOf(Raw.Save(file)));
+    }
+
+    [Fact]
+    public void A_string_in_a_value_attribute_is_read()
+    {
+        // Section 11.1.6 gives a String property no value attribute, but some writers use one: it is read when the element has no text.
+        using var file = Raw.Read(Raw.File("<Property id=\"A\" type=\"String\" value=\"M42\"/><Property id=\"B\" type=\"String\" value=\"x\">text</Property>"));
+        Assert.Equal("M42", file.Properties.Get<string>("A"));
+        Assert.Equal("text", file.Properties.Get<string>("B"));
+        Assert.DoesNotContain("value=", Raw.HeaderOf(Raw.Save(file)).Split("<Metadata")[0]);
+    }
+
     [Theory]
     [InlineData("<Property type=\"Int32\" value=\"1\"/>", "no id")]
     [InlineData("<Property id=\"A\" value=\"1\"/>", "type attribute")]
@@ -143,7 +233,7 @@ public class PropertyTests
     [Fact]
     public void A_property_whose_value_is_in_a_URL_needs_a_resolver()
     {
-        Assert.Throws<XisfExternalBlockException>(() => Raw.Read(Raw.File("<Property id=\"A\" type=\"F64Vector\" length=\"1\" location=\"url(http://example.com/a)\"/>")));
+        Assert.Throws<XisfExternalBlockException>(() => Raw.Read(Raw.HeaderFile("<Property id=\"A\" type=\"F64Vector\" length=\"1\" location=\"url(http://example.com/a)\"/>")));
     }
 
     [Fact]

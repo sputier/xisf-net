@@ -43,8 +43,8 @@ internal static class SampleFormats
         return null;
     }
 
-    public static bool IsFloatingPoint(XisfSampleFormat format) => format is XisfSampleFormat.Float32 or XisfSampleFormat.Float64
-        or XisfSampleFormat.Complex32 or XisfSampleFormat.Complex64;
+    /// <summary>Whether samples are real floating point numbers, whose images need bounds (section 11.5.1); complex images have no range.</summary>
+    public static bool IsReal(XisfSampleFormat format) => format is XisfSampleFormat.Float32 or XisfSampleFormat.Float64;
 
     public static bool TryParse(string text, out XisfSampleFormat format)
     {

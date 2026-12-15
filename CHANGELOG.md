@@ -39,3 +39,18 @@
   untrusted, invalid or cannot verify with a reason; trust in the key is decided by the caller (a key, or a trust validator);
   `XisfReadOptions.RequireValidSignature`; `XisfWriteOptions.Signing` signs a file on save with RSA or ECDSA, with checksums on every block.
   An enveloped `Signature` child of the root is no longer kept in `UnknownElements` nor written back: it signs the header read only.
+- Conformance with the XISF 1.0 specification, revision 2, checked section by section (new page `docs/standard-coverage.md`).
+  Distributed units: a header file (`.xish`) is the XML header alone; the index id of `path(...)`/`url(...)` is written `0x` and 16
+  hexadecimal digits and read as an unsigned integer in any form of section 8.3 (without prefix: decimal); a free block index element
+  is one whose position is 0; attached blocks are refused in a header file, and external blocks in a monolithic file. The header
+  starts with `encoding="UTF-8"`. The pixels of an image or a thumbnail are never written inline (embedded instead); the `compression`
+  and `subblocks` of an embedded block are written on its `Data` element, and its `checksum` and `byteOrder` are read from either
+  element. A compressed block without sub-blocks whose stored size equals its uncompressed size is read as stored. Integers are read in
+  binary, octal and hexadecimal; `NaN`, `+Inf` and `-Inf` are written; `Complex` is read as `Complex64`; a string in a `value`
+  attribute is read. A property created with a reserved identifier (`XISF:*`, `Instrument:*`, `Observation:*`...) gets the type of the
+  specification, and an explicit other type throws `ArgumentException`. A save throws `InvalidOperationException` for an image `id`,
+  `uuid`, `imageType` or `offset` outside the specification and for duplicate image ids; complex images get no default bounds; FITS
+  keyword names are written unpadded in upper case, `COMMENT` and `HISTORY` with an empty value; the luminance coefficients of an
+  `RGBWorkingSpace` are derived from the primaries and D50 (`XisfRgbWorkingSpace.FromPrimaries`; `Srgb` holds the D50 values of the
+  specification); the embedded profile flag of an ICC profile is set; a thumbnail has no `bounds` and at most one alpha channel, and
+  is gray or RGB.

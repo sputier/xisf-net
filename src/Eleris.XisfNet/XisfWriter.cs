@@ -107,7 +107,6 @@ internal static class XisfWriter
         Prepare(plan, options, cancellationToken);
         AddCompressionMetadata(plan);
         var (header, index) = LayoutDistributed(plan, options, blocksFileName);
-        headerOutput.Write(Preamble(header.Length));
         headerOutput.Write(header);
         headerOutput.Flush();
         blocksOutput.Write(index);
@@ -123,7 +122,6 @@ internal static class XisfWriter
         await PrepareAsync(plan, options, cancellationToken).ConfigureAwait(false);
         AddCompressionMetadata(plan);
         var (header, index) = LayoutDistributed(plan, options, blocksFileName);
-        await headerOutput.WriteAsync(Preamble(header.Length), cancellationToken).ConfigureAwait(false);
         await headerOutput.WriteAsync(header, cancellationToken).ConfigureAwait(false);
         await headerOutput.FlushAsync(cancellationToken).ConfigureAwait(false);
         await blocksOutput.WriteAsync(index, cancellationToken).ConfigureAwait(false);
@@ -277,9 +275,12 @@ internal static class XisfWriter
         if (options.Signing is not null) root.SetAttributeValue("id", options.Signing.RootId);
         var document = new XDocument(new XComment(Comment), root);
 
+        var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var image in file.Images)
         {
             if (image is null) throw new InvalidOperationException("XisfFile.Images holds a null image.");
+            if (image.Id is { } imageId && !ids.Add(imageId))
+                throw new InvalidOperationException($"Two images have the id '{Shorten(imageId)}': it must be unique in the unit (section 11.5.2).");
             var request = image.Compression ?? options.Compression;
             // The properties, the thumbnail and the profile of an image follow its compression.
             var element = ImageElement(image, blocks, BlockAdder(request));
@@ -354,12 +355,14 @@ internal static class XisfWriter
 
     private static XElement ImageElement(XisfImage image, List<Block> blocks, Action<XElement, byte[], int> addBlock)
     {
+        CheckImage(image);
         var e = new XElement(XisfNames.Ns + "Image");
         foreach (var attribute in image.UnknownAttributes) e.SetAttributeValue(attribute.Name, attribute.Value);
         var invariant = CultureInfo.InvariantCulture;
         e.SetAttributeValue("geometry", string.Join(':', image.Dimensions.Append(image.ChannelCount).Select(d => d.ToString(invariant))));
         e.SetAttributeValue("sampleFormat", image.SampleFormat.ToString());
-        var bounds = image.Bounds ?? (SampleFormats.IsFloatingPoint(image.SampleFormat) ? new XisfBounds(0, 1) : null);
+        // Section 11.5.1: bounds are required for real floating point images; complex images have no representable range.
+        var bounds = image.Bounds ?? (SampleFormats.IsReal(image.SampleFormat) ? new XisfBounds(0, 1) : null);
         if (bounds is { } b) e.SetAttributeValue("bounds", Number(b.Lower) + ":" + Number(b.Upper));
         e.SetAttributeValue("colorSpace", SampleFormats.ColorSpaceName(image.ColorSpace));
         if (image.PixelStorage == XisfPixelStorage.Normal) e.SetAttributeValue("pixelStorage", "Normal");
@@ -370,8 +373,10 @@ internal static class XisfWriter
         if (image.Uuid is not null) e.SetAttributeValue("uuid", image.Uuid);
 
         foreach (var keyword in image.FitsKeywords)
-            e.Add(new XElement(XisfNames.Ns + "FITSKeyword",
-                new XAttribute("name", keyword.Name), new XAttribute("value", keyword.Value), new XAttribute("comment", keyword.Comment)));
+        {
+            var (name, value, comment) = FitsKeywordAttributes(keyword);
+            e.Add(new XElement(XisfNames.Ns + "FITSKeyword", new XAttribute("name", name), new XAttribute("value", value), new XAttribute("comment", comment)));
+        }
         foreach (var property in image.Properties)
             e.Add(PropertyCodec.ToElement(property, addBlock));
         OptionalElements.Write(e, image, addBlock);
@@ -384,6 +389,47 @@ internal static class XisfWriter
     }
 
     private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
+
+    /// <summary>The values of the <c>imageType</c> attribute (section 11.5.2).</summary>
+    internal static readonly IReadOnlySet<string> ImageTypes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Bias", "Dark", "Flat", "Light", "MasterBias", "MasterDark", "MasterFlat", "MasterLight", "DefectMap",
+        "RejectionMapHigh", "RejectionMapLow", "BinaryRejectionMapHigh", "BinaryRejectionMapLow", "SlopeMap", "WeightMap",
+    };
+
+    /// <summary>
+    /// Refuses the attributes of an image that a conforming encoder cannot write (section 11.5): a reader keeps them as they were read, so a
+    /// file that breaks these rules can be read, but not written back before they are corrected.
+    /// </summary>
+    private static void CheckImage(XisfImage image)
+    {
+        if (image.Id is { } id && !XisfImage.IsValidId(id))
+            throw new InvalidOperationException($"The image id '{Shorten(id)}' is not valid: XISF requires [_a-zA-Z][_a-zA-Z0-9]* (section 11.5.2).");
+        if (image.Uuid is { } uuid && !Guid.TryParseExact(uuid, "D", out _))
+            throw new InvalidOperationException($"The image uuid '{Shorten(uuid)}' is not a UUID in its canonical text form (section 11.5.2).");
+        if (image.ImageType is { } type && !ImageTypes.Contains(type))
+            throw new InvalidOperationException(
+                $"The image type '{Shorten(type)}' is not one of XISF 1.0 (section 11.5.2): {string.Join(", ", ImageTypes)}.");
+        if (!(image.Offset >= 0 && double.IsFinite(image.Offset)))
+            throw new InvalidOperationException($"The image offset {image.Offset.ToString(CultureInfo.InvariantCulture)} must be a finite number of at least 0 (section 11.5.2).");
+    }
+
+    private static string Shorten(string text) => text.Length <= 64 ? text : text[..64] + "...";
+
+    /// <summary>
+    /// The attributes of a FITS keyword as section 11.6 wants them: the name without padding and in upper case, and the value of
+    /// <c>COMMENT</c> and <c>HISTORY</c> keywords empty, their text in the comment.
+    /// </summary>
+    internal static (string Name, string Value, string Comment) FitsKeywordAttributes(XisfFitsKeyword keyword)
+    {
+        string name = keyword.Name.Trim().ToUpperInvariant();
+        if (name is "COMMENT" or "HISTORY" && keyword.Value.Length > 0)
+        {
+            string text = keyword.Value.Trim();
+            return (name, "", keyword.Comment.Length == 0 ? text : text + " " + keyword.Comment);
+        }
+        return (name, keyword.Value, keyword.Comment);
+    }
 
     /// <summary>
     /// Copies an element that the library does not interpret. Its attached blocks, and those of its descendants, are written again at
@@ -572,7 +618,8 @@ internal static class XisfWriter
             block.Id = id;
             block.Position = Align(offset, options);
             offset = checked(block.Position + block.Size);
-            block.Element.SetAttributeValue("location", FormattableString.Invariant($"path({ExternalPaths.HeaderDirectory}/{blocksFileName}):{id:x}"));
+            // Section 10.3: the index id is an unsigned integer, "represented as a hexadecimal number" with its 0x prefix.
+            block.Element.SetAttributeValue("location", FormattableString.Invariant($"path({ExternalPaths.HeaderDirectory}/{blocksFileName}):0x{id:x16}"));
             entries.Add((id, block.Position, block.Size, block.UncompressedSize));
         }
         return (SignedHeader(plan, options), BlocksFile.Header(entries));
@@ -588,41 +635,49 @@ internal static class XisfWriter
     private static long Align(long offset, XisfWriteOptions options) =>
         checked((offset + options.BlockAlignment - 1) / options.BlockAlignment * options.BlockAlignment);
 
-    /// <summary>Writes the checksum, compression and byte order of every block, and the bytes of the blocks small enough to be inline.</summary>
+    /// <summary>
+    /// Writes the checksum, compression and byte order of every block, and the bytes of the blocks small enough to be in the header. A block
+    /// in the header is inline, unless its element has child elements, or is an image or a thumbnail, whose pixels cannot be inline (section
+    /// 11.5): it is then embedded, in a <c>Data</c> child that carries the <c>compression</c> and <c>subblocks</c> attributes (section 10.6).
+    /// </summary>
     private static void SetBlockAttributes(Plan plan, XisfWriteOptions options)
     {
         foreach (var block in plan.Blocks)
         {
             var e = block.Element;
             if (block.Checksum is not null) e.SetAttributeValue("checksum", Checksums.Name(options.Checksum) + ":" + block.Checksum);
-            if (block.StoredCompression is { } stored)
-            {
-                e.SetAttributeValue("compression", stored.Compression);
-                e.SetAttributeValue("subblocks", stored.Subblocks);
-            }
             if (block.StoredByteOrder == XisfByteOrder.BigEndian) e.SetAttributeValue("byteOrder", "big");
-            if (block.Compression is not null)
-            {
-                e.SetAttributeValue("compression", block.Compression.Format());
-                e.SetAttributeValue("subblocks", block.Compression.FormatSubblocks());
-            }
+            (string Compression, string? Subblocks)? compression =
+                block.Compression is not null ? (block.Compression.Format(), block.Compression.FormatSubblocks()) : block.StoredCompression;
             if (block.Data is not null && block.Size <= options.MaxInlineBlockSize)
             {
                 block.Inline = true;
                 string text = Convert.ToBase64String(block.Data);
-                if (e.HasElements)
+                if (e.HasElements || XisfNames.Is(e, "Image") || XisfNames.Is(e, "Thumbnail"))
                 {
                     e.SetAttributeValue("location", "embedded");
-                    e.Add(new XElement(XisfNames.Ns + "Data", new XAttribute("encoding", "base64"), text));
+                    var data = new XElement(XisfNames.Ns + "Data", new XAttribute("encoding", "base64"));
+                    if (compression is { } c)
+                    {
+                        data.SetAttributeValue("compression", c.Compression);
+                        data.SetAttributeValue("subblocks", c.Subblocks);
+                    }
+                    data.Add(text);
+                    e.Add(data);
+                    continue;
                 }
-                else
-                {
-                    e.SetAttributeValue("location", "inline:base64");
-                    e.Add(new XText(text));
-                }
+                e.SetAttributeValue("location", "inline:base64");
+                e.Add(new XText(text));
+            }
+            if (compression is { } d)
+            {
+                e.SetAttributeValue("compression", d.Compression);
+                e.SetAttributeValue("subblocks", d.Subblocks);
             }
         }
     }
+
+    private static ReadOnlySpan<byte> XmlDeclaration => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"u8;
 
     private static byte[] Serialize(XDocument document)
     {
@@ -631,8 +686,11 @@ internal static class XisfWriter
             Encoding = new UTF8Encoding(false),
             Indent = false,
             NewLineHandling = NewLineHandling.Entitize,
+            // The writer of the system declares "utf-8"; section 9.5 requires the header to begin with this exact declaration.
+            OmitXmlDeclaration = true,
         };
         using var stream = new MemoryStream();
+        stream.Write(XmlDeclaration);
         try
         {
             using (var writer = XmlWriter.Create(stream, settings))

@@ -288,14 +288,16 @@ public class DataBlockTests
     public void Codecs_not_supported_yet_and_unreachable_external_blocks_fail_when_the_data_is_read_not_when_the_file_is_opened()
     {
         using var opened = XisfFile.Open(new MemoryStream(Raw.File(
-            "<Image geometry=\"2:2:1\" sampleFormat=\"UInt16\" location=\"attachment:2048:8\" compression=\"lzma:8\"/>"
-            + "<Image geometry=\"2:2:1\" sampleFormat=\"UInt16\" location=\"path(@header_dir/data.xisb):0\"/>", (2048, Pixels))));
+            "<Image geometry=\"2:2:1\" sampleFormat=\"UInt16\" location=\"attachment:2048:8\" compression=\"lzma:8\"/>", (2048, Pixels))));
         Assert.Throws<NotSupportedException>(() => opened.Images[0].ReadPixels<ushort>());
-        Assert.Equal(XisfBlockLocation.Path, opened.Images[1].DataBlock!.Location);
-        Assert.Equal("@header_dir/data.xisb", opened.Images[1].DataBlock!.Reference);
-        Assert.Equal(0UL, opened.Images[1].DataBlock!.BlockIndexId);
+        // External blocks are in header files (section 10.2).
+        using var distributed = XisfFile.Open(new MemoryStream(Raw.HeaderFile(
+            "<Image geometry=\"2:2:1\" sampleFormat=\"UInt16\" location=\"path(@header_dir/data.xisb):0\"/>")));
+        Assert.Equal(XisfBlockLocation.Path, distributed.Images[0].DataBlock!.Location);
+        Assert.Equal("@header_dir/data.xisb", distributed.Images[0].DataBlock!.Reference);
+        Assert.Equal(0UL, distributed.Images[0].DataBlock!.BlockIndexId);
         // Read from a stream, the header has no directory to resolve the path against.
-        Assert.Throws<XisfExternalBlockException>(() => opened.Images[1].ReadPixels<ushort>());
+        Assert.Throws<XisfExternalBlockException>(() => distributed.Images[0].ReadPixels<ushort>());
     }
 
     [Fact]

@@ -41,7 +41,7 @@ public class DistributedTests
     }
 
     /// <summary>A header file: the inside of the xisf element, without attached blocks.</summary>
-    private static byte[] Header(string body) => Raw.File(body);
+    private static byte[] Header(string body) => Raw.HeaderFile(body);
 
     private static string Image(string location, string extra = "") =>
         $"<Image geometry=\"2:2:1\" sampleFormat=\"UInt16\" location=\"{location}\"{extra}/>";
@@ -96,12 +96,12 @@ public class DistributedTests
 
         Assert.Equal(new[] { "m42.xisb", "m42.xish" }, Directory.GetFiles(folder.Path).Select(Path.GetFileName).Order().ToArray());
         byte[] xish = File.ReadAllBytes(header);
-        Assert.Equal("XISF0100"u8.ToArray(), xish[..8]);
-        Assert.Equal(xish.Length, 16 + (int)BinaryPrimitives.ReadUInt32LittleEndian(xish.AsSpan(8)));
+        // Section 9.3: a header file holds only the XML header, which begins with the XML declaration.
+        Assert.StartsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?>", Encoding.UTF8.GetString(xish));
         var root = XDocument.Parse(Raw.HeaderOf(xish)).Root!;
         var locations = root.Descendants().Select(e => (string?)e.Attribute("location")).Where(l => l is not null && l.StartsWith("path(")).ToList();
         Assert.Equal(3, locations.Count); // two images and the vector property; the small ones are inline
-        Assert.All(locations, l => Assert.Matches(@"^path\(@header_dir/m42\.xisb\):[0-9a-f]+$", l));
+        Assert.All(locations, l => Assert.Matches(@"^path\(@header_dir/m42\.xisb\):0x[0-9a-f]{16}$", l));
         Assert.Equal(3, locations.Distinct().Count());
 
         byte[] xisb = File.ReadAllBytes(folder.File("m42.xisb"));
@@ -276,16 +276,98 @@ public class DistributedTests
         string absolute = new XText(folder.File("raw.bin")).ToString();
         File.WriteAllBytes(folder.File("u.xish"), Header(
             Image("path(@header_dir/raw.bin)") + Image("path(raw.bin)") + Image("path(sub/raw.bin)") + Image(@"path(@header_dir\sub\raw.bin)")
-            + Image($"path({absolute})") + Image("path(@header_dir/data.xisb):1f") + Image("path(@header_dir/data.xisb):0x1F")
-            + Image("path(data.xisb):ABCDEF0123")));
+            + Image($"path({absolute})") + Image("path(@header_dir/data.xisb):0x1f") + Image("path(@header_dir/data.xisb):31")
+            + Image("path(data.xisb):0xABCDEF0123")));
 
         using var file = XisfFile.Open(folder.File("u.xish"));
         Assert.Equal(8, file.Images.Count);
         foreach (var image in file.Images) Assert.Equal(new ushort[] { 1, 2, 3, 4 }, image.ReadPixels<ushort>());
         Assert.Null(file.Images[0].DataBlock!.BlockIndexId);
         Assert.Equal(0x1fUL, file.Images[5].DataBlock!.BlockIndexId);
-        Assert.Equal("path(@header_dir/data.xisb):1f", file.Images[5].DataBlock!.ToString());
+        Assert.Equal("path(@header_dir/data.xisb):0x1f", file.Images[5].DataBlock!.ToString());
+        Assert.Equal(0x1fUL, file.Images[6].DataBlock!.BlockIndexId);
         Assert.Equal(0xabcdef0123UL, file.Images[7].DataBlock!.BlockIndexId);
+    }
+
+    [Fact]
+    public void An_index_id_without_prefix_is_decimal()
+    {
+        // Section 10.3: the id is an unsigned integer in a form of section 8.3; without prefix, a decimal number.
+        using var folder = new TempFolder();
+        File.WriteAllBytes(folder.File("d.xisb"), Xisb((0x10, Small), (10, [9, 0, 9, 0, 9, 0, 9, 0])));
+        File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(@header_dir/d.xisb):10") + Image("path(@header_dir/d.xisb):0x10")));
+        var file = XisfFile.Read(folder.File("u.xish"));
+        Assert.Equal(new ushort[] { 9, 9, 9, 9 }, file.Images[0].ReadPixels<ushort>());
+        Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[1].ReadPixels<ushort>());
+    }
+
+    [Theory]
+    [InlineData("1f")]
+    [InlineData("ABCDEF0123")]
+    [InlineData("0x")]
+    [InlineData("0b1f")]
+    [InlineData("0o9")]
+    [InlineData("0x10000000000000000")]
+    [InlineData("10000000000000000f")]
+    [InlineData("18446744073709551616")]
+    public void Malformed_index_ids_are_refused(string id)
+    {
+        var e = Assert.Throws<XisfException>(() => XisfFile.Read(new MemoryStream(Header(Image($"path(@header_dir/d.xisb):{id}")))));
+        Assert.Contains("index id", e.Message);
+    }
+
+    [Fact]
+    public void A_block_of_id_0_is_found_and_a_free_element_is_skipped_whatever_it_holds()
+    {
+        // Section 9.4: position 0 marks a free element; an id of 0 is an ordinary id.
+        var xisb = new byte[300];
+        "XISB0100"u8.CopyTo(xisb);
+        Node(xisb, 16, 2, 0);
+        Element(xisb, 32, 0, 200, Small.Length, 0);
+        Element(xisb, 72, 5, 0, 77, 99);
+        Small.CopyTo(xisb, 200);
+        using var folder = new TempFolder();
+        File.WriteAllBytes(folder.File("d.xisb"), xisb);
+        File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(@header_dir/d.xisb):0x0") + Image("path(@header_dir/d.xisb):5")));
+        using var file = XisfFile.Open(folder.File("u.xish"));
+        Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[0].ReadPixels<ushort>());
+        Assert.Contains("no element with the id 5", Assert.Throws<XisfException>(() => file.Images[1].ReadPixels<ushort>()).Message);
+    }
+
+    [Fact]
+    public void A_header_file_may_start_with_a_byte_order_mark_and_is_bounded_by_MaxHeaderSize()
+    {
+        using var folder = new TempFolder();
+        File.WriteAllBytes(folder.File("d.xisb"), Xisb((1, Small)));
+        byte[] header = Header(Image("path(@header_dir/d.xisb):1"));
+        File.WriteAllBytes(folder.File("u.xish"), [0xEF, 0xBB, 0xBF, .. header]);
+        Assert.Equal(new ushort[] { 1, 2, 3, 4 }, XisfFile.Read(folder.File("u.xish")).Images[0].ReadPixels<ushort>());
+
+        File.WriteAllBytes(folder.File("u.xish"), header);
+        Assert.Single(XisfFile.Read(folder.File("u.xish"), new XisfReadOptions { MaxHeaderSize = header.Length }).Images);
+        var e = Assert.Throws<XisfLimitExceededException>(() => XisfFile.Read(folder.File("u.xish"), new XisfReadOptions { MaxHeaderSize = header.Length - 1 }));
+        Assert.Equal("MaxHeaderSize", e.LimitName);
+    }
+
+    [Fact]
+    public void A_monolithic_file_cannot_have_external_blocks()
+    {
+        // Sections 9.2 and 10.2: data that starts with XISF0100 is a monolithic file, whatever its name, and has no external blocks.
+        using var folder = new TempFolder();
+        File.WriteAllBytes(folder.File("d.xisb"), Xisb((0x1f, Small)));
+        File.WriteAllBytes(folder.File("u.xish"), Raw.File(Image("path(@header_dir/d.xisb):0x1f")));
+        var e = Assert.Throws<XisfException>(() => XisfFile.Read(folder.File("u.xish")));
+        Assert.Contains("section 10.2", e.Message);
+    }
+
+    [Fact]
+    public void A_header_file_cannot_have_attached_blocks()
+    {
+        // Section 10.1: attached blocks do not occur in a distributed unit.
+        using var folder = new TempFolder();
+        File.WriteAllBytes(folder.File("u.xish"), Header(Image("attachment:0:8")));
+        var e = Assert.Throws<XisfException>(() => XisfFile.Read(folder.File("u.xish")));
+        Assert.Contains("header file cannot have attached blocks", e.Message);
     }
 
     [Fact]
@@ -351,7 +433,9 @@ public class DistributedTests
 
     [Theory]
     [InlineData("path(raw.bin):xyz")]
-    [InlineData("path(raw.bin):12345678901234567")]
+    [InlineData("path(raw.bin):123456789012345678901")]
+    [InlineData("path(raw.bin):0x10000000000000000")]
+    [InlineData("path(raw.bin):-1")]
     [InlineData("path(raw.bin):")]
     [InlineData("path(raw.bin)x")]
     [InlineData("path(raw.bin")]
@@ -527,7 +611,9 @@ public class DistributedTests
         data.Add("truncated", Make(200, b => Node(b, 16, uint.MaxValue, 0)));
         data.Add("beyond the end", Make(200, b => { Node(b, 16, 1, 0); Element(b, 32, 1, 150, 51, 0); }));
         data.Add("beyond the end", Make(200, b => { Node(b, 16, 1, 0); Element(b, 32, 1, long.MaxValue, long.MaxValue, 0); }));
-        data.Add("beyond the end", Make(200, b => { Node(b, 16, 1, 0); BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(48), ulong.MaxValue); BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(56), 8); BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(32), 1); }));
+        data.Add("beyond the end", Make(200, b => { Node(b, 16, 1, 0); BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(40), 8); BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(48), ulong.MaxValue); BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(56), 8); BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(32), 1); }));
+        // Section 9.4: an element at position 0 is free, whatever its id: it describes no block.
+        data.Add("no element with the id", Make(200, b => { Node(b, 16, 1, 0); Element(b, 32, 1, 0, 0, 0); }));
         data.Add("inside the file header", Make(200, b => { Node(b, 16, 1, 0); Element(b, 32, 1, 4, 8, 0); }));
         data.Add("no element with the id", Make(200, b => { Node(b, 16, 1, 0); Element(b, 32, 2, 100, 8, 0); }));
         data.Add("several elements", Make(200, b => { Node(b, 16, 2, 0); Element(b, 32, 1, 100, 8, 0); Element(b, 72, 1, 120, 8, 0); }));

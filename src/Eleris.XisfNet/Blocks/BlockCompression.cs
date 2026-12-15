@@ -133,7 +133,8 @@ internal sealed class BlockCompression
         var output = new byte[UncompressedSize];
         if (Subblocks is null)
         {
-            codec.Decompress(stored, output);
+            // A block without sub-blocks is one sub-block (section 10.6.1): stored as it is when its two lengths are equal.
+            DecompressSubblock(codec, stored, output);
         }
         else
         {

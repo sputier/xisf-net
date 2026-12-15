@@ -5,8 +5,7 @@ namespace Eleris.XisfNet.Blocks;
 /// <summary>
 /// The XISF data blocks file (<c>.xisb</c>) of a distributed unit: a file header, a block index, and the blocks.
 /// <para>
-/// The layout, all integers little-endian, as this library reads the XISF 1.0 specification (its page could not be checked byte by byte
-/// when this was written; the reader is tolerant where it can be):
+/// The layout of section 9.4 of the XISF 1.0 specification, all integers little-endian:
 /// </para>
 /// <list type="bullet">
 /// <item>File header, 16 bytes: the signature <c>XISB0100</c>, then 8 reserved bytes (written as zeros, ignored on read).</item>
@@ -14,7 +13,8 @@ namespace Eleris.XisfNet.Blocks;
 /// elements, uint32; 4 reserved bytes; the position of the next node from the start of the file, uint64, 0 for the last node), then
 /// its elements.</item>
 /// <item>Element, 40 bytes: the unique id of the block (uint64), its position from the start of the file (uint64), its length (uint64),
-/// its uncompressed length (uint64, 0 when not compressed), 8 reserved bytes. An element whose id is 0 is free: it describes no block.</item>
+/// its uncompressed length (uint64, 0 when not compressed), 8 reserved bytes. An element whose position is 0 is free: it describes no block,
+/// and its length and uncompressed length are 0.</item>
 /// </list>
 /// <para>
 /// A file is untrusted: the number of nodes and elements is bounded by <see cref="XisfReadOptions.MaxBlockIndexElements"/>, a node
@@ -113,11 +113,12 @@ internal static class BlocksFile
             {
                 var element = bytes.AsSpan(i, ElementSize);
                 ulong id = BinaryPrimitives.ReadUInt64LittleEndian(element);
-                if (id == 0) continue; // a free element
                 var entry = new Entry(
                     BinaryPrimitives.ReadUInt64LittleEndian(element[8..]),
                     BinaryPrimitives.ReadUInt64LittleEndian(element[16..]),
                     BinaryPrimitives.ReadUInt64LittleEndian(element[24..]));
+                // Section 9.4: a free element has a position of 0. Its id is a placeholder: it does not count as a duplicate.
+                if (entry.Position == 0) continue;
                 if (!entries.TryAdd(id, entry)) duplicates.Add(id);
             }
 

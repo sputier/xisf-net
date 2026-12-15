@@ -13,6 +13,9 @@ internal sealed record ResolvedBlock(ByteSource Source, long Position, long Size
 /// </summary>
 internal sealed class BlockResources(string? headerDirectory, XisfReadOptions options) : IDisposable
 {
+    /// <summary>Whether the header is the one of a monolithic file, where external blocks do not occur (section 10.2).</summary>
+    public bool Monolithic { get; set; }
+
     /// <summary>A resource, by key: opened at most once at a time, under its gate.</summary>
     private sealed class Entry(string name)
     {

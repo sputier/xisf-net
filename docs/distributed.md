@@ -14,18 +14,18 @@ using (var file = XisfFile.Open("m42.xish"))
 }
 ```
 
-A header file has the structure of a monolithic file: the signature `XISF0100`, the length of its header, a reserved field and the XML header. Its blocks are found through the `location` attribute of each element:
+A header file holds the XML header and nothing else (section 9.3 of the specification): it starts with `<?xml version="1.0" encoding="UTF-8"?>`, without the binary preamble of a monolithic file. Data that starts with the signature `XISF0100` is a monolithic file, whatever its name, and a monolithic file cannot have `path(...)` or `url(...)` blocks (section 10.2). A header file cannot have attached blocks (`attachment:...`, section 10.1): one that does is refused. Its blocks are found through the `location` attribute of each element:
 
 | Location | Where the bytes are |
 | --- | --- |
-| `path(@header_dir/m42.xisb):1f` | The block of id `1f` in the block index of the data blocks file `m42.xisb`, in the directory of the header |
+| `path(@header_dir/m42.xisb):0x1f` | The block of id 0x1f (31) in the block index of the data blocks file `m42.xisb`, in the directory of the header |
 | `path(@header_dir/raw/m42.bin)` | The whole file `raw/m42.bin`, in the directory of the header |
-| `path(raw/m42.bin)` | The same: a relative path is relative to the directory of the header |
-| `path(/data/m42.xisb):1f` | An absolute path: read only from an allowed directory (see [below](#paths-allowed)) |
-| `url(https://example.com/m42.xisb):1f` | A block of a data blocks file at a URL, fetched by your resolver (see [URLs](#urls)) |
+| `path(raw/m42.bin)` | The same. Not a form of the specification, which writes relative paths with `@header_dir/`: read for tolerance, never written |
+| `path(/data/m42.xisb):0x1f` | An absolute path: read only from an allowed directory (see [below](#paths-allowed)) |
+| `url(https://example.com/m42.xisb):0x1f` | A block of a data blocks file at a URL, fetched by your resolver (see [URLs](#urls)) |
 | `url(https://example.com/m42.bin)` | A whole resource at a URL |
 
-The index id after the parentheses is the unique id of the block in the block index, in hexadecimal (a `0x` prefix is accepted). `XisfDataBlock` gives the `Location` (`Path` or `Url`), the `Reference` between the parentheses and the `BlockIndexId`; its `Position` is 0 and its `Size` -1, since the block is placed in its own file. The `byteOrder`, `checksum` and `compression` attributes work as for any block: a compressed block is decompressed, a checksum is verified.
+The index id after the parentheses is the unique id of the block in the block index. Section 10.3 makes it an unsigned integer in the plain text forms of section 8.3, "represented as a hexadecimal number": the library writes `0x` and 16 hexadecimal digits, and reads the hexadecimal, decimal, octal (`0o`) and binary (`0b`) forms. An id without prefix is decimal: `10` is ten, and `1f` is refused. The path or URL ends at the last closing parenthesis: parentheses inside it need no escaping. `XisfDataBlock` gives the `Location` (`Path` or `Url`), the `Reference` between the parentheses and the `BlockIndexId`; its `Position` is 0 and its `Size` -1, since the block is placed in its own file. The `byteOrder`, `checksum` and `compression` attributes work as for any block: a compressed block is decompressed, a checksum is verified.
 
 External files and resources are opened when a block first needs them, read-only, once each, and closed when the `XisfFile` is disposed. At most `MaxExternalResources` (256 by default) are open at once: a header that points to more distinct files fails with an `XisfLimitExceededException` on the block that would open one too many, instead of exhausting the file handles of the process. `Read` closes each file that holds a single block as soon as the block is loaded, and `Open` does the same for the values of the properties, so they are bound by the data blocks files only; the images of a file opened with `Open` keep their files open until it is disposed (raise the limit for a unit of more single-image files). The values of the properties are read by `Open`, so a property whose value is in another file needs that file at once. `Read` loads every block, then closes every file: nothing stays open.
 
@@ -75,14 +75,14 @@ Each URL is resolved once; its stream is disposed with the file. A stream that c
 
 ### Data blocks files
 
-A data blocks file starts with the signature `XISB0100` and 8 reserved bytes, then its block index: a linked list of nodes, the first right after the signature. All the integers are little-endian.
+A data blocks file (section 9.4) starts with the signature `XISB0100` and 8 reserved bytes, then its block index: a linked list of nodes, the first at byte 16, right after the reserved field. All the integers are little-endian.
 
 | Part | Content |
 | --- | --- |
 | Node header, 16 bytes | The number of elements of the node (uint32), 4 reserved bytes, the position of the next node from the start of the file (uint64, 0 for the last) |
-| Element, 40 bytes | The unique id of the block (uint64), its position (uint64), its length (uint64), its uncompressed length (uint64, 0 when not compressed), 8 reserved bytes |
+| Element, 40 bytes | The unique id of the block (uint64), its position from the start of the file (uint64, 0 for a free element), its length (uint64, 0 for a free element), its uncompressed length (uint64, 0 when not compressed and for a free element), 8 reserved bytes |
 
-An element whose id is 0 is free: it describes no block, and is skipped. The index is read once, the first time a block of the file is needed, and checked as a hostile input:
+An element whose position is 0 is free: a placeholder for a future block, that describes none. It is skipped, whatever its id. The index is read once, the first time a block of the file is needed, and checked as a hostile input:
 
 - a node list that loops, or a node outside the file, is refused;
 - the number of elements and nodes is bound by `MaxBlockIndexElements` (65536 by default), before they are read;
@@ -99,7 +99,7 @@ file.SaveDistributed("m42.xish", new XisfWriteOptions(Checksum: XisfChecksumAlgo
 // Writes m42.xish and m42.xisb, side by side.
 ```
 
-`SaveDistributed` (and `SaveDistributedAsync`) writes the header file at the path given, and one data blocks file next to it, of the same name with the extension `.xisb`. Every block too large to be inline (`MaxInlineBlockSize`) goes into the data blocks file, at a multiple of `BlockAlignment`, behind a block index of one node; the header points to it as `path(@header_dir/m42.xisb):id`. Smaller blocks stay inline in the header, as in a monolithic file. The two files can be moved together to another directory. Checksums and compression work as for a monolithic file (`XisfWriteOptions.Compression`, overridden per image by `XisfImage.Compression`, and the `XISF:CompressionCodecs` metadata): the `compression` attribute stays in the header, and the uncompressed length is also written in the block index. A block that compresses well enough to fit `MaxInlineBlockSize` stays inline in the header.
+`SaveDistributed` (and `SaveDistributedAsync`) writes the header file at the path given, and one data blocks file next to it, of the same name with the extension `.xisb`. Every block too large to be inline (`MaxInlineBlockSize`) goes into the data blocks file, at a multiple of `BlockAlignment`, behind a block index of one node; the header points to it as `path(@header_dir/m42.xisb):0x` followed by its id in 16 hexadecimal digits. Smaller blocks stay inline in the header, as in a monolithic file. The two files can be moved together to another directory. Checksums and compression work as for a monolithic file (`XisfWriteOptions.Compression`, overridden per image by `XisfImage.Compression`, and the `XISF:CompressionCodecs` metadata): the `compression` attribute stays in the header, and the uncompressed length is also written in the block index. A block that compresses well enough to fit `MaxInlineBlockSize` stays inline in the header.
 
 The name of the data blocks file is written in the header: a name with a control character, a backslash, a colon, or a space at its start or end is refused with an `ArgumentException`, since not every system would read it back the same. One data blocks file, rather than a file per block, keeps a unit to two files and the number of open files to one; a reader of the specification finds every block through the index.
 
@@ -111,4 +111,4 @@ An optional element of an image (an ICC profile, a thumbnail) whose data is in a
 
 ## About the specification
 
-The structure of the data blocks file and the hexadecimal form of the index id above are the ones this library reads in the XISF 1.0 specification. Where a detail could be read in two ways, the reader is tolerant: the reserved fields are ignored, free elements are skipped, a `0x` prefix is accepted on the index id, and a relative path without `@header_dir` is taken relative to the header (never to the current directory of the process). Report a distributed unit written by another program that does not read as an issue.
+The layout above follows sections 9.3, 9.4 and 10.3 of the XISF 1.0 specification (revision 2); see [Standard coverage](standard-coverage.md). The reader is tolerant where a file could differ: the reserved fields are ignored, and a relative path without `@header_dir` is taken relative to the header (never to the current directory of the process). Report a distributed unit written by another program that does not read as an issue.

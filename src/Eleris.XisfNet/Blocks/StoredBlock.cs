@@ -117,8 +117,16 @@ internal sealed class StoredBlock
         if (location is null) return null;
         location = location.Trim();
 
+        XElement? data = null;
+        if (location == "embedded")
+            data = element.Elements().FirstOrDefault(e => e.Name.LocalName == "Data" && XisfNames.IsXisf(e.Name))
+                ?? throw new XisfException($"{context}: the location is 'embedded' but there is no Data child element.");
+        // Section 10.6 puts the compression of an embedded block on its Data element; the specification does not say where its checksum and
+        // byte order go: they are read from the element of the block, else from its Data element.
+        string? Attribute(string name) => (string?)element.Attribute(name) ?? (string?)data?.Attribute(name);
+
         var byteOrder = XisfByteOrder.LittleEndian;
-        string? order = (string?)element.Attribute("byteOrder");
+        string? order = Attribute("byteOrder");
         if (order is not null)
         {
             byteOrder = order.Trim() switch
@@ -131,7 +139,7 @@ internal sealed class StoredBlock
 
         var algorithm = XisfChecksumAlgorithm.None;
         string? digest = null;
-        string? checksum = (string?)element.Attribute("checksum");
+        string? checksum = Attribute("checksum");
         if (checksum is not null)
         {
             int colon = checksum.IndexOf(':');
@@ -142,19 +150,13 @@ internal sealed class StoredBlock
                 throw new XisfException($"{context}: the {Checksums.Name(algorithm)} digest '{digest}' is not {Checksums.DigestLength(algorithm)} bytes in hexadecimal.");
         }
 
-        XElement? data = null;
         string? compressionText = (string?)element.Attribute("compression");
         string? subblocksText = (string?)element.Attribute("subblocks");
-        if (location == "embedded")
+        // The compression of an embedded block is on its Data element (section 10.6); on the element of the block, it was read as well.
+        if (data?.Attribute("compression") is { } dataCompression)
         {
-            data = element.Elements().FirstOrDefault(e => e.Name.LocalName == "Data" && XisfNames.IsXisf(e.Name))
-                ?? throw new XisfException($"{context}: the location is 'embedded' but there is no Data child element.");
-            // The Data element of an embedded block carries its compression; the checksum stays on the element that owns the block.
-            if (data.Attribute("compression") is { } dataCompression)
-            {
-                compressionText = dataCompression.Value;
-                subblocksText = (string?)data.Attribute("subblocks");
-            }
+            compressionText = dataCompression.Value;
+            subblocksText = (string?)data.Attribute("subblocks");
         }
 
         BlockCompression? compression = compressionText is null ? null : BlockCompression.Parse(compressionText, subblocksText, context, options);
@@ -168,6 +170,9 @@ internal sealed class StoredBlock
             int open = location.IndexOf('('), close = location.LastIndexOf(')');
             if (close < open) throw new XisfException($"{context}: the location '{ExternalPaths.Shown(location)}' has no closing parenthesis.");
             var kind = location[0] == 'u' ? XisfBlockLocation.Url : XisfBlockLocation.Path;
+            // Section 10.2: external blocks do not occur in a monolithic file.
+            if (resources?.Monolithic == true)
+                throw new XisfException($"{context}: the location '{ExternalPaths.Shown(location)}' is an external block, which a monolithic file cannot have (section 10.2).");
             var info = Info(kind, 0, -1, null, location[(open + 1)..close], ParseIndexId(location[(close + 1)..], location, context));
             resources?.Register(info);
             return new StoredBlock(info, compression, null, null, context, options, budget, resources);
@@ -203,18 +208,17 @@ internal sealed class StoredBlock
     }
 
     /// <summary>
-    /// The index id that may follow the parentheses of an external location (<c>path(...):id</c>), in hexadecimal as the specification
-    /// writes unique block ids; a <c>0x</c> prefix is accepted. Null when nothing follows.
+    /// The index id that may follow the parentheses of an external location (<c>path(...):id</c>): an unsigned integer in a form of
+    /// sections 8.3.1 and 8.3.2 (section 10.3): hexadecimal with <c>0x</c> as the specification recommends, decimal, octal or binary. A
+    /// number without prefix is decimal. Null when nothing follows.
     /// </summary>
     private static ulong? ParseIndexId(string suffix, string location, string context)
     {
         suffix = suffix.Trim();
         if (suffix.Length == 0) return null;
         string digits = suffix[0] == ':' ? suffix[1..].Trim() : throw new XisfException($"{context}: the location '{ExternalPaths.Shown(location)}' has text after its parenthesis that is not ':index-id'.");
-        if (digits.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) digits = digits[2..];
-        if (digits.Length is 0 or > 16 || !ulong.TryParse(digits, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong id))
-            throw new XisfException($"{context}: the index id of the location '{ExternalPaths.Shown(location)}' is not a 64-bit hexadecimal number.");
-        return id;
+        if (PropertyCodec.TryParseInteger(digits, 0, ulong.MaxValue, out Int128 id)) return (ulong)id;
+        throw new XisfException($"{context}: the index id of the location '{ExternalPaths.Shown(location)}' is not a 64-bit unsigned integer (such as 0x1f or 31).");
     }
 
     private static long ParseLong(string text, string what, string context)

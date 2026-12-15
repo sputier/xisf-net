@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Eleris.XisfNet.Blocks;
 
@@ -11,7 +12,7 @@ namespace Eleris.XisfNet;
 /// space, and the FITS keywords and properties attached to it. The pixels of an image read with <see cref="XisfFile.Open(string, XisfReadOptions?)"/>
 /// stay in the file until they are asked for; those of an image read with <c>Read</c> or created with <c>Create</c> are in memory.
 /// </summary>
-public sealed class XisfImage
+public sealed partial class XisfImage
 {
     private readonly int[] _dimensions;
     private readonly IReadOnlyList<int> _readOnlyDimensions;
@@ -67,7 +68,7 @@ public sealed class XisfImage
             _dataLayout = samplesLayout,
             _memory = MemoryMarshal.AsBytes(samples).ToArray(),
         };
-        if (SampleFormats.IsFloatingPoint(format)) image.Bounds = new XisfBounds(0, 1);
+        if (SampleFormats.IsReal(format)) image.Bounds = new XisfBounds(0, 1);
         return image;
     }
 
@@ -158,10 +159,14 @@ public sealed class XisfImage
     /// <summary>The range of the sample values. XISF requires it for floating point images; <c>Create</c> sets 0 to 1 for them.</summary>
     public XisfBounds? Bounds { get; set; }
 
-    /// <summary>The type of the image, such as <c>Light</c>, <c>MasterDark</c> or <c>RejectionMapLow</c>, or null.</summary>
+    /// <summary>
+    /// The type of the image, such as <c>Light</c>, <c>MasterDark</c> or <c>RejectionMapLow</c>, or null. A save requires one of the values of
+    /// XISF 1.0: Bias, Dark, Flat, Light, MasterBias, MasterDark, MasterFlat, MasterLight, DefectMap, RejectionMapHigh, RejectionMapLow,
+    /// BinaryRejectionMapHigh, BinaryRejectionMapLow, SlopeMap, WeightMap.
+    /// </summary>
     public string? ImageType { get; set; }
 
-    /// <summary>An offset (pedestal) added to the sample values, 0 by default.</summary>
+    /// <summary>An offset (pedestal) added to the sample values, 0 by default. XISF requires a finite value of at least 0.</summary>
     public double Offset { get; set; }
 
     /// <summary>The orientation in which the image is meant to be shown.</summary>
@@ -171,10 +176,19 @@ public sealed class XisfImage
         set => _orientation = Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(value));
     }
 
-    /// <summary>The identifier of the image in the file, or null.</summary>
+    /// <summary>
+    /// The identifier of the image in the file (the <c>id</c> attribute), or null. XISF requires <c>[_a-zA-Z][_a-zA-Z0-9]*</c>, unique among
+    /// the images of the unit: an image read with another id keeps it, but cannot be saved before it is corrected.
+    /// </summary>
     public string? Id { get; set; }
 
-    /// <summary>The UUID of the image, as written, or null.</summary>
+    /// <summary>Whether an image id follows the rule of XISF (section 11.5.2): <c>[_a-zA-Z][_a-zA-Z0-9]*</c>.</summary>
+    internal static bool IsValidId(string id) => IdPattern().IsMatch(id);
+
+    [GeneratedRegex(@"^[_a-zA-Z][_a-zA-Z0-9]*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex IdPattern();
+
+    /// <summary>The UUID of the image (the <c>uuid</c> attribute), as written, or null. A save requires the canonical text form of a UUID.</summary>
     public string? Uuid { get; set; }
 
     /// <summary>The FITS keywords of the image, in order.</summary>

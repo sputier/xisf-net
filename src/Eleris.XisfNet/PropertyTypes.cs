@@ -60,7 +60,7 @@ internal static class PropertyTypes
     {
         ["Byte"] = XisfPropertyType.UInt8, ["Short"] = XisfPropertyType.Int16, ["UShort"] = XisfPropertyType.UInt16,
         ["Int"] = XisfPropertyType.Int32, ["UInt"] = XisfPropertyType.UInt32, ["Float"] = XisfPropertyType.Float32,
-        ["Double"] = XisfPropertyType.Float64,
+        ["Double"] = XisfPropertyType.Float64, ["Complex"] = XisfPropertyType.Complex64,
         ["ByteArray"] = XisfPropertyType.UI8Vector, ["IVector"] = XisfPropertyType.I32Vector, ["UIVector"] = XisfPropertyType.UI32Vector,
         ["Vector"] = XisfPropertyType.F64Vector,
         ["ByteMatrix"] = XisfPropertyType.UI8Matrix, ["IMatrix"] = XisfPropertyType.I32Matrix, ["UIMatrix"] = XisfPropertyType.UI32Matrix,

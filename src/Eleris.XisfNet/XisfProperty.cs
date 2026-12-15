@@ -14,7 +14,9 @@ public sealed partial class XisfProperty
     /// <summary>
     /// Creates a property whose type follows from the .NET type of the value: <see cref="double"/> gives <c>Float64</c>,
     /// <c>float[]</c> gives <c>F32Vector</c>, <see cref="DateTimeOffset"/> gives <c>TimePoint</c>, and so on (see
-    /// <see cref="XisfPropertyType"/>).
+    /// <see cref="XisfPropertyType"/>). An identifier that XISF 1.0 reserves (<c>XISF:*</c> metadata, the astronomical properties such as
+    /// <c>Instrument:ExposureTime</c>) gets the type of the specification, a number being converted when it fits (<c>-10.0</c> makes the
+    /// <c>Float32</c> of <c>Instrument:Sensor:Temperature</c>).
     /// </summary>
     /// <param name="id">The identifier: tokens separated by colons, each a letter or underscore followed by letters, digits or underscores
     /// (<c>Observation:Object:Name</c>).</param>
@@ -23,7 +25,7 @@ public sealed partial class XisfProperty
     /// <param name="format">An optional format, a hint for the display of the value.</param>
     /// <exception cref="ArgumentException">The identifier is not valid, or no property type holds the value.</exception>
     public XisfProperty(string id, object value, string? comment = null, string? format = null)
-        : this(id, InferType(value), value, comment, format)
+        : this(id, (id is null ? null : ReservedProperties.TypeOf(id)) ?? InferType(value), value, comment, format)
     {
     }
 
@@ -36,7 +38,8 @@ public sealed partial class XisfProperty
     /// <param name="value">The value.</param>
     /// <param name="comment">An optional comment.</param>
     /// <param name="format">An optional format, a hint for the display of the value.</param>
-    /// <exception cref="ArgumentException">The identifier is not valid, or the value does not fit the type.</exception>
+    /// <exception cref="ArgumentException">The identifier is not valid, the value does not fit the type, or the identifier is reserved by
+    /// XISF 1.0 for another type.</exception>
     public XisfProperty(string id, XisfPropertyType type, object value, string? comment = null, string? format = null)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -45,6 +48,8 @@ public sealed partial class XisfProperty
             throw new ArgumentException($"'{id}' is not a valid property identifier: tokens separated by colons, each starting with a letter or an underscore, followed by letters, digits or underscores.", nameof(id));
         if (type == XisfPropertyType.Unknown || !Enum.IsDefined(type))
             throw new ArgumentOutOfRangeException(nameof(type), "The type of a new property must be a known type.");
+        if (ReservedProperties.TypeOf(id) is { } reserved && reserved != type)
+            throw new ArgumentException($"XISF 1.0 reserves the identifier '{id}' for a property of type {reserved}, not {type}.", nameof(type));
         Id = id;
         Type = type;
         TypeName = type.ToString();
@@ -142,7 +147,11 @@ public sealed partial class XisfProperty
         {
             try
             {
-                return Convert.ChangeType(value, entry.ClrType, CultureInfo.InvariantCulture);
+                object converted = Convert.ChangeType(value, entry.ClrType, CultureInfo.InvariantCulture);
+                // A conversion to Float32 does not throw on overflow: a finite value must stay finite.
+                if (converted is float f && !float.IsFinite(f) && double.IsFinite(Convert.ToDouble(value, CultureInfo.InvariantCulture)))
+                    throw new OverflowException();
+                return converted;
             }
             catch (OverflowException e)
             {
