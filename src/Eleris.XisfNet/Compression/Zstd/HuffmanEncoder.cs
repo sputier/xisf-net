@@ -145,21 +145,28 @@ internal static class HuffmanEncoder
     private static int HuffmanLengths(ReadOnlySpan<long> weights, Span<byte> lengths)
     {
         // Nodes 0 to 255 are the symbols, the following ones the internal nodes in order of creation (a parent comes after its children).
+        // The two-queue construction: the leaves sorted by (weight, symbol), and the internal nodes, created in order of weight. The
+        // smaller of the two fronts is merged first, the leaf on a tie: the same tree as a priority queue ordered by (weight, node).
         Span<int> parent = stackalloc int[512];
-        var queue = new PriorityQueue<int, (long Weight, int Node)>();
+        Span<long> leaves = stackalloc long[256];
+        int leafCount = 0;
         for (int s = 0; s < 256; s++)
         {
-            if (weights[s] > 0) queue.Enqueue(s, (weights[s], s));
+            // weight * 256 + symbol: one sortable key, weights being at most a block of literals.
+            if (weights[s] > 0) leaves[leafCount++] = (weights[s] << 8) | (long)s;
         }
+        leaves = leaves[..leafCount];
+        leaves.Sort();
 
-        int next = 256;
-        while (queue.Count > 1)
+        Span<long> internalWeights = stackalloc long[256];
+        int leaf = 0, first = 0, next = 256;
+        while ((leafCount - leaf) + (next - 256 - first) > 1)
         {
-            queue.TryDequeue(out int a, out var pa);
-            queue.TryDequeue(out int b, out var pb);
+            int a = TakeSmallest(leaves, ref leaf, internalWeights, ref first, next, out long weightA);
+            int b = TakeSmallest(leaves, ref leaf, internalWeights, ref first, next, out long weightB);
             parent[a] = next;
             parent[b] = next;
-            queue.Enqueue(next, (pa.Weight + pb.Weight, next));
+            internalWeights[next - 256] = weightA + weightB;
             next++;
         }
 
@@ -183,6 +190,19 @@ internal static class HuffmanEncoder
         }
 
         return maxBits;
+    }
+
+    /// <summary>The node of smallest (weight, node) at the front of the leaves or of the internal nodes; moves past it.</summary>
+    private static int TakeSmallest(ReadOnlySpan<long> leaves, ref int leaf, ReadOnlySpan<long> internalWeights, ref int first, int next, out long weight)
+    {
+        bool hasInternal = first < next - 256;
+        if (leaf < leaves.Length && (!hasInternal || (leaves[leaf] >> 8) <= internalWeights[first]))
+        {
+            weight = leaves[leaf] >> 8;
+            return (int)(leaves[leaf++] & 0xFF);
+        }
+        weight = internalWeights[first];
+        return 256 + first++;
     }
 
     /// <summary>
