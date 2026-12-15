@@ -1,0 +1,53 @@
+namespace Eleris.XisfNet;
+
+/// <summary>Options of <see cref="XisfFile.Save(string, XisfWriteOptions?, XisfSaveMode, CancellationToken)"/> and its overloads.</summary>
+/// <param name="Checksum">The checksum written for every data block, or <see cref="XisfChecksumAlgorithm.None"/> (the default, as in
+/// PixInsight) for none.</param>
+/// <param name="BlockAlignment">The alignment of the attached blocks, in bytes, from 1 (no alignment) to 65535. Each attached block starts
+/// at a multiple of it, and the gap is filled with zeros. The default, 4096, is the one of PixInsight.</param>
+/// <param name="MaxInlineBlockSize">The largest block, in bytes, written inline in the XML header (encoded in base64) instead of being
+/// attached after it, from 0 (never inline) to 65535. The default, 3072, is the one of PixInsight.</param>
+/// <param name="CreatorApplication">The value of the <c>XISF:CreatorApplication</c> metadata property: the name of your program. When
+/// null, the library writes its own name.</param>
+public sealed record XisfWriteOptions(
+    XisfChecksumAlgorithm Checksum = XisfChecksumAlgorithm.None,
+    int BlockAlignment = 4096,
+    int MaxInlineBlockSize = 3072,
+    string? CreatorApplication = null)
+{
+    /// <summary>The default options.</summary>
+    public static XisfWriteOptions Default { get; } = new();
+
+    /// <summary>
+    /// The codec that compresses the pixels of the images, or null. Internal until the compression issue (#13) chooses the public API;
+    /// only the codecs registered in <c>BlockCodecs</c> can be used.
+    /// </summary>
+    internal string? CompressionCodec { get; init; }
+
+    /// <summary>The level of <see cref="CompressionCodec"/>; 0 for its default.</summary>
+    internal int CompressionLevel { get; init; }
+
+    internal static XisfWriteOptions Validate(XisfWriteOptions? options)
+    {
+        if (options is null) return Default;
+        if (!Enum.IsDefined(options.Checksum)) throw new ArgumentOutOfRangeException(nameof(options), "Checksum is not a known algorithm.");
+        if (options.BlockAlignment is < 1 or > ushort.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(options), "BlockAlignment must be between 1 and 65535.");
+        if (options.MaxInlineBlockSize is < 0 or > ushort.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(options), "MaxInlineBlockSize must be between 0 and 65535.");
+        return options;
+    }
+}
+
+/// <summary>What a save to a path does when a file already exists there.</summary>
+public enum XisfSaveMode
+{
+    /// <summary>Replace an existing file; create the file otherwise.</summary>
+    Overwrite,
+
+    /// <summary>
+    /// Never replace anything: fail with <see cref="XisfFileExistsException"/> if something exists at the path, including when it appears
+    /// while the file is being written.
+    /// </summary>
+    CreateNew,
+}

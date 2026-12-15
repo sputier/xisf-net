@@ -3,7 +3,29 @@
 A pure managed .NET library (net10.0, no dependency) to read and write **XISF** (Extensible Image Serialization Format) files, the image
 format of PixInsight, monolithic and distributed, with all standard codecs.
 
-This is an early version: the project is being set up and the API is not available yet.
+Monolithic files are read and written: images of any geometry and sample format, properties of every type, FITS keywords,
+metadata, checksums and zlib compression, with the pixels of large files read on demand.
+
+```csharp
+using Eleris.XisfNet;
+
+// Read: the header now, the pixels when asked.
+using (var file = XisfFile.Open("masterLight.xisf"))
+{
+    XisfImage image = file.Images[0];
+    Console.WriteLine($"{image.Width} x {image.Height} x {image.ChannelCount}, {image.SampleFormat}");
+    Console.WriteLine(image.Properties.Get<string>("Observation:Object:Name"));
+    float[] red = image.ReadChannel<float>(0);
+}
+
+// Write
+var rgb = XisfImage.Create<ushort>(pixels, width: 640, height: 480, channelCount: 3);
+rgb.ColorSpace = XisfColorSpace.Rgb;
+rgb.FitsKeywords.Add(new XisfFitsKeyword("OBJECT", "'M42'"));
+var output = new XisfFile();
+output.Images.Add(rgb);
+output.Save("m42.xisf", new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+```
 
 * [Documentation](https://github.com/sputier/xisf-net/blob/main/docs/index.md)
 * [Source code and issues](https://github.com/sputier/xisf-net)

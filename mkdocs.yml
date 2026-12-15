@@ -24,4 +24,8 @@ exclude_docs: |
 nav:
   - Home: index.md
   - Getting started: getting-started.md
-  - Compression: compression.md
+  - Guide:
+    - Files: files.md
+    - Images: images.md
+    - Properties: properties.md
+    - Compression: compression.md

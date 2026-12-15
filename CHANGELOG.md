@@ -6,3 +6,16 @@
 - Byte shuffling (the `+sh` codecs): shuffle and unshuffle for any item size, trailing bytes that do not make an item copied as they are (#8).
 - LZ4 block decoder, hardened against malformed input, and fast LZ4 encoder (#9).
 - LZ4HC encoder with levels 1 to 12 (#10).
+- Read the structure of a monolithic file: signature, header length, UTF-8 XML header parsed safely (no DTD, no external entity), header
+  comments and namespaces, unknown elements and attributes kept, limits on the header size (#1).
+- Data blocks: inline (base64, hex), embedded and attached locations, byte order, checksums SHA-1, SHA-256, SHA-512, SHA3-256 and
+  SHA3-512 verified on read and written on demand, zlib compression with sub-blocks; blocks outside the file or overlapping are refused (#3).
+- Properties of every XISF 1.0 type: scalars, complex numbers, strings, time points, vectors and matrices, with comment and format, on the
+  file, its metadata and its images; unknown types kept (#4).
+- Images: any number of dimensions and channels, every sample format, planar and normal storage, color space, bounds, image type,
+  offset, orientation, id, uuid, FITS keywords kept as text; typed, span-based pixel access, by channel, with asynchronous I/O (#5).
+- Writer of monolithic files: aligned attachments, inline small blocks, metadata of the creator, atomic save to a path with a
+  `CreateNew` mode (#7).
+- `XisfCompressionException` is public and derives from `XisfException`.
+- Reading limits for untrusted files: header size, XML nesting depth, block size, pixel count, total bytes held in memory, and a
+  decompression ratio bound checked before allocation.

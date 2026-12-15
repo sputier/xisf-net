@@ -3,10 +3,33 @@
 A pure managed .NET library (net10.0, no dependency) to read and write **XISF** (Extensible Image Serialization Format) files, the image
 format of PixInsight, monolithic and distributed, with all standard codecs.
 
-The project is at its beginning: the repository is set up and the API is not available yet. Nothing is published on NuGet.
+Monolithic files are read and written: images of any geometry and sample format (planar or normal), properties of every type,
+FITS keywords, metadata, checksums and zlib compression, with the pixels of large files read on demand. Distributed units and the
+LZ4 and Zstandard codecs in data blocks come next. Nothing is published on NuGet yet.
 
 ```shell
 dotnet add package Eleris.XisfNet   # once a version is published
+```
+
+```csharp
+using Eleris.XisfNet;
+
+// Read: the header now, the pixels when asked.
+using (var file = XisfFile.Open("masterLight.xisf"))
+{
+    XisfImage image = file.Images[0];
+    Console.WriteLine($"{image.Width} x {image.Height} x {image.ChannelCount}, {image.SampleFormat}");
+    Console.WriteLine(image.Properties.Get<string>("Observation:Object:Name"));
+    float[] red = image.ReadChannel<float>(0);
+}
+
+// Write
+var rgb = XisfImage.Create<ushort>(pixels, width: 640, height: 480, channelCount: 3);
+rgb.ColorSpace = XisfColorSpace.Rgb;
+rgb.FitsKeywords.Add(new XisfFitsKeyword("OBJECT", "'M42'"));
+var output = new XisfFile();
+output.Images.Add(rgb);
+output.Save("m42.xisf", new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
 ```
 
 ## Documentation

@@ -1,0 +1,560 @@
+using System.Buffers;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Xml.Linq;
+using Eleris.XisfNet.Blocks;
+
+namespace Eleris.XisfNet;
+
+/// <summary>
+/// An image of an XISF file: its geometry (any number of dimensions, and channels), the format and order of its samples, its color
+/// space, and the FITS keywords and properties attached to it. The pixels of an image read with <see cref="XisfFile.Open(string, XisfReadOptions?)"/>
+/// stay in the file until they are asked for; those of an image read with <c>Read</c> or created with <c>Create</c> are in memory.
+/// </summary>
+public sealed class XisfImage
+{
+    private readonly int[] _dimensions;
+    private readonly IReadOnlyList<int> _readOnlyDimensions;
+    private XisfColorSpace _colorSpace;
+    private XisfPixelStorage _pixelStorage;
+    private XisfImageOrientation _orientation;
+
+    // The pixels: either in memory, in the machine's byte order, or in a block of a file. _dataLayout is the order of either.
+    private byte[]? _memory;
+    private StoredBlock? _stored;
+    private XisfPixelStorage _dataLayout;
+
+    private XisfImage(int[] dimensions, int channelCount, XisfSampleFormat format)
+    {
+        _dimensions = dimensions;
+        _readOnlyDimensions = Array.AsReadOnly(dimensions);
+        ChannelCount = channelCount;
+        SampleFormat = format;
+    }
+
+    /// <summary>Creates a two-dimensional image from samples in planar order (all the samples of channel 0, then of channel 1...).</summary>
+    /// <typeparam name="T">The .NET type of a sample format: <see cref="byte"/>, <see cref="ushort"/>, <see cref="uint"/>, <see cref="ulong"/>,
+    /// <see cref="float"/>, <see cref="double"/>, <see cref="XisfComplex32"/> or <see cref="System.Numerics.Complex"/>.</typeparam>
+    /// <param name="samples">The samples, row by row (the first dimension varies fastest), copied into the image.</param>
+    /// <param name="width">The number of columns.</param>
+    /// <param name="height">The number of rows.</param>
+    /// <param name="channelCount">The number of channels, 1 by default. With 3 or more, set <see cref="ColorSpace"/> to RGB for a color image.</param>
+    public static XisfImage Create<T>(ReadOnlySpan<T> samples, int width, int height, int channelCount = 1) where T : unmanaged =>
+        Create(samples, [width, height], channelCount, XisfPixelStorage.Planar);
+
+    /// <summary>Creates an image of any number of dimensions from samples in a given order.</summary>
+    /// <typeparam name="T">The .NET type of a sample format (see <see cref="Create{T}(ReadOnlySpan{T}, int, int, int)"/>).</typeparam>
+    /// <param name="samples">The samples, the first dimension varying fastest, copied into the image.</param>
+    /// <param name="dimensions">The size of each dimension (width, height, depth...), at least one, each at least 1.</param>
+    /// <param name="channelCount">The number of channels, at least 1.</param>
+    /// <param name="samplesLayout">The order of <paramref name="samples"/>. It also becomes the <see cref="PixelStorage"/> of the image.</param>
+    /// <exception cref="ArgumentException">The geometry is not valid, its number of samples is not the length of <paramref name="samples"/>,
+    /// or <typeparamref name="T"/> is not the type of a sample format.</exception>
+    public static XisfImage Create<T>(ReadOnlySpan<T> samples, IReadOnlyList<int> dimensions, int channelCount, XisfPixelStorage samplesLayout = XisfPixelStorage.Planar)
+        where T : unmanaged
+    {
+        var format = FormatOf<T>();
+        ArgumentNullException.ThrowIfNull(dimensions);
+        if (!Enum.IsDefined(samplesLayout)) throw new ArgumentOutOfRangeException(nameof(samplesLayout));
+        int[] dims = [.. dimensions];
+        long count = CheckGeometry(dims, channelCount);
+        if (count != samples.Length)
+            throw new ArgumentException($"The geometry holds {count} samples, but {samples.Length} were given.", nameof(samples));
+        var image = new XisfImage(dims, channelCount, format)
+        {
+            _pixelStorage = samplesLayout,
+            _dataLayout = samplesLayout,
+            _memory = MemoryMarshal.AsBytes(samples).ToArray(),
+        };
+        if (SampleFormats.IsFloatingPoint(format)) image.Bounds = new XisfBounds(0, 1);
+        return image;
+    }
+
+    /// <summary>An image read from a file, before its children are added.</summary>
+    internal static XisfImage FromFile(int[] dimensions, int channelCount, XisfSampleFormat format, XisfPixelStorage storage, StoredBlock block)
+    {
+        return new XisfImage(dimensions, channelCount, format)
+        {
+            _pixelStorage = storage,
+            _dataLayout = storage,
+            _stored = block,
+            DataBlock = block.Info,
+        };
+    }
+
+    private static long CheckGeometry(int[] dimensions, int channelCount)
+    {
+        if (dimensions.Length == 0) throw new ArgumentException("An image has at least one dimension.", nameof(dimensions));
+        if (channelCount < 1) throw new ArgumentOutOfRangeException(nameof(channelCount), "An image has at least one channel.");
+        long count = channelCount;
+        foreach (int d in dimensions)
+        {
+            if (d < 1) throw new ArgumentException($"Every dimension is at least 1; {d} is not.", nameof(dimensions));
+            count = count * d;
+            if (count > Array.MaxLength) throw new ArgumentException("The image has more samples than an array can hold.", nameof(dimensions));
+        }
+        return count;
+    }
+
+    private static XisfSampleFormat FormatOf<T>() where T : unmanaged =>
+        SampleFormats.FromClr(typeof(T))
+        ?? throw new ArgumentException($"{typeof(T).Name} is not the type of an XISF sample format: use byte, ushort, uint, ulong, float, double, XisfComplex32 or Complex.");
+
+    /// <summary>The size of each dimension: width, height, then the others. An image has at least one.</summary>
+    public IReadOnlyList<int> Dimensions => _readOnlyDimensions;
+
+    /// <summary>The first dimension: the number of columns.</summary>
+    public int Width => _dimensions[0];
+
+    /// <summary>The second dimension, the number of rows; 1 for an image of one dimension.</summary>
+    public int Height => _dimensions.Length > 1 ? _dimensions[1] : 1;
+
+    /// <summary>The number of channels.</summary>
+    public int ChannelCount { get; }
+
+    /// <summary>The number of pixels of one channel: the product of the dimensions.</summary>
+    public long PixelCount
+    {
+        get
+        {
+            long n = 1;
+            foreach (int d in _dimensions) n *= d;
+            return n;
+        }
+    }
+
+    /// <summary>The number of samples: <see cref="PixelCount"/> times <see cref="ChannelCount"/>.</summary>
+    public long SampleCount => PixelCount * ChannelCount;
+
+    /// <summary>The type of the samples. It changes only with <see cref="SetPixels{T}(ReadOnlySpan{T}, XisfPixelStorage)"/>.</summary>
+    public XisfSampleFormat SampleFormat { get; private set; }
+
+    /// <summary>
+    /// The order of the samples in the file: <see cref="XisfPixelStorage.Planar"/> (the default of XISF) or
+    /// <see cref="XisfPixelStorage.Normal"/>. Changing it changes how the image is written; the samples are reordered when it is saved.
+    /// Reading pixels gives the order you ask for, whatever this is.
+    /// </summary>
+    public XisfPixelStorage PixelStorage
+    {
+        get => _pixelStorage;
+        set => _pixelStorage = Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(value));
+    }
+
+    /// <summary>The color space. RGB and CIE L*a*b* need at least 3 channels; channels beyond the nominal ones are alpha channels.</summary>
+    /// <exception cref="ArgumentException">The image has fewer channels than the color space needs.</exception>
+    public XisfColorSpace ColorSpace
+    {
+        get => _colorSpace;
+        set
+        {
+            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            if (ChannelCount < SampleFormats.NominalChannels(value))
+                throw new ArgumentException($"The color space {value} needs at least {SampleFormats.NominalChannels(value)} channels; the image has {ChannelCount}.", nameof(value));
+            _colorSpace = value;
+        }
+    }
+
+    /// <summary>The range of the sample values. XISF requires it for floating point images; <c>Create</c> sets 0 to 1 for them.</summary>
+    public XisfBounds? Bounds { get; set; }
+
+    /// <summary>The type of the image, such as <c>Light</c>, <c>MasterDark</c> or <c>RejectionMapLow</c>, or null.</summary>
+    public string? ImageType { get; set; }
+
+    /// <summary>An offset (pedestal) added to the sample values, 0 by default.</summary>
+    public double Offset { get; set; }
+
+    /// <summary>The orientation in which the image is meant to be shown.</summary>
+    public XisfImageOrientation Orientation
+    {
+        get => _orientation;
+        set => _orientation = Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(value));
+    }
+
+    /// <summary>The identifier of the image in the file, or null.</summary>
+    public string? Id { get; set; }
+
+    /// <summary>The UUID of the image, as written, or null.</summary>
+    public string? Uuid { get; set; }
+
+    /// <summary>The FITS keywords of the image, in order.</summary>
+    public IList<XisfFitsKeyword> FitsKeywords { get; } = new List<XisfFitsKeyword>();
+
+    /// <summary>The properties of the image.</summary>
+    public XisfPropertyCollection Properties { get; } = new();
+
+    /// <summary>
+    /// The child elements of the image that this version of the library does not interpret (<c>ColorFilterArray</c>, <c>Resolution</c>,
+    /// <c>ICCProfile</c>, <c>Thumbnail</c>...). They are written back as they were, with their data blocks.
+    /// </summary>
+    public IList<XElement> UnknownElements { get; } = new List<XElement>();
+
+    /// <summary>How the pixels were stored in the file the image was read from; null for an image created in memory.</summary>
+    public XisfDataBlock? DataBlock { get; private set; }
+
+    /// <summary>The attributes of the element that this version of the library does not interpret, written back as they were.</summary>
+    internal List<XAttribute> UnknownAttributes { get; } = [];
+
+    /// <summary>The data blocks of the unknown elements, by element.</summary>
+    internal Dictionary<XElement, StoredBlock> UnknownBlocks { get; } = new(ReferenceEqualityComparer.Instance);
+
+    internal void SetColorSpaceUnchecked(XisfColorSpace space) => _colorSpace = space;
+
+    /// <summary>
+    /// Replaces the samples, keeping the geometry. The sample format becomes the one of <typeparamref name="T"/>; the
+    /// <see cref="PixelStorage"/> becomes <paramref name="samplesLayout"/>.
+    /// </summary>
+    /// <param name="samples">The samples, <see cref="SampleCount"/> of them, copied into the image.</param>
+    /// <param name="samplesLayout">The order of <paramref name="samples"/>.</param>
+    public void SetPixels<T>(ReadOnlySpan<T> samples, XisfPixelStorage samplesLayout = XisfPixelStorage.Planar) where T : unmanaged
+    {
+        var format = FormatOf<T>();
+        if (!Enum.IsDefined(samplesLayout)) throw new ArgumentOutOfRangeException(nameof(samplesLayout));
+        if (samples.Length != SampleCount)
+            throw new ArgumentException($"The image has {SampleCount} samples, but {samples.Length} were given.", nameof(samples));
+        _memory = MemoryMarshal.AsBytes(samples).ToArray();
+        _stored = null;
+        DataBlock = null;
+        _dataLayout = samplesLayout;
+        _pixelStorage = samplesLayout;
+        SampleFormat = format;
+    }
+
+    /// <summary>Reads all the samples.</summary>
+    /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/> (see <see cref="XisfSampleFormat"/>).</typeparam>
+    /// <param name="layout">The order of the returned samples: planar (the default) or normal, whatever the order in the file.</param>
+    /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format.</exception>
+    /// <exception cref="XisfException">The data is damaged: bad checksum, bad compressed data, truncated file.</exception>
+    /// <exception cref="NotSupportedException">The data is compressed with a codec that is not supported, or is in another file.</exception>
+    public T[] ReadPixels<T>(XisfPixelStorage layout = XisfPixelStorage.Planar, CancellationToken cancellationToken = default) where T : unmanaged
+    {
+        CheckType<T>();
+        var result = new T[ArrayLength(SampleCount)];
+        Fill(result.AsSpan(), layout, -1, cancellationToken);
+        return result;
+    }
+
+    /// <summary>Reads all the samples, with asynchronous I/O (see <see cref="ReadPixels{T}"/>).</summary>
+    /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
+    /// <param name="layout">The order of the returned samples.</param>
+    /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    public async Task<T[]> ReadPixelsAsync<T>(XisfPixelStorage layout = XisfPixelStorage.Planar, CancellationToken cancellationToken = default)
+        where T : unmanaged
+    {
+        CheckType<T>();
+        var result = new T[ArrayLength(SampleCount)];
+        await FillAsync(result, layout, -1, cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    /// <summary>Reads all the samples into a span of at least <see cref="SampleCount"/> items (see <see cref="ReadPixels{T}"/>).</summary>
+    /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
+    /// <param name="destination">Receives the samples in its first <see cref="SampleCount"/> items.</param>
+    /// <param name="layout">The order of the samples.</param>
+    /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    public void CopyPixels<T>(Span<T> destination, XisfPixelStorage layout = XisfPixelStorage.Planar, CancellationToken cancellationToken = default)
+        where T : unmanaged
+    {
+        CheckType<T>();
+        if (destination.Length < SampleCount)
+            throw new ArgumentException($"The destination holds {destination.Length} samples; the image has {SampleCount}.", nameof(destination));
+        Fill(destination[..ArrayLength(SampleCount)], layout, -1, cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads the samples of one channel. In a planar image attached to a file, only the bytes of that channel are read, unless the block
+    /// has a checksum to verify.
+    /// </summary>
+    /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
+    /// <param name="channel">The zero-based index of the channel.</param>
+    /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    public T[] ReadChannel<T>(int channel, CancellationToken cancellationToken = default) where T : unmanaged
+    {
+        CheckType<T>();
+        CheckChannel(channel);
+        var result = new T[ArrayLength(PixelCount)];
+        Fill(result.AsSpan(), XisfPixelStorage.Planar, channel, cancellationToken);
+        return result;
+    }
+
+    /// <summary>Reads the samples of one channel, with asynchronous I/O (see <see cref="ReadChannel{T}"/>).</summary>
+    /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
+    /// <param name="channel">The zero-based index of the channel.</param>
+    /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    public async Task<T[]> ReadChannelAsync<T>(int channel, CancellationToken cancellationToken = default) where T : unmanaged
+    {
+        CheckType<T>();
+        CheckChannel(channel);
+        var result = new T[ArrayLength(PixelCount)];
+        await FillAsync(result, XisfPixelStorage.Planar, channel, cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    /// <summary>Reads the samples of one channel into a span of at least <see cref="PixelCount"/> items (see <see cref="ReadChannel{T}"/>).</summary>
+    /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
+    /// <param name="channel">The zero-based index of the channel.</param>
+    /// <param name="destination">Receives the samples in its first <see cref="PixelCount"/> items.</param>
+    /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    public void CopyChannel<T>(int channel, Span<T> destination, CancellationToken cancellationToken = default) where T : unmanaged
+    {
+        CheckType<T>();
+        CheckChannel(channel);
+        if (destination.Length < PixelCount)
+            throw new ArgumentException($"The destination holds {destination.Length} samples; a channel has {PixelCount}.", nameof(destination));
+        Fill(destination[..ArrayLength(PixelCount)], XisfPixelStorage.Planar, channel, cancellationToken);
+    }
+
+    /// <summary>A number of samples that an array or a span can hold.</summary>
+    private static int ArrayLength(long count) =>
+        count <= Array.MaxLength
+            ? (int)count
+            : throw new NotSupportedException($"{count} samples do not fit in an array: read the image by channel.");
+
+    private void CheckType<T>() where T : unmanaged
+    {
+        if (typeof(T) != SampleFormats.ClrType(SampleFormat))
+            throw new InvalidOperationException(
+                $"The samples of the image are {SampleFormat}: read them as {SampleFormats.ClrType(SampleFormat).Name}, not {typeof(T).Name}.");
+    }
+
+    private void CheckChannel(int channel)
+    {
+        if ((uint)channel >= (uint)ChannelCount)
+            throw new ArgumentOutOfRangeException(nameof(channel), $"The image has {ChannelCount} channel(s); {channel} is not one of them.");
+    }
+
+    /// <summary>The range of the stored data to read for a request, and the index of its first sample.</summary>
+    private (long Start, long Count, long FirstSample) Range(int channel)
+    {
+        int size = SampleFormats.Size(SampleFormat);
+        if (channel >= 0 && _dataLayout == XisfPixelStorage.Planar && _stored is not null && _stored.IsDirect && !_stored.MustReadWhole)
+            return (channel * PixelCount * size, PixelCount * size, channel * PixelCount);
+        return (0, SampleCount * size, 0);
+    }
+
+    private XisfByteOrder DataByteOrder => _stored?.Info.ByteOrder ?? (BitConverter.IsLittleEndian ? XisfByteOrder.LittleEndian : XisfByteOrder.BigEndian);
+
+    /// <summary>Fills a destination of the requested samples (all, or one channel), from memory or from the file.</summary>
+    private void Fill<T>(Span<T> destination, XisfPixelStorage layout, int channel, CancellationToken cancellationToken) where T : unmanaged
+    {
+        if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));
+        var map = new SampleMap(_dataLayout, layout, PixelCount, ChannelCount, channel);
+        if (_memory is not null)
+        {
+            Place(_memory, 0, destination, map);
+            return;
+        }
+        var (start, count, first) = Range(channel);
+        using var cursor = Stored.OpenCursor(start, count, cancellationToken);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(StoredBlock.ChunkSize);
+        try
+        {
+            int size = Unsafe.SizeOf<T>();
+            long sample = first;
+            int n;
+            while ((n = cursor.Read(buffer.AsSpan(0, StoredBlock.ChunkSize))) > 0)
+            {
+                Place(buffer.AsSpan(0, n), sample, destination, map);
+                sample += n / size;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+        if (Endian.MustSwap(DataByteOrder)) Endian.SwapInPlace(destination, SampleFormats.ComponentSize(SampleFormat));
+    }
+
+    private async Task FillAsync<T>(T[] destination, XisfPixelStorage layout, int channel, CancellationToken cancellationToken) where T : unmanaged
+    {
+        if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));
+        if (_memory is not null)
+        {
+            Fill(destination.AsSpan(), layout, channel, cancellationToken);
+            return;
+        }
+        var map = new SampleMap(_dataLayout, layout, PixelCount, ChannelCount, channel);
+        var (start, count, first) = Range(channel);
+        using var cursor = Stored.OpenCursor(start, count, cancellationToken);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(StoredBlock.ChunkSize);
+        try
+        {
+            int size = Unsafe.SizeOf<T>();
+            long sample = first;
+            int n;
+            while ((n = await cursor.ReadAsync(buffer.AsMemory(0, StoredBlock.ChunkSize)).ConfigureAwait(false)) > 0)
+            {
+                Place(buffer.AsSpan(0, n), sample, destination.AsSpan(), map);
+                sample += n / size;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+        if (Endian.MustSwap(DataByteOrder)) Endian.SwapInPlace(destination.AsSpan(), SampleFormats.ComponentSize(SampleFormat));
+    }
+
+    private StoredBlock Stored => _stored ?? throw new InvalidOperationException("The image has no pixels.");
+
+    /// <summary>Where the samples of the stored order go in the requested order.</summary>
+    private readonly record struct SampleMap(XisfPixelStorage Stored, XisfPixelStorage Requested, long Pixels, int Channels, int Channel)
+    {
+        public bool Direct => Channel < 0 && (Stored == Requested || Channels == 1);
+    }
+
+    /// <summary>Places a chunk of stored samples, the first being sample <paramref name="first"/> of the stored order.</summary>
+    private static void Place<T>(ReadOnlySpan<byte> chunk, long first, Span<T> destination, SampleMap map) where T : unmanaged
+    {
+        var source = MemoryMarshal.Cast<byte, T>(chunk);
+        if (map.Direct)
+        {
+            source.CopyTo(destination[(int)first..]);
+            return;
+        }
+        long n = map.Pixels;
+        int c = map.Channels;
+        if (map.Channel >= 0)
+        {
+            if (map.Stored == XisfPixelStorage.Planar)
+            {
+                long planeStart = map.Channel * n, planeEnd = planeStart + n;
+                long from = Math.Max(first, planeStart), to = Math.Min(first + source.Length, planeEnd);
+                if (from < to) source[(int)(from - first)..(int)(to - first)].CopyTo(destination[(int)(from - planeStart)..]);
+            }
+            else
+            {
+                for (int k = 0; k < source.Length; k++)
+                {
+                    long j = first + k;
+                    if (j % c == map.Channel) destination[(int)(j / c)] = source[k];
+                }
+            }
+            return;
+        }
+        if (map.Stored == XisfPixelStorage.Planar)
+        {
+            for (int k = 0; k < source.Length; k++)
+            {
+                long j = first + k;
+                destination[(int)(j % n * c + j / n)] = source[k];
+            }
+        }
+        else
+        {
+            for (int k = 0; k < source.Length; k++)
+            {
+                long j = first + k;
+                destination[(int)(j % c * n + j / c)] = source[k];
+            }
+        }
+    }
+
+    // ---- Used by the file and the writer ----
+
+    /// <summary>Whether the pixels are read from a file on demand.</summary>
+    internal bool IsLazy => _stored is not null;
+
+    /// <summary>The block of a file the pixels are read from, or null.</summary>
+    internal StoredBlock? StoredData => _stored;
+
+    /// <summary>The order of the samples in memory or in the block they are read from.</summary>
+    internal XisfPixelStorage DataLayout => _dataLayout;
+
+    /// <summary>The bytes of the samples held in memory, in the machine's byte order, or null.</summary>
+    internal byte[]? MemoryData => _memory;
+
+    /// <summary>All the samples as bytes in the machine's byte order, in a given order. Limited to the size of an array.</summary>
+    internal byte[] GetBytes(XisfPixelStorage layout, CancellationToken cancellationToken)
+    {
+        var result = AllocateBytes();
+        switch (SampleFormats.Size(SampleFormat))
+        {
+            case 1: Fill(result.AsSpan(), layout, -1, cancellationToken); break;
+            case 2: Fill(MemoryMarshal.Cast<byte, ushort>(result.AsSpan()), layout, -1, cancellationToken); break;
+            case 4: Fill(MemoryMarshal.Cast<byte, uint>(result.AsSpan()), layout, -1, cancellationToken); break;
+            case 8: Fill(MemoryMarshal.Cast<byte, ulong>(result.AsSpan()), layout, -1, cancellationToken); break;
+            default: Fill(MemoryMarshal.Cast<byte, System.Numerics.Complex>(result.AsSpan()), layout, -1, cancellationToken); break;
+        }
+        return result;
+    }
+
+    /// <summary>The asynchronous version of <see cref="GetBytes"/>.</summary>
+    internal async Task<byte[]> GetBytesAsync(XisfPixelStorage layout, CancellationToken cancellationToken)
+    {
+        if (!IsLazy) return GetBytes(layout, cancellationToken);
+        // The samples are read as items of their size, then given back as bytes: reading into a typed array keeps one code path.
+        switch (SampleFormats.Size(SampleFormat))
+        {
+            case 1:
+                var bytes = AllocateBytes();
+                await FillAsync(bytes, layout, -1, cancellationToken).ConfigureAwait(false);
+                return bytes;
+            case 2: return ToBytes(await FillNewAsync<ushort>(layout, cancellationToken).ConfigureAwait(false));
+            case 4: return ToBytes(await FillNewAsync<uint>(layout, cancellationToken).ConfigureAwait(false));
+            case 8: return ToBytes(await FillNewAsync<ulong>(layout, cancellationToken).ConfigureAwait(false));
+            default: return ToBytes(await FillNewAsync<System.Numerics.Complex>(layout, cancellationToken).ConfigureAwait(false));
+        }
+    }
+
+    private async Task<T[]> FillNewAsync<T>(XisfPixelStorage layout, CancellationToken cancellationToken) where T : unmanaged
+    {
+        AllocateBytes(probeOnly: true);
+        var items = new T[SampleCount];
+        await FillAsync(items, layout, -1, cancellationToken).ConfigureAwait(false);
+        return items;
+    }
+
+    private static byte[] ToBytes<T>(T[] items) where T : unmanaged => MemoryMarshal.AsBytes(items.AsSpan()).ToArray();
+
+    private byte[] AllocateBytes(bool probeOnly = false)
+    {
+        long size = SampleCount * SampleFormats.Size(SampleFormat);
+        if (size > Array.MaxLength)
+            throw new NotSupportedException($"The image holds {size} bytes of samples, more than an array can hold: open the file with XisfFile.Open and read it by channel.");
+        return probeOnly ? [] : new byte[size];
+    }
+
+    /// <summary>Takes from the budget of the file the samples held in memory once loaded, and what loading them holds on the way.</summary>
+    private void ChargeForLoad()
+    {
+        _stored!.ChargeForLoad();
+        if (_stored.IsAvailable && _stored.Compression is null) _stored.CheckSizeForMemory(_stored.DataSize);
+    }
+
+    /// <summary>Moves the pixels of a file into memory, so that the image no longer needs the file.</summary>
+    internal void Load(CancellationToken cancellationToken)
+    {
+        if (_stored is null) return;
+        ChargeForLoad();
+        if (!_stored.IsAvailable)
+        {
+            // Kept as stored, compressed with a codec not supported yet: reading it says so, and a save copies it as it is.
+            if (_stored.Info.Location is not (XisfBlockLocation.Url or XisfBlockLocation.Path)) _stored = _stored.InMemory(_stored.ReadStored(cancellationToken));
+            return;
+        }
+        _stored.CheckSizeForMemory(_stored.DataSize);
+        _memory = GetBytes(_dataLayout, cancellationToken);
+        _stored = null;
+    }
+
+    /// <summary>The asynchronous version of <see cref="Load"/>.</summary>
+    internal async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        if (_stored is null) return;
+        ChargeForLoad();
+        if (!_stored.IsAvailable)
+        {
+            // Kept as stored, compressed with a codec not supported yet: reading it says so, and a save copies it as it is.
+            if (_stored.Info.Location is not (XisfBlockLocation.Url or XisfBlockLocation.Path)) _stored = _stored.InMemory(await _stored.ReadStoredAsync(cancellationToken).ConfigureAwait(false));
+            return;
+        }
+        _stored.CheckSizeForMemory(_stored.DataSize);
+        _memory = await GetBytesAsync(_dataLayout, cancellationToken).ConfigureAwait(false);
+        _stored = null;
+    }
+
+    /// <inheritdoc />
+    public override string ToString() =>
+        $"{string.Join(" x ", _dimensions)} x {ChannelCount} channel(s), {SampleFormat}, {SampleFormats.ColorSpaceName(_colorSpace)}" + (Id is null ? "" : $", '{Id}'");
+}

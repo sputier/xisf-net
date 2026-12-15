@@ -1,6 +1,6 @@
 # Compression
 
-XISF data blocks can be compressed, optionally after a byte shuffling step. This page lists the codecs that exist so far. They are internal building blocks (namespace `Eleris.XisfNet.Compression`); the reading and writing API that uses them comes with the data blocks.
+XISF data blocks can be compressed, optionally after a byte shuffling step. This page lists the codecs that exist so far. They are internal building blocks (namespace `Eleris.XisfNet.Compression`); the reading and writing API that uses them comes with the data blocks. Blocks compressed with zlib are already read (see [Data blocks](files.md#data-blocks)); a malformed compressed block raises an `XisfCompressionException`, which is an `XisfException`.
 
 ## Byte shuffling
 
