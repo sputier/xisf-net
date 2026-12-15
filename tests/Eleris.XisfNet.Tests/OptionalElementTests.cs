@@ -521,9 +521,9 @@ public class OptionalElementTests
         Assert.StartsWith("attachment:", (string)Child(HeaderOf(image), "Thumbnail").Attribute("location")!);
         Assert.Equal(big, Saved(image).Thumbnail!.ReadPixels<byte>());
 
-        var compressed = Child(HeaderOf(image, new XisfWriteOptions { CompressionCodec = "zlib" }), "Thumbnail");
+        var compressed = Child(HeaderOf(image, new XisfWriteOptions(Compression: XisfCompression.Zlib)), "Thumbnail");
         Assert.StartsWith("zlib:", (string)compressed.Attribute("compression")!);
-        Assert.Equal(big, Saved(image, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256) { CompressionCodec = "zlib" }).Thumbnail!.ReadPixels<byte>());
+        Assert.Equal(big, Saved(image, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256, Compression: XisfCompression.Zlib)).Thumbnail!.ReadPixels<byte>());
 
         image.Thumbnail = XisfThumbnail.Create<byte>([1, 2, 3, 4], 2, 2);
         Assert.StartsWith("inline:base64", (string)Child(HeaderOf(image), "Thumbnail").Attribute("location")!);
@@ -671,7 +671,7 @@ public class OptionalElementTests
     {
         byte[] data = Profile(5000);
         using var file = ReadWith(
-            "<ICCProfile location=\"attachment:4096:5000\" compression=\"lz4:9000\"/>"
+            "<ICCProfile location=\"attachment:4096:5000\" compression=\"lzma:9000\"/>"
             + "<Thumbnail geometry=\"2:2:1\" sampleFormat=\"UInt8\" location=\"attachment:12288:10\" compression=\"foo:4\"/>",
             null, (4096, data), (12288, new byte[10]));
         var image = file.Images[0];

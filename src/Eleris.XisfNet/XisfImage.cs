@@ -18,6 +18,7 @@ public sealed class XisfImage
     private XisfColorSpace _colorSpace;
     private XisfPixelStorage _pixelStorage;
     private XisfImageOrientation _orientation;
+    private XisfCompression? _compression;
 
     // The pixels: either in memory, in the machine's byte order, or in a block of a file. _dataLayout is the order of either.
     private byte[]? _memory;
@@ -207,6 +208,21 @@ public sealed class XisfImage
     /// is in another file; the matching property is then null.
     /// </summary>
     public IList<XElement> UnknownElements { get; } = new List<XElement>();
+
+    /// <summary>
+    /// How the pixels of this image are compressed when it is written, instead of <see cref="XisfWriteOptions.Compression"/>; null
+    /// (the default) to follow the options of the file, <see cref="XisfCompression.None"/> to store this image uncompressed. This is a
+    /// choice for writing: it is not read from a file (see <see cref="DataBlock"/> for how the pixels were stored).
+    /// </summary>
+    public XisfCompression? Compression
+    {
+        get => _compression;
+        set
+        {
+            XisfCompression.Validate(value, nameof(value));
+            _compression = value;
+        }
+    }
 
     /// <summary>How the pixels were stored in the file the image was read from; null for an image created in memory.</summary>
     public XisfDataBlock? DataBlock { get; private set; }

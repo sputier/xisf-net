@@ -285,10 +285,10 @@ public class DataBlockTests
     }
 
     [Fact]
-    public void Codecs_and_locations_not_supported_yet_fail_when_the_data_is_read_not_when_the_file_is_opened()
+    public void Codecs_outside_XISF_and_locations_not_supported_yet_fail_when_the_data_is_read_not_when_the_file_is_opened()
     {
         using var opened = XisfFile.Open(new MemoryStream(Raw.File(
-            "<Image geometry=\"2:2:1\" sampleFormat=\"UInt16\" location=\"attachment:2048:8\" compression=\"lz4:8\"/>"
+            "<Image geometry=\"2:2:1\" sampleFormat=\"UInt16\" location=\"attachment:2048:8\" compression=\"lzma:8\"/>"
             + "<Image geometry=\"2:2:1\" sampleFormat=\"UInt16\" location=\"path(@header_dir/data.xisb):0\"/>", (2048, Pixels))));
         Assert.Throws<NotSupportedException>(() => opened.Images[0].ReadPixels<ushort>());
         Assert.Equal(XisfBlockLocation.Path, opened.Images[1].DataBlock!.Location);
@@ -306,16 +306,16 @@ public class DataBlockTests
     }
 
     [Fact]
-    public void Blocks_compressed_with_a_codec_not_supported_yet_are_copied_as_stored_when_saved()
+    public void Blocks_compressed_with_a_codec_outside_XISF_are_copied_as_stored_when_saved()
     {
         byte[] stored = [9, 8, 7, 6, 5];
-        byte[] bytes = Raw.File(Image("attachment:2048:5", "compression=\"lz4+sh:8:2\" byteOrder=\"big\"")
+        byte[] bytes = Raw.File(Image("attachment:2048:5", "compression=\"lzma+sh:8:2\" byteOrder=\"big\"")
             + "<ICCProfile location=\"attachment:4096:5\" compression=\"zstd:100\"/>", (2048, stored), (4096, stored));
         foreach (var file in new[] { Raw.Read(bytes), XisfFile.Open(new MemoryStream(bytes)) })
         {
             using var saved = Raw.Read(Raw.Save(file, new XisfWriteOptions(MaxInlineBlockSize: 0, Checksum: XisfChecksumAlgorithm.Sha1)));
             var block = saved.Images[0].DataBlock!;
-            Assert.Equal("lz4+sh:8:2", block.Compression);
+            Assert.Equal("lzma+sh:8:2", block.Compression);
             Assert.Equal(XisfByteOrder.BigEndian, block.ByteOrder);
             Assert.Equal(5, block.Size);
             Assert.Throws<NotSupportedException>(() => saved.Images[0].ReadPixels<ushort>());
@@ -366,12 +366,12 @@ public class DataBlockTests
     };
 
     [Fact]
-    public void The_writer_compresses_with_zlib_through_the_internal_seam()
+    public void The_writer_compresses_with_zlib()
     {
         var samples = Enumerable.Range(0, 10000).Select(i => (ushort)(i / 100)).ToArray();
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<ushort>(samples, 100, 100));
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256) { CompressionCodec = "zlib", CompressionLevel = 9 });
+        byte[] bytes = Raw.Save(file, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256, Compression: new XisfCompression(XisfCompressionCodec.Zlib, 100)));
 
         using var read = Raw.Read(bytes);
         Assert.Equal("zlib:20000", read.Images[0].DataBlock!.Compression);

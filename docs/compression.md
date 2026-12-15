@@ -1,13 +1,89 @@
 # Compression
 
-XISF data blocks can be compressed, optionally after a byte shuffling step. This page lists the codecs that exist so far. They are internal building blocks (namespace `Eleris.XisfNet.Compression`); the reading and writing API that uses them comes with the data blocks. Blocks compressed with zlib are already read (see [Data blocks](files.md#data-blocks)); a malformed compressed block raises an `XisfCompressionException`, which is an `XisfException`.
+XISF data blocks can be compressed, with the codecs `zlib`, `lz4`, `lz4hc` and `zstd`, optionally after a byte shuffling step (the `+sh` variants). The library reads all of them and writes all of them, with no native library. A malformed compressed block raises an `XisfCompressionException`, which is an `XisfException`.
+
+## Writing compressed files
+
+Set `Compression` in the `XisfWriteOptions` of the save: it applies to the pixels of every image and to the blocks of the properties (vectors, matrices, long strings).
+
+```csharp
+file.Save("m42.xisf", new XisfWriteOptions(Compression: XisfCompression.Zstd));          // zstd, byte shuffling, default level
+file.Save("m42.xisf", new XisfWriteOptions(Compression: new XisfCompression(XisfCompressionCodec.Zlib, Level: 90)));
+```
+
+A single image can differ from the file with `XisfImage.Compression`: `image.Compression = XisfCompression.None` stores this image uncompressed whatever the file does, and a codec set on an image applies even when the options of the file have none. The setting is a choice for writing; an image that was read does not carry the compression of the file it came from (its `DataBlock.Compression` tells how it was stored). Blocks of unknown elements (an ICC profile, a thumbnail...) are copied as they were read.
+
+`XisfCompression` has three parts:
+
+| Part | Meaning |
+| --- | --- |
+| `Codec` | `Zlib`, `Lz4`, `Lz4HC`, `Zstd`, or `None` |
+| `Shuffle` | Byte shuffling before compressing (`+sh`). The ready-made `XisfCompression.Lz4`, `Lz4HC` and `Zstd` turn it on, `XisfCompression.Zlib` does not |
+| `Level` | 1 to 100, or `null` for the default level of the codec |
+
+A block that does not get smaller is written uncompressed, with no `compression` attribute, so asking for compression never makes a file larger (apart from the time spent trying). Shuffling has no effect on data of 1-byte items, and then the plain codec is written.
+
+### Choosing a codec
+
+| Codec | Speed to write | Size | Use it for |
+| --- | --- | --- | --- |
+| `Lz4` | fastest | largest | Files written often, for which time matters more than disk space |
+| `Lz4HC` | slow at high levels | between LZ4 and zstd | Files read by software that supports LZ4 only; reading is as fast as `Lz4` |
+| `Zstd` | fast to medium | small | The best general choice |
+| `Zlib` | slow | small | Maximum compatibility: every XISF reader supports it |
+
+Byte shuffling nearly always helps with 16-bit, 32-bit and floating point pixels and costs little: keep it on for those, as PixInsight does. The software that reads the file must support the codec: the reader of the specification supports all four, but some readers support only some of them, so use `Zlib` when the file goes to unknown software.
+
+### Levels
+
+The level is on the codec-independent scale of XISF (1 for the fastest, 100 for the smallest output). It is mapped linearly onto the range of each codec and rounded:
+
+| Codec | Range of the codec | Default (no level) | Level 1 | Level 50 | Level 100 |
+| --- | --- | --- | --- | --- | --- |
+| `Zlib` | 1 to 9 | 6 | 1 | 5 | 9 |
+| `Lz4HC` | 1 to 12 | 9 | 1 | 6 | 12 |
+| `Zstd` | 1 to 9 | 3 | 1 | 5 | 9 |
+| `Lz4` | none | none | the level is ignored | | |
+
+The compression is recorded in the metadata of the file: `XISF:CompressionCodecs` (the codecs of the blocks that were compressed, such as `zstd+sh`) and, when the compressed blocks share one level and the codec has levels, `XISF:CompressionLevel` on the scale of 1 to 100. The default level of a codec is recorded as its equivalent on that scale (63 for zlib, 73 for lz4hc, 26 for zstd).
+
+### Sub-blocks
+
+A block over 1 GiB is divided into compression sub-blocks, each compressed on its own and listed in the `subblocks` attribute (`compressed,uncompressed:...`). A sub-block that does not get smaller is stored as it is; its two sizes are then equal. With byte shuffling, the whole block is shuffled first and the shuffled bytes are then divided, at multiples of the item size, as the specification says.
+
+## Reading compressed files
+
+All the codecs of XISF 1.0 are read, with or without `+sh`, in one piece or in sub-blocks:
+
+- The `compression` attribute is `codec:uncompressed-size` or `codec+sh:uncompressed-size:item-size`; the item size of a shuffled block is the size of a sample (an image) or of an element (a vector or a matrix). An item size of 1 to 1024 is accepted; when the block is not a multiple of the item size, the trailing bytes are not shuffled, as in PixInsight.
+- Sub-blocks may have any layout. A sub-block whose compressed and uncompressed sizes are equal is stored uncompressed (revision 2 of the specification). Older writers could compress a sub-block to that very size, so for `zlib` and `zstd`, whose data can be recognized, the data is decoded first and copied if it does not decode; an `lz4` sub-block of equal sizes is always copied.
+- The shuffling is undone once the sub-blocks are joined.
+- The `compression` attribute names the codec of the whole block. A codec that XISF 1.0 does not define makes the data of its block unavailable (`NotSupportedException` when the pixels are read), not the file: the rest is read, and a save copies the block as it was stored.
+
+### Untrusted files
+
+A compressed block is checked before anything is allocated for it: the uncompressed size it announces must be possible for the codec and the compressed size (a decompression bomb is refused with an `XisfCompressionException`), and must not exceed `MaxBlockSize` (`XisfLimitExceededException`). The most a codec can expand data is:
+
+| Codec | Largest uncompressed size for `n` compressed bytes |
+| --- | --- |
+| `zlib` | about 1032 times `n` |
+| `lz4`, `lz4hc` | 255 times `n` |
+| `zstd` | 32768 times `n`, plus 128 KiB (a run-length block of 4 bytes stands for 128 KiB) |
+
+These are theoretical bounds, not plausibility checks: a small file can still announce a size up to `MaxBlockSize`, which is allocated before the data is decoded. Lower `MaxBlockSize` when reading files you do not control.
+
+Data that does not decode to exactly the announced size, in any codec, is an `XisfCompressionException`; so is a Zstandard frame whose content size differs from the announced size. A stored checksum is verified on the compressed bytes.
+
+## The codecs
+
+The codecs are internal building blocks (namespace `Eleris.XisfNet.Compression`), described here for reference.
 
 ## Byte shuffling
 
 The `+sh` variants of the XISF codecs shuffle the bytes of a block before compressing it. For items of `n` bytes, all the first bytes of the items come first, then all the second bytes, and so on. Numeric data such as 16-bit or 32-bit pixels then has long runs of similar bytes, which compress better.
 
 - Any item size is supported (1, 2, 4, 8 and 16 in practice).
-- When the block length is not a multiple of the item size, the trailing bytes that do not make a whole item are copied as they are, as PixInsight does.
+- When the block length is not a multiple of the item size, the trailing bytes that do not make a whole item are copied as they are.
 - Shuffling and unshuffling work on spans and need an output buffer of the same length as the input.
 
 ## LZ4 and LZ4HC
