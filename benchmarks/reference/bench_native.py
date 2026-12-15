@@ -14,6 +14,7 @@ times); the median time is reported, as MB/s of uncompressed data (10^6 bytes pe
 from __future__ import annotations
 
 import json
+import os
 import statistics
 import sys
 import time
@@ -94,7 +95,21 @@ def shuffles(raw: bytes) -> list[dict]:
     return rows
 
 
+def raise_priority() -> None:
+    """Runs at high priority, as BenchmarkDotNet does: other work on the machine disturbs the figures less."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x80)  # HIGH_PRIORITY_CLASS
+    else:
+        try:
+            os.nice(-10)
+        except OSError:
+            pass
+
+
 def main() -> int:
+    raise_priority()
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if not args:
         print(__doc__, file=sys.stderr)

@@ -10,6 +10,9 @@ internal static class Lz4Codec
 {
     private const int HashBits = 12;
 
+    /// <summary>The step of the search grows by one byte every <c>1 &lt;&lt; SkipTrigger</c> failed searches.</summary>
+    private const int SkipTrigger = 6;
+
     /// <summary>The largest compressed size a block of <paramref name="inputLength"/> bytes can reach, whatever the data.</summary>
     /// <param name="inputLength">The uncompressed size in bytes.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="inputLength"/> is negative or too large to be compressed.</exception>
@@ -37,10 +40,15 @@ internal static class Lz4Codec
             int token = source[read++];
 
             int literalLength = token >> 4;
-            if (literalLength == 15) literalLength = ReadLength(source, ref read, literalLength, destination.Length - written, "literal");
-            if (literalLength > source.Length - read) throw new XisfCompressionException($"The LZ4 block is truncated: {literalLength} literal bytes announced at offset {read}, {source.Length - read} left.");
-            if (literalLength > destination.Length - written) throw new XisfCompressionException($"The LZ4 block decodes to more than the expected {destination.Length} bytes (literals).");
-            source.Slice(read, literalLength).CopyTo(destination[written..]);
+            // Fast path, without the checks below: at most 14 literals with 16 bytes left to read and to write are inside both buffers,
+            // and LzCopy copies them in one chunk.
+            if (literalLength == 15 || source.Length - read < 16 || destination.Length - written < 16)
+            {
+                if (literalLength == 15) literalLength = ReadLength(source, ref read, literalLength, destination.Length - written, "literal");
+                if (literalLength > source.Length - read) throw new XisfCompressionException($"The LZ4 block is truncated: {literalLength} literal bytes announced at offset {read}, {source.Length - read} left.");
+                if (literalLength > destination.Length - written) throw new XisfCompressionException($"The LZ4 block decodes to more than the expected {destination.Length} bytes (literals).");
+            }
+            LzCopy.Literals(source, read, destination, written, literalLength);
             read += literalLength;
             written += literalLength;
 
@@ -57,7 +65,7 @@ internal static class Lz4Codec
             if (matchLength == 15) matchLength = ReadLength(source, ref read, matchLength, destination.Length - written, "match");
             matchLength += Lz4Sequences.MinMatch;
             if (matchLength > destination.Length - written) throw new XisfCompressionException($"The LZ4 block decodes to more than the expected {destination.Length} bytes (match).");
-            CopyMatch(destination, written, offset, matchLength);
+            LzCopy.Match(destination, written, offset, matchLength);
             written += matchLength;
             // Lenient: a block that ends right after a match is accepted when it fills the output.
             if (read == source.Length) break;
@@ -88,24 +96,6 @@ internal static class Lz4Codec
         return (int)total;
     }
 
-    private static void CopyMatch(Span<byte> destination, int position, int offset, int length)
-    {
-        int from = position - offset;
-        if (offset >= length)
-        {
-            destination.Slice(from, length).CopyTo(destination[position..]);
-            return;
-        }
-        // The match overlaps its own output: copy the pattern forward in doubling chunks.
-        int copied = 0;
-        while (copied < length)
-        {
-            int chunk = Math.Min(offset + copied, length - copied);
-            destination.Slice(from, chunk).CopyTo(destination[(position + copied)..]);
-            copied += chunk;
-        }
-    }
-
     /// <summary>Compresses a block with a fast single-probe hash search.</summary>
     /// <param name="source">The bytes to compress.</param>
     /// <param name="destination">Receives the block; it must hold at least <see cref="MaxCompressedLength"/> bytes.</param>
@@ -123,18 +113,22 @@ internal static class Lz4Codec
         int anchor = 0;
         int written = 0;
         int ip = 0;
+        int searches = 1 << SkipTrigger;
         while (ip <= matchLimit)
         {
-            uint sequence = BinaryPrimitives.ReadUInt32LittleEndian(source[ip..]);
+            // ip <= length - 12, so 4 bytes are readable at ip; a candidate is an earlier position, readable as well.
+            uint sequence = LzMatch.ReadUInt32(source, ip);
             int slot = Hash(sequence);
             int candidate = table[slot];
             table[slot] = ip;
-            if (candidate < 0 || ip - candidate > Lz4Sequences.MaxOffset || BinaryPrimitives.ReadUInt32LittleEndian(source[candidate..]) != sequence)
+            if (candidate < 0 || ip - candidate > Lz4Sequences.MaxOffset || LzMatch.ReadUInt32(source, candidate) != sequence)
             {
-                // Accelerate through data that does not compress.
-                ip += 1 + ((ip - anchor) >> 6);
+                // Accelerate through data that does not compress, as the reference encoder does: one more byte of step every
+                // 64 failed searches since the last match.
+                ip += searches++ >> SkipTrigger;
                 continue;
             }
+            searches = 1 << SkipTrigger;
             int start = ip;
             while (start > anchor && candidate > 0 && source[start - 1] == source[candidate - 1])
             {
@@ -142,11 +136,11 @@ internal static class Lz4Codec
                 candidate--;
             }
             int matchLength = Lz4Sequences.MinMatch + (ip - start)
-                + source[(ip + Lz4Sequences.MinMatch)..extendLimit].CommonPrefixLength(source[(candidate + (ip - start) + Lz4Sequences.MinMatch)..]);
+                + LzMatch.Count(source, ip + Lz4Sequences.MinMatch, candidate + (ip - start) + Lz4Sequences.MinMatch, extendLimit - ip - Lz4Sequences.MinMatch);
             written = Lz4Sequences.WriteSequence(destination, written, source[anchor..start], start - candidate, matchLength);
             ip = start + matchLength;
             anchor = ip;
-            if (ip - 2 >= 0 && ip - 2 <= matchLimit) table[Hash(BinaryPrimitives.ReadUInt32LittleEndian(source[(ip - 2)..]))] = ip - 2;
+            if (ip - 2 >= 0 && ip - 2 <= matchLimit) table[Hash(LzMatch.ReadUInt32(source, ip - 2))] = ip - 2;
         }
         return Lz4Sequences.WriteLastLiterals(destination, written, source[anchor..]);
     }

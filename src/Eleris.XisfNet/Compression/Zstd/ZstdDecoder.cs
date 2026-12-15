@@ -16,6 +16,7 @@ internal static class ZstdDecoder
 {
     /// <summary>
     /// Decodes all the frames of <paramref name="source"/> into <paramref name="destination"/> and returns the number of bytes written.
+    /// The bytes of <paramref name="destination"/> past that number may be overwritten (with bytes of the decoded data).
     /// </summary>
     /// <exception cref="XisfCompressionException">
     /// The data is not valid Zstandard data, needs a dictionary, or decompresses to more bytes than <paramref name="destination"/> holds.
@@ -67,7 +68,9 @@ internal static class ZstdDecoder
             FseDecodingTable.FromDistribution(ZstdTables.PredefinedOffset, ZstdTables.PredefinedOffsetLog);
 
         private readonly ZstdDecodeStatistics? _statistics;
-        private readonly byte[] _literals = ArrayPool<byte>.Shared.Rent(ZstdTables.MaxBlockSize);
+        // The literals of the current block, with room for the 16-byte chunks of LzCopy past the last one. Cleared once: the chunks
+        // read past the literals of a block, which must not be the data of another user of the pool.
+        private readonly byte[] _literals = RentCleared(ZstdTables.MaxBlockSize + LiteralsPadding);
         private readonly HuffmanDecodingTable _huffman = new();
         private readonly FseDecodingTable _literalsLengthTable = new(ZstdTables.MaxLengthAccuracyLog);
         private readonly FseDecodingTable _matchLengthTable = new(ZstdTables.MaxLengthAccuracyLog);
@@ -81,7 +84,25 @@ internal static class ZstdDecoder
         private long _repeat2;
         private long _repeat3;
 
+        private const int LiteralsPadding = 32;
+
+        /// <summary>The content size the current frame declares, or -1.</summary>
+        private long _declaredSize;
+
+        /// <summary>The error for a frame that decompresses to more than its declared size or than the output buffer.</summary>
+        private XisfCompressionException TooMuchOutput(int capacity) =>
+            _declaredSize >= 0
+                ? ZstdErrors.Corrupt($"the frame decompresses to more than the {_declaredSize} bytes it declares.")
+                : ZstdErrors.OutputTooSmall(capacity);
+
         public FrameDecoder(ZstdDecodeStatistics? statistics) => _statistics = statistics;
+
+        private static byte[] RentCleared(int length)
+        {
+            byte[] array = ArrayPool<byte>.Shared.Rent(length);
+            Array.Clear(array, 0, length);
+            return array;
+        }
 
         public void Dispose() => ArrayPool<byte>.Shared.Return(_literals);
 
@@ -152,6 +173,11 @@ internal static class ZstdDecoder
                 throw new XisfCompressionException(
                     $"The Zstandard frame declares {contentSize} decompressed bytes, more than the {output.Length} bytes left in the output buffer of {capacity} bytes.");
 
+            // The frame writes no further than the size it declares: the wild copies of LzCopy stay inside the data of the frame, and
+            // the bytes of the output after it are left as they are. A frame that does not declare its size may overwrite them.
+            _declaredSize = contentSize is ulong declaredSize ? (long)declaredSize : -1;
+            if (contentSize is ulong limit) output = output[..(int)limit];
+
             // A single-segment frame has no window limit of its own: the output buffer and the content size bound it.
             int blockMax = singleSegment ? ZstdTables.MaxBlockSize : (int)Math.Min(windowSize, ZstdTables.MaxBlockSize);
             ResetFrameState();
@@ -173,7 +199,7 @@ internal static class ZstdDecoder
                 {
                     case 0:
                         if (source.Length - position < blockSize) throw ZstdErrors.Corrupt("a raw block is truncated.");
-                        if (output.Length - written < blockSize) throw ZstdErrors.OutputTooSmall(capacity);
+                        if (output.Length - written < blockSize) throw TooMuchOutput(capacity);
                         source.Slice(position, blockSize).CopyTo(output[written..]);
                         position += blockSize;
                         written += blockSize;
@@ -181,7 +207,7 @@ internal static class ZstdDecoder
                         break;
                     case 1:
                         if (source.Length - position < 1) throw ZstdErrors.Corrupt("an RLE block is truncated.");
-                        if (output.Length - written < blockSize) throw ZstdErrors.OutputTooSmall(capacity);
+                        if (output.Length - written < blockSize) throw TooMuchOutput(capacity);
                         output.Slice(written, blockSize).Fill(source[position]);
                         position += 1;
                         written += blockSize;
@@ -232,6 +258,7 @@ internal static class ZstdDecoder
         {
             int literalsSectionSize = DecodeLiterals(block, blockMax, out int literalCount);
             ReadOnlySpan<byte> literals = _literals.AsSpan(0, literalCount);
+            ReadOnlySpan<byte> paddedLiterals = _literals.AsSpan(0, ZstdTables.MaxBlockSize + LiteralsPadding);
             ReadOnlySpan<byte> section = block[literalsSectionSize..];
             int blockStart = written;
 
@@ -300,16 +327,17 @@ internal static class ZstdDecoder
 
                 if (literalLength > literalCount - literalPosition)
                     throw ZstdErrors.Corrupt("a sequence copies more literals than the literals section holds.");
-                if ((long)literalLength + matchLength > output.Length - written) throw ZstdErrors.OutputTooSmall(capacity);
+                if ((long)literalLength + matchLength > output.Length - written) throw TooMuchOutput(capacity);
                 if (written - blockStart + (long)literalLength + matchLength > blockMax)
                     throw ZstdErrors.Corrupt($"a block decompresses to more than the maximum block size of the frame ({blockMax}).");
 
-                literals.Slice(literalPosition, literalLength).CopyTo(output[written..]);
+                // The literals and the match were checked just above: inside the literals and inside the output.
+                LzCopy.Literals(paddedLiterals, literalPosition, output, written, literalLength);
                 literalPosition += literalLength;
                 written += literalLength;
 
                 if (offset > written) throw ZstdErrors.Corrupt($"a match offset of {offset} goes back before the start of the frame.");
-                CopyMatch(output, written, (int)offset, matchLength);
+                LzCopy.Match(output, written, (int)offset, matchLength);
                 written += matchLength;
 
                 if (i != sequenceCount - 1)
@@ -357,29 +385,9 @@ internal static class ZstdDecoder
             return resolved;
         }
 
-        /// <summary>Copies <paramref name="length"/> bytes from <paramref name="offset"/> bytes back; the two ranges may overlap.</summary>
-        private static void CopyMatch(Span<byte> output, int position, int offset, int length)
+        private int CopyLiterals(ReadOnlySpan<byte> literals, Span<byte> output, int written, int capacity)
         {
-            int source = position - offset;
-            if (offset >= length)
-            {
-                output.Slice(source, length).CopyTo(output[position..]);
-                return;
-            }
-
-            // The match repeats its first `offset` bytes: copy ever larger whole periods, which never overlap their destination.
-            int done = 0;
-            while (done < length)
-            {
-                int chunk = Math.Min(length - done, offset + done);
-                output.Slice(source, chunk).CopyTo(output[(position + done)..]);
-                done += chunk;
-            }
-        }
-
-        private static int CopyLiterals(ReadOnlySpan<byte> literals, Span<byte> output, int written, int capacity)
-        {
-            if (literals.Length > output.Length - written) throw ZstdErrors.OutputTooSmall(capacity);
+            if (literals.Length > output.Length - written) throw TooMuchOutput(capacity);
             literals.CopyTo(output[written..]);
             return written + literals.Length;
         }

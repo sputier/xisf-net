@@ -8,12 +8,20 @@
 // least a second (and at least 5 times); the median time is reported, as MB/s of uncompressed data (10^6 bytes per second).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import os from "node:os";
 import zlib from "node:zlib";
 
 const [directory, size = "MiB16"] = process.argv.slice(2);
 if (!directory) {
   console.error("usage: node bench_node_zstd.mjs <dir> [MiB16]");
   process.exit(2);
+}
+
+// High priority, as BenchmarkDotNet does: other work on the machine disturbs the figures less.
+try {
+  os.setPriority(os.constants.priority.PRIORITY_HIGH);
+} catch {
+  // Not allowed: run at the normal priority.
 }
 
 function measure(operation) {

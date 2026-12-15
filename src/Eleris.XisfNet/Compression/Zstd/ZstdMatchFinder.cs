@@ -13,6 +13,9 @@ internal sealed class ZstdMatchFinder
     /// <summary>The shortest match the finder emits (the hash covers four bytes).</summary>
     public const int MinMatch = 4;
 
+    /// <summary>The step of the search grows by one byte every <c>1 &lt;&lt; SearchStrength</c> bytes without a match.</summary>
+    private const int SearchStrength = 8;
+
     private readonly int[] _head;
     private readonly int[] _chain;
     private readonly int _chainMask;
@@ -58,7 +61,9 @@ internal sealed class ZstdMatchFinder
             var match = Search(input, position, blockEnd, repeats);
             if (match.Length == 0)
             {
-                position++;
+                // Accelerate through data that does not compress, as the reference encoder does: one more byte of step for every
+                // 256 bytes since the last match. The positions skipped are still inserted in the chains.
+                position += 1 + ((position - anchor) >> SearchStrength);
                 continue;
             }
 
@@ -92,14 +97,17 @@ internal sealed class ZstdMatchFinder
     private Match Search(ReadOnlySpan<byte> input, int position, int end, RepeatOffsets repeats)
     {
         Match best = default;
+        // position <= end - MinMatch (FindSequences), so the 4 bytes at position are inside the block, and every candidate is an
+        // earlier position whose maxLength bytes end before end.
         int maxLength = end - position;
-        ReadOnlySpan<byte> current = input.Slice(position, maxLength);
+        uint head = LzMatch.ReadUInt32(input, position);
 
         foreach (int offset in (ReadOnlySpan<int>)[repeats.Offset1, repeats.Offset2, repeats.Offset3])
         {
             if (offset > position || offset >= _windowSize) continue;
-            int length = current.CommonPrefixLength(input.Slice(position - offset, maxLength));
-            if (length < MinMatch) continue;
+            // A match shorter than 4 bytes is not taken: compare the first 4 bytes at once before counting.
+            if (LzMatch.ReadUInt32(input, position - offset) != head) continue;
+            int length = MinMatch + LzMatch.Count(input, position + MinMatch, position - offset + MinMatch, maxLength - MinMatch);
             int gain = 4 * length - 1;
             if (gain > best.Gain || best.Length == 0) best = new Match(length, offset, gain);
         }
@@ -112,16 +120,15 @@ internal sealed class ZstdMatchFinder
             int distance = position - candidate;
             if (distance >= _windowSize) break;
 
-            // Farther candidates only win by being longer: skip those that differ at the byte that would make them so.
-            if (best.Length == 0 || input[candidate + best.Length] == current[best.Length])
+            // Farther candidates only win by being longer: skip those that differ at the byte that would make them so, and those
+            // whose first 4 bytes differ.
+            if ((best.Length == 0 || input[candidate + best.Length] == input[position + best.Length])
+                && LzMatch.ReadUInt32(input, candidate) == head)
             {
-                int length = current.CommonPrefixLength(input.Slice(candidate, maxLength));
-                if (length >= MinMatch)
-                {
-                    int gain = 4 * length - BitOperations.Log2((uint)distance + 3);
-                    if (best.Length == 0 || gain > best.Gain) best = new Match(length, distance, gain);
-                    if (length == maxLength) break;
-                }
+                int length = MinMatch + LzMatch.Count(input, position + MinMatch, candidate + MinMatch, maxLength - MinMatch);
+                int gain = 4 * length - BitOperations.Log2((uint)distance + 3);
+                if (best.Length == 0 || gain > best.Gain) best = new Match(length, distance, gain);
+                if (length == maxLength) break;
             }
 
             int previous = _chain[candidate & _chainMask];
@@ -145,6 +152,5 @@ internal sealed class ZstdMatchFinder
         }
     }
 
-    private int Hash(ReadOnlySpan<byte> input, int position) =>
-        (int)((BinaryPrimitives.ReadUInt32LittleEndian(input[position..]) * 2654435761u) >> _hashShift);
+    private int Hash(ReadOnlySpan<byte> input, int position) => (int)((LzMatch.ReadUInt32(input, position) * 2654435761u) >> _hashShift);
 }

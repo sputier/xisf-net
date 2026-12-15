@@ -83,15 +83,17 @@ internal static class Lz4HighCompression
             // A match ends at least 5 bytes before the end of the block.
             int limit = _source.Length - Lz4Sequences.LastLiterals;
             var current = _source[position..limit];
-            uint sequence = BinaryPrimitives.ReadUInt32LittleEndian(_source[position..]);
+            uint sequence = LzMatch.ReadUInt32(_source, position);
             int candidate = _heads[Hash(sequence)];
             int attempts = _maxAttempts;
             while (candidate >= 0 && position - candidate <= Lz4Sequences.MaxOffset && attempts-- > 0)
             {
                 // Only a candidate that beats the best so far can win, so test the byte just past it first.
-                if (length < current.Length && _source[candidate + length] == current[length])
+                // A candidate wins only by being longer than the best so far and at least 4 bytes long: test the byte just past the
+                // best and the first 4 bytes before counting. current.Length >= 7 since position <= length - 12.
+                if (length < current.Length && _source[candidate + length] == current[length] && LzMatch.ReadUInt32(_source, candidate) == sequence)
                 {
-                    int found = current.CommonPrefixLength(_source[candidate..]);
+                    int found = Lz4Sequences.MinMatch + LzMatch.Count(_source, position + Lz4Sequences.MinMatch, candidate + Lz4Sequences.MinMatch, current.Length - Lz4Sequences.MinMatch);
                     if (found > length)
                     {
                         length = found;
@@ -117,7 +119,7 @@ internal static class Lz4HighCompression
         {
             for (; _nextToInsert < upTo; _nextToInsert++)
             {
-                int slot = Hash(BinaryPrimitives.ReadUInt32LittleEndian(_source[_nextToInsert..]));
+                int slot = Hash(LzMatch.ReadUInt32(_source, _nextToInsert));
                 int previous = _heads[slot];
                 // A distance that does not fit the window ends the chain (0 means "no previous position").
                 int distance = previous < 0 ? 0 : _nextToInsert - previous;

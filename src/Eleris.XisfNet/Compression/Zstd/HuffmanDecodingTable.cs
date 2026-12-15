@@ -1,4 +1,7 @@
+using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Eleris.XisfNet.Compression;
 
@@ -8,8 +11,8 @@ namespace Eleris.XisfNet.Compression;
 /// </summary>
 internal sealed class HuffmanDecodingTable
 {
-    private readonly byte[] _symbol = new byte[1 << ZstdTables.MaxHuffmanBits];
-    private readonly byte[] _length = new byte[1 << ZstdTables.MaxHuffmanBits];
+    /// <summary>The symbol (low byte) and the length of its code (high byte) for each value of the next <see cref="MaxBits"/> bits.</summary>
+    private readonly ushort[] _entries = new ushort[1 << ZstdTables.MaxHuffmanBits];
     private readonly FseDecodingTable _weightTable = new(ZstdTables.MaxHuffmanWeightAccuracyLog);
 
     /// <summary>The length of the longest code.</summary>
@@ -57,16 +60,60 @@ internal sealed class HuffmanDecodingTable
     {
         var reader = new BackwardBitReader(stream, "Huffman literals");
         int maxBits = MaxBits;
-        for (int i = 0; i < output.Length; i++)
+        int i = DecodeFast(stream, output, reader.BitsRemaining, maxBits, out long consumed);
+        reader.Skip((int)consumed);
+        for (; i < output.Length; i++)
         {
             uint index = reader.PeekBits(maxBits);
-            int length = _length[index];
+            int entry = _entries[index];
+            int length = entry >> 8;
             if (length > reader.BitsRemaining) throw ZstdErrors.Corrupt("a Huffman literals stream ends before all its literals are decoded.");
-            output[i] = _symbol[index];
+            output[i] = (byte)entry;
             reader.Skip(length);
         }
 
         if (reader.BitsRemaining != 0) throw ZstdErrors.Corrupt("a Huffman literals stream has bits left after its last literal.");
+    }
+
+    /// <summary>
+    /// Decodes the literals of a stream while at least 64 of its bits are left: one load of 8 bytes gives the next 57 bits at least,
+    /// enough for 5 codes of at most 11 bits, so the loop needs no check per literal. Returns the number of literals decoded and
+    /// the number of bits they took; <see cref="DecodeStream"/> decodes the rest with the checks.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="output">The literals to decode.</param>
+    /// <param name="position">The bits not read yet: bits <c>[0, position)</c> of the stream, at most <c>8 * stream.Length - 1</c>.</param>
+    /// <param name="maxBits">The length of the longest code, 1 to 11.</param>
+    /// <param name="consumed">The number of bits read.</param>
+    private int DecodeFast(ReadOnlySpan<byte> stream, Span<byte> output, long position, int maxBits, out long consumed)
+    {
+        const int PerLoad = 5;
+        long start = position;
+        int i = 0;
+        ref ushort entries = ref MemoryMarshal.GetArrayDataReference(_entries);
+        ref byte data = ref MemoryMarshal.GetReference(stream);
+        int shift = 64 - maxBits;
+        while (position >= 64 && output.Length - i >= PerLoad)
+        {
+            // The 8 bytes at q hold bits [8q, 8q + 64) of the stream. q >= 0 since position >= 64, and q + 8 <= stream.Length since
+            // position < 8 * stream.Length. The bits not read below position number position - 8q, 57 to 64 of them.
+            int q = (int)((position + 7) >> 3) - 8;
+            ulong word = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref data, q));
+            if (!BitConverter.IsLittleEndian) word = BinaryPrimitives.ReverseEndianness(word);
+            ulong bits = word << (int)(64 - (position - 8L * q));
+            for (int k = 0; k < PerLoad; k++)
+            {
+                // The index has maxBits bits: it is inside the table of 1 << MaxHuffmanBits entries.
+                int entry = Unsafe.Add(ref entries, (nint)(bits >> shift));
+                int length = entry >> 8;
+                output[i + k] = (byte)entry;
+                bits <<= length;
+                position -= length;
+            }
+            i += PerLoad;
+        }
+        consumed = start - position;
+        return i;
     }
 
     /// <summary>
@@ -160,8 +207,7 @@ internal sealed class HuffmanDecodingTable
             for (int symbol = 0; symbol < symbolCount; symbol++)
             {
                 if (all[symbol] != weight) continue;
-                _symbol.AsSpan(position, span).Fill((byte)symbol);
-                _length.AsSpan(position, span).Fill((byte)length);
+                _entries.AsSpan(position, span).Fill((ushort)(symbol | (length << 8)));
                 position += span;
             }
         }

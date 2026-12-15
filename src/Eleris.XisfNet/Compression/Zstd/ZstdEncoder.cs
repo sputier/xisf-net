@@ -70,7 +70,8 @@ internal static class ZstdEncoder
     /// <param name="checksum">Whether to end the frame with a content checksum.</param>
     public static byte[] Compress(ReadOnlySpan<byte> source, int level = DefaultLevel, bool checksum = false)
     {
-        var buffer = new byte[GetMaxCompressedLength(source.Length)];
+        // Not cleared: only the part the encoder writes is copied out.
+        var buffer = GC.AllocateUninitializedArray<byte>(GetMaxCompressedLength(source.Length));
         int size = Compress(source, buffer, level, checksum);
         return buffer.AsSpan(0, size).ToArray();
     }

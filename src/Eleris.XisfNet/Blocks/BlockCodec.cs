@@ -151,7 +151,8 @@ internal sealed class Lz4BlockCodec : IBlockCodec
 
     public byte[] Compress(ReadOnlySpan<byte> source, int level)
     {
-        byte[] buffer = new byte[Lz4Codec.MaxCompressedLength(source.Length)];
+        // Not cleared: only the part the encoder writes is copied out.
+        byte[] buffer = GC.AllocateUninitializedArray<byte>(Lz4Codec.MaxCompressedLength(source.Length));
         int length = Lz4Codec.Compress(source, buffer);
         return buffer.AsSpan(0, length).ToArray();
     }
@@ -176,7 +177,8 @@ internal sealed class Lz4HcBlockCodec : IBlockCodec
 
     public byte[] Compress(ReadOnlySpan<byte> source, int level)
     {
-        byte[] buffer = new byte[Lz4Codec.MaxCompressedLength(source.Length)];
+        // Not cleared: only the part the encoder writes is copied out.
+        byte[] buffer = GC.AllocateUninitializedArray<byte>(Lz4Codec.MaxCompressedLength(source.Length));
         int length = Lz4Codec.CompressHighCompression(source, buffer, Math.Clamp(level, MinLevel, MaxLevel));
         return buffer.AsSpan(0, length).ToArray();
     }
