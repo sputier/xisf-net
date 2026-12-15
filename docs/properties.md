@@ -43,7 +43,9 @@ Identifiers are tokens separated by colons, each a letter or an underscore follo
 
 The data block of a vector or a matrix can be inline, embedded or attached, in either byte order; it is written inline when it is small (`MaxInlineBlockSize`), attached otherwise. The values of properties are read when the file is opened, within `MaxBlockSize` each.
 
-A property of a type that this version does not know (`Float128`, `ByteArray`...) is read with the type `Unknown`, its name in `TypeName`, and its raw value: the bytes of its data block, or its text. It is written back as it was read.
+The alternate names of XISF 1.0 are read: `Byte`, `Short`, `UShort`, `Int`, `UInt`, `Float`, `Double` for scalars, `ByteArray`, `IVector`, `UIVector`, `Vector` for vectors, `ByteMatrix`, `IMatrix`, `UIMatrix`, `Matrix` for matrices. The property has the canonical `Type` (`ByteArray` is `UI8Vector`), and keeps the name read in `TypeName`, with which it is written back.
+
+A property of a type that this version does not know (the 128-bit types `Int128`, `Float128`...) is read with the type `Unknown`, its name in `TypeName`, and its raw value: the bytes of its data block, or its text. It is written back as it was read.
 
 ## Metadata
 

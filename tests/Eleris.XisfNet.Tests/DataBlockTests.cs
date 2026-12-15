@@ -251,8 +251,9 @@ public class DataBlockTests
     [Theory]
     [InlineData("zlib:9", "the geometry")]
     [InlineData("zlib:abc", "not a valid size")]
-    [InlineData("rar:8", "not a codec")]
-    [InlineData("zlib+sh:8", "no item size")]
+    [InlineData("zlib+sh:8", "codec:uncompressed-size")]
+    [InlineData("zlib:8:2", "codec:uncompressed-size")]
+    [InlineData(":8", "codec:uncompressed-size")]
     [InlineData("zlib", "codec:uncompressed-size")]
     public void A_malformed_compression_attribute_is_refused(string compression, string message)
     {
@@ -294,6 +295,75 @@ public class DataBlockTests
         Assert.Equal("@header_dir/data.xisb", opened.Images[1].DataBlock!.Reference);
         Assert.Throws<NotSupportedException>(() => opened.Images[1].ReadPixels<ushort>());
     }
+
+    [Fact]
+    public void A_codec_outside_XISF_makes_the_block_unavailable_not_the_file()
+    {
+        using var file = Raw.Read(Raw.File(Image("attachment:2048:8", "compression=\"rar:whatever:3\"") + "<Property id=\"A\" type=\"Int32\" value=\"1\"/>",
+            (2048, Pixels)));
+        Assert.Equal(1, file.Properties.Get<int>("A"));
+        Assert.Contains("rar", Assert.Throws<NotSupportedException>(() => file.Images[0].ReadPixels<ushort>()).Message);
+    }
+
+    [Fact]
+    public void Blocks_compressed_with_a_codec_not_supported_yet_are_copied_as_stored_when_saved()
+    {
+        byte[] stored = [9, 8, 7, 6, 5];
+        byte[] bytes = Raw.File(Image("attachment:2048:5", "compression=\"lz4+sh:8:2\" byteOrder=\"big\"")
+            + "<ICCProfile location=\"attachment:4096:5\" compression=\"zstd:100\"/>", (2048, stored), (4096, stored));
+        foreach (var file in new[] { Raw.Read(bytes), XisfFile.Open(new MemoryStream(bytes)) })
+        {
+            using var saved = Raw.Read(Raw.Save(file, new XisfWriteOptions(MaxInlineBlockSize: 0, Checksum: XisfChecksumAlgorithm.Sha1)));
+            var block = saved.Images[0].DataBlock!;
+            Assert.Equal("lz4+sh:8:2", block.Compression);
+            Assert.Equal(XisfByteOrder.BigEndian, block.ByteOrder);
+            Assert.Equal(5, block.Size);
+            Assert.Throws<NotSupportedException>(() => saved.Images[0].ReadPixels<ushort>());
+            string header = Raw.HeaderOf(Raw.Save(saved));
+            Assert.Contains("compression=\"zstd:100\"", header);
+            file.Dispose();
+        }
+    }
+
+    [Fact]
+    public void A_sub_block_whose_lengths_are_equal_is_stored_uncompressed()
+    {
+        byte[] raw = Enumerable.Range(0, 64).Select(i => (byte)i).ToArray();
+        byte[] first = Zlib(raw[..40]);
+        byte[] stored = [.. first, .. raw[40..]];
+        string attributes = $"compression=\"zlib:64\" subblocks=\"{first.Length},40:24,24\"";
+        using var file = Raw.Read(Raw.File($"<Image geometry=\"8:8:1\" sampleFormat=\"UInt8\" location=\"attachment:2048:{stored.Length}\" {attributes}/>",
+            (2048, stored)));
+        Assert.Equal(raw, file.Images[0].ReadPixels<byte>());
+        Assert.Throws<XisfException>(() => Raw.Read(Raw.File(Image("attachment:2048:8", "compression=\"zlib:8\" subblocks=\"0,8\""), (2048, Pixels))));
+    }
+
+    [Fact]
+    public void The_Data_element_of_an_embedded_block_carries_its_compression()
+    {
+        byte[] compressed = Zlib(Pixels);
+        using var file = Raw.Read(Raw.File(Image("embedded", "compression=\"zlib:999\"",
+            $"<Data encoding=\"base64\" compression=\"zlib:8\">{Convert.ToBase64String(compressed)}</Data>")));
+        Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[0].ReadPixels<ushort>());
+    }
+
+    [Theory]
+    [InlineData("Byte", XisfSampleFormat.UInt8)]
+    [InlineData("UShort", XisfSampleFormat.UInt16)]
+    [InlineData("UInt", XisfSampleFormat.UInt32)]
+    [InlineData("Float", XisfSampleFormat.Float32)]
+    [InlineData("Double", XisfSampleFormat.Float64)]
+    public void Alternate_names_of_sample_formats_are_read(string name, XisfSampleFormat format)
+    {
+        using var file = Raw.Read(Raw.File(
+            $"<Image geometry=\"{8 / SampleSize(format)}:1\" sampleFormat=\"{name}\" location=\"attachment:2048:8\"/>", (2048, new byte[8])));
+        Assert.Equal(format, file.Images[0].SampleFormat);
+    }
+
+    private static int SampleSize(XisfSampleFormat format) => format switch
+    {
+        XisfSampleFormat.UInt8 => 1, XisfSampleFormat.UInt16 => 2, XisfSampleFormat.UInt32 or XisfSampleFormat.Float32 => 4, _ => 8,
+    };
 
     [Fact]
     public void The_writer_compresses_with_zlib_through_the_internal_seam()

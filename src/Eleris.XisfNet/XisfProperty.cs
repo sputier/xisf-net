@@ -123,7 +123,7 @@ public sealed partial class XisfProperty
     /// <summary>Whether an identifier follows the rules of XISF: tokens separated by colons, each <c>[_a-zA-Z][_a-zA-Z0-9]*</c>.</summary>
     public static bool IsValidId(string id) => id is not null && IdPattern().IsMatch(id);
 
-    [GeneratedRegex("^[_a-zA-Z][_a-zA-Z0-9]*(:[_a-zA-Z][_a-zA-Z0-9]*)*$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[_a-zA-Z][_a-zA-Z0-9]*(:[_a-zA-Z][_a-zA-Z0-9]*)*\z", RegexOptions.CultureInvariant)]
     private static partial Regex IdPattern();
 
     private static XisfPropertyType InferType(object value)

@@ -274,16 +274,16 @@ public sealed class XisfFile : IDisposable
         {
             await image.LoadAsync(cancellationToken).ConfigureAwait(false);
             foreach (var (element, block) in image.UnknownBlocks.ToList())
-                image.UnknownBlocks[element] = StoredBlock.FromMemory(await block.ReadAllAsync(cancellationToken).ConfigureAwait(false), block.Info.ByteOrder, block.Context, XisfReadOptions.Default);
+                image.UnknownBlocks[element] = block.InMemory(await block.ReadStoredAsync(cancellationToken).ConfigureAwait(false));
         }
         foreach (var (element, block) in UnknownBlocks.ToList())
-            UnknownBlocks[element] = StoredBlock.FromMemory(await block.ReadAllAsync(cancellationToken).ConfigureAwait(false), block.Info.ByteOrder, block.Context, XisfReadOptions.Default);
+            UnknownBlocks[element] = block.InMemory(await block.ReadStoredAsync(cancellationToken).ConfigureAwait(false));
     }
 
     private static void LoadUnknown(Dictionary<XElement, StoredBlock> blocks, CancellationToken cancellationToken)
     {
         foreach (var (element, block) in blocks.ToList())
-            blocks[element] = StoredBlock.FromMemory(block.ReadAll(cancellationToken), block.Info.ByteOrder, block.Context, XisfReadOptions.Default);
+            blocks[element] = block.InMemory(block.ReadStored(cancellationToken));
     }
 
     // ---- Saving ----

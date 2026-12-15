@@ -59,7 +59,7 @@ Every block of the file is described by an `XisfDataBlock` (the `DataBlock` of a
 | `attachment:position:size` | After the header, at a position from the start of the file |
 | `url(...)`, `path(...)` | Another file: distributed XISF, recognized but not read by this version (`NotSupportedException` when the data is asked for) |
 
-Big-endian blocks (`byteOrder="big"`) are converted to the order of the machine. Checksums (`sha-1`, `sha-256`, `sha-512`, `sha3-256`, `sha3-512`, with or without the hyphen of SHA-1 and SHA-2) are verified when a block is read; a mismatch throws an `XisfChecksumException` that gives the expected and the actual digests. SHA-3 is computed by the system when it can, by the library otherwise (macOS, older systems). Blocks compressed with `zlib` are decompressed, with their sub-blocks; the other codecs of XISF 1.0 (`lz4`, `lz4hc`, `zstd`, and the `+sh` byte shuffling variants) are recognized, and their data throws a `NotSupportedException` until the compression issue wires them (see [Compression](compression.md)).
+Big-endian blocks (`byteOrder="big"`) are converted to the order of the machine. Checksums (`sha-1`, `sha-256`, `sha-512`, `sha3-256`, `sha3-512`, with or without the hyphen of SHA-1 and SHA-2) are verified when a block is read; a mismatch throws an `XisfChecksumException` that gives the expected and the actual digests. SHA-3 is computed by the system when it can, by the library otherwise (macOS, older systems). Blocks compressed with `zlib` are decompressed, with their sub-blocks (a sub-block whose compressed and uncompressed lengths are equal is stored uncompressed, as revision 2 of the specification says). The other codecs of XISF 1.0 (`lz4`, `lz4hc`, `zstd`, and the `+sh` byte shuffling variants) are recognized, and their data throws a `NotSupportedException` until the compression issue wires them (see [Compression](compression.md)); so does a codec that XISF does not define. Such a block makes its image unavailable, not the file: the rest is read, and a save copies the block as it is stored, with its compression. The `compression` attribute of the `Data` element of an embedded block takes precedence over the one of its parent; the checksum is the one of the parent. The alternate names of sample formats (`Byte`, `UShort`, `UInt`, `Float`, `Double`) are read.
 
 ## Saving
 
@@ -104,7 +104,11 @@ catch (XisfFileExistsException e)
 }
 ```
 
-A file opened with `Open` reads its pixels from its own file while it is written elsewhere: an image of hundreds of megabytes is copied in chunks, not loaded. Saving over the file it was opened from is allowed: its pixels are then loaded into memory first, and the instance keeps working from memory.
+The temporary file is created with the default permissions of the directory: a replaced file does not keep its permissions or its owner. In `CreateNew` mode the path is claimed by an empty file before the temporary file is moved over it; a process killed in between leaves that empty file.
+
+A file opened with `Open` reads its pixels from its own file while it is written elsewhere: an image of hundreds of megabytes is copied in chunks, not loaded. Saving over the file it was opened from is allowed: its pixels are then loaded into memory first, and the instance keeps working from memory. Saving over a file that another `XisfFile` instance holds open fails on Windows, which does not replace an open file, and leaves it as it was; saving to a stream on a file that is being read is not detected, and must be avoided.
+
+Files opened with `Open` are read through a handle opened for synchronous I/O, which keeps the synchronous reads fast; `ReadPixelsAsync` and the other asynchronous methods then run their reads on the thread pool, as .NET does for every file on Linux and macOS. The calling thread does not wait either way.
 
 ## Reading options
 
@@ -112,7 +116,7 @@ A file opened with `Open` reads its pixels from its own file while it is written
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `MaxHeaderSize` | 64 MiB | The largest XML header. The header of a PixInsight file with a long processing history is about 1 MiB. |
+| `MaxHeaderSize` | 16 MiB | The largest XML header. The header of a PixInsight file with a long processing history is about 1 MiB. |
 | `MaxBlockSize` | 2 147 483 591 | The largest block held in memory at once: inline, embedded and compressed blocks, uncompressed sizes, property values, and every block loaded by `Read`. |
 | `MaxPixelCount` | 2 147 483 591 | The most samples (pixels times channels) of an image, checked when the header is read. |
 | `MaxInputBytes` | 2 147 483 591 | `Read` of a stream that cannot seek: the most bytes copied from it. |
@@ -135,4 +139,6 @@ using var file = XisfFile.Open(path, careful);
 | A mistake of the calling code: a wrong type of pixel, a channel out of range | `ArgumentException`, `InvalidOperationException` |
 | Something at the path of a `CreateNew` save | `XisfFileExistsException` (an `IOException`) |
 
-A damaged or hostile file fails with an `XisfException` or a `NotSupportedException`, never with an index, overflow or out-of-memory error. The XML header is parsed with DTDs prohibited and no external resolution, so entity expansion and external entities are refused. Positions and sizes, 64-bit unsigned in the specification, are checked against the length of the file before any read.
+A damaged or hostile file fails with an `XisfException` or a `NotSupportedException`, never with an index, overflow or out-of-memory error. The XML header is parsed with DTDs prohibited and no external resolution, so entity expansion and external entities are refused, and elements nested deeper than 256 levels are refused before a tree is built (XISF headers use 4 or 5). Positions and sizes, 64-bit unsigned in the specification, are checked against the length of the file before any read. A compressed block that announces more bytes than its codec can produce from its data (about 1032 times for zlib) is refused before its output is allocated.
+
+The defaults of the limits let you read any file that fits in memory. For files you do not control, lower them, `MaxBlockSize` and `MaxPixelCount` first: a file can announce several blocks of the maximum size, and `Read` allocates each of them.

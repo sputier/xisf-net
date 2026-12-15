@@ -18,6 +18,12 @@ internal interface IBlockCodec
     /// </summary>
     void Decompress(ReadOnlySpan<byte> source, Span<byte> destination);
 
+    /// <summary>
+    /// The largest size that <paramref name="compressedLength"/> bytes can decompress to with this codec: a block that announces more is
+    /// refused before its output is allocated (a decompression bomb).
+    /// </summary>
+    long MaxDecompressedSize(long compressedLength);
+
     /// <summary>Compresses one sub-block. The level is the one of the codec; 0 asks for its default.</summary>
     byte[] Compress(ReadOnlySpan<byte> source, int level);
 }
@@ -51,32 +57,31 @@ internal sealed class ZlibBlockCodec : IBlockCodec
 
     public void Decompress(ReadOnlySpan<byte> source, Span<byte> destination)
     {
+        if (source.IsEmpty) throw new XisfCompressionException("The zlib data is empty.");
         try
         {
-            unsafe
+            // A copy: the stream of the system reads from an array. The block is bounded by MaxBlockSize.
+            using var input = new MemoryStream(source.ToArray(), writable: false);
+            using var zlib = new ZLibStream(input, CompressionMode.Decompress);
+            int done = 0;
+            while (done < destination.Length)
             {
-                fixed (byte* pointer = source)
-                {
-                    using var input = new UnmanagedMemoryStream(pointer, source.Length);
-                    using var zlib = new ZLibStream(input, CompressionMode.Decompress);
-                    int done = 0;
-                    while (done < destination.Length)
-                    {
-                        int n = zlib.Read(destination[done..]);
-                        if (n == 0) throw new XisfCompressionException($"The zlib data ends after {done} bytes, before the {destination.Length} announced.");
-                        done += n;
-                    }
-                    Span<byte> probe = stackalloc byte[1];
-                    if (zlib.Read(probe) != 0)
-                        throw new XisfCompressionException($"The zlib data holds more than the {destination.Length} bytes announced.");
-                }
+                int n = zlib.Read(destination[done..]);
+                if (n == 0) throw new XisfCompressionException($"The zlib data ends after {done} bytes, before the {destination.Length} announced.");
+                done += n;
             }
+            Span<byte> probe = stackalloc byte[1];
+            if (zlib.Read(probe) != 0)
+                throw new XisfCompressionException($"The zlib data holds more than the {destination.Length} bytes announced.");
         }
         catch (InvalidDataException e)
         {
             throw new XisfCompressionException($"The zlib data is damaged: {e.Message}", e);
         }
     }
+
+    /// <summary>Deflate expands at most about 1032 times: more announced is a lie, refused before anything is allocated.</summary>
+    public long MaxDecompressedSize(long compressedLength) => compressedLength > long.MaxValue / 1032 ? long.MaxValue : compressedLength * 1032 + 1024;
 
     public byte[] Compress(ReadOnlySpan<byte> source, int level)
     {

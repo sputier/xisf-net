@@ -13,7 +13,8 @@ namespace Eleris.XisfNet;
 /// </summary>
 public sealed class XisfImage
 {
-    private int[] _dimensions;
+    private readonly int[] _dimensions;
+    private readonly IReadOnlyList<int> _readOnlyDimensions;
     private XisfColorSpace _colorSpace;
     private XisfPixelStorage _pixelStorage;
     private XisfImageOrientation _orientation;
@@ -26,6 +27,7 @@ public sealed class XisfImage
     private XisfImage(int[] dimensions, int channelCount, XisfSampleFormat format)
     {
         _dimensions = dimensions;
+        _readOnlyDimensions = Array.AsReadOnly(dimensions);
         ChannelCount = channelCount;
         SampleFormat = format;
     }
@@ -99,7 +101,7 @@ public sealed class XisfImage
         ?? throw new ArgumentException($"{typeof(T).Name} is not the type of an XISF sample format: use byte, ushort, uint, ulong, float, double, XisfComplex32 or Complex.");
 
     /// <summary>The size of each dimension: width, height, then the others. An image has at least one.</summary>
-    public IReadOnlyList<int> Dimensions => _dimensions;
+    public IReadOnlyList<int> Dimensions => _readOnlyDimensions;
 
     /// <summary>The first dimension: the number of columns.</summary>
     public int Width => _dimensions[0];
@@ -108,7 +110,7 @@ public sealed class XisfImage
     public int Height => _dimensions.Length > 1 ? _dimensions[1] : 1;
 
     /// <summary>The number of channels.</summary>
-    public int ChannelCount { get; private set; }
+    public int ChannelCount { get; }
 
     /// <summary>The number of pixels of one channel: the product of the dimensions.</summary>
     public long PixelCount
@@ -211,6 +213,7 @@ public sealed class XisfImage
             throw new ArgumentException($"The image has {SampleCount} samples, but {samples.Length} were given.", nameof(samples));
         _memory = MemoryMarshal.AsBytes(samples).ToArray();
         _stored = null;
+        DataBlock = null;
         _dataLayout = samplesLayout;
         _pixelStorage = samplesLayout;
         SampleFormat = format;
@@ -226,7 +229,7 @@ public sealed class XisfImage
     public T[] ReadPixels<T>(XisfPixelStorage layout = XisfPixelStorage.Planar, CancellationToken cancellationToken = default) where T : unmanaged
     {
         CheckType<T>();
-        var result = new T[SampleCount];
+        var result = new T[ArrayLength(SampleCount)];
         Fill(result.AsSpan(), layout, -1, cancellationToken);
         return result;
     }
@@ -239,7 +242,7 @@ public sealed class XisfImage
         where T : unmanaged
     {
         CheckType<T>();
-        var result = new T[SampleCount];
+        var result = new T[ArrayLength(SampleCount)];
         await FillAsync(result, layout, -1, cancellationToken).ConfigureAwait(false);
         return result;
     }
@@ -255,7 +258,7 @@ public sealed class XisfImage
         CheckType<T>();
         if (destination.Length < SampleCount)
             throw new ArgumentException($"The destination holds {destination.Length} samples; the image has {SampleCount}.", nameof(destination));
-        Fill(destination[..(int)SampleCount], layout, -1, cancellationToken);
+        Fill(destination[..ArrayLength(SampleCount)], layout, -1, cancellationToken);
     }
 
     /// <summary>
@@ -269,7 +272,7 @@ public sealed class XisfImage
     {
         CheckType<T>();
         CheckChannel(channel);
-        var result = new T[PixelCount];
+        var result = new T[ArrayLength(PixelCount)];
         Fill(result.AsSpan(), XisfPixelStorage.Planar, channel, cancellationToken);
         return result;
     }
@@ -282,7 +285,7 @@ public sealed class XisfImage
     {
         CheckType<T>();
         CheckChannel(channel);
-        var result = new T[PixelCount];
+        var result = new T[ArrayLength(PixelCount)];
         await FillAsync(result, XisfPixelStorage.Planar, channel, cancellationToken).ConfigureAwait(false);
         return result;
     }
@@ -298,8 +301,14 @@ public sealed class XisfImage
         CheckChannel(channel);
         if (destination.Length < PixelCount)
             throw new ArgumentException($"The destination holds {destination.Length} samples; a channel has {PixelCount}.", nameof(destination));
-        Fill(destination[..(int)PixelCount], XisfPixelStorage.Planar, channel, cancellationToken);
+        Fill(destination[..ArrayLength(PixelCount)], XisfPixelStorage.Planar, channel, cancellationToken);
     }
+
+    /// <summary>A number of samples that an array or a span can hold.</summary>
+    private static int ArrayLength(long count) =>
+        count <= Array.MaxLength
+            ? (int)count
+            : throw new NotSupportedException($"{count} samples do not fit in an array: read the image by channel.");
 
     private void CheckType<T>() where T : unmanaged
     {
@@ -510,6 +519,12 @@ public sealed class XisfImage
     internal void Load(CancellationToken cancellationToken)
     {
         if (_stored is null) return;
+        if (!_stored.IsAvailable)
+        {
+            // Kept as stored, compressed with a codec not supported yet: reading it says so, and a save copies it as it is.
+            if (_stored.Info.Location is not (XisfBlockLocation.Url or XisfBlockLocation.Path)) _stored = _stored.InMemory(_stored.ReadStored(cancellationToken));
+            return;
+        }
         _stored.CheckSizeForMemory(_stored.DataSize);
         _memory = GetBytes(_dataLayout, cancellationToken);
         _stored = null;
@@ -519,6 +534,12 @@ public sealed class XisfImage
     internal async Task LoadAsync(CancellationToken cancellationToken)
     {
         if (_stored is null) return;
+        if (!_stored.IsAvailable)
+        {
+            // Kept as stored, compressed with a codec not supported yet: reading it says so, and a save copies it as it is.
+            if (_stored.Info.Location is not (XisfBlockLocation.Url or XisfBlockLocation.Path)) _stored = _stored.InMemory(await _stored.ReadStoredAsync(cancellationToken).ConfigureAwait(false));
+            return;
+        }
         _stored.CheckSizeForMemory(_stored.DataSize);
         _memory = await GetBytesAsync(_dataLayout, cancellationToken).ConfigureAwait(false);
         _stored = null;

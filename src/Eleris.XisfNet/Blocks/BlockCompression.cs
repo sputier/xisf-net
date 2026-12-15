@@ -1,4 +1,5 @@
 using System.Globalization;
+using Eleris.XisfNet.Compression;
 
 namespace Eleris.XisfNet.Blocks;
 
@@ -35,13 +36,15 @@ internal sealed class BlockCompression
     public static BlockCompression Parse(string compression, string? subblocks, string context, XisfReadOptions options)
     {
         string[] parts = compression.Split(':');
-        if (parts.Length is < 2 or > 3)
+        if (parts.Length < 2 || parts[0].Trim().Length == 0)
             throw new XisfException($"{context}: the compression attribute '{compression}' is not codec:uncompressed-size[:item-size].");
         string codec = parts[0].Trim();
         bool shuffled = codec.EndsWith("+sh", StringComparison.Ordinal);
         if (shuffled) codec = codec[..^3];
-        if (!BlockCodecs.StandardNames.Contains(codec))
-            throw new XisfException($"{context}: the compression codec '{parts[0]}' is not a codec of XISF 1.0.");
+        // The parameters of a codec that XISF 1.0 does not define are its own: the block is unavailable, the file is not damaged.
+        if (!BlockCodecs.StandardNames.Contains(codec)) return new BlockCompression(parts[0].Trim(), false, -1, 1, null);
+        if (parts.Length != (shuffled ? 3 : 2))
+            throw new XisfException($"{context}: the compression attribute '{compression}' is not codec:uncompressed-size[:item-size].");
         long size = ParseSize(parts[1], "uncompressed size", context);
         if (size > options.MaxBlockSize)
             throw new XisfLimitExceededException(
@@ -52,10 +55,6 @@ internal sealed class BlockCompression
             long item = ParseSize(parts[2], "item size", context);
             if (item is < 1 or > 1024) throw new XisfException($"{context}: the item size {item} of the compression attribute is not valid.");
             itemSize = (int)item;
-        }
-        else if (shuffled)
-        {
-            throw new XisfException($"{context}: the codec '{parts[0]}' shuffles bytes, but the compression attribute gives no item size.");
         }
 
         List<(long, long)>? list = null;
@@ -68,7 +67,10 @@ internal sealed class BlockCompression
                 string[] pair = item.Split(',');
                 if (pair.Length != 2) throw new XisfException($"{context}: the subblocks attribute '{subblocks}' is not compressed,uncompressed:... .");
                 long c = ParseSize(pair[0], "sub-block size", context), u = ParseSize(pair[1], "sub-block size", context);
-                total = checked(total + u);
+                if (c == 0 || u == 0) throw new XisfException($"{context}: the sub-block '{item}' has a length of 0.");
+                if (u > size - total)
+                    throw new XisfException($"{context}: the sub-blocks decompress to more than the {size} bytes the compression attribute announces.");
+                total += u;
                 list.Add((c, u));
             }
             if (total != size)
@@ -94,15 +96,31 @@ internal sealed class BlockCompression
     public string? FormatSubblocks() =>
         Subblocks is null ? null : string.Join(':', Subblocks.Select(s => FormattableString.Invariant($"{s.Compressed},{s.Uncompressed}")));
 
+    /// <summary>Whether this version of the library can decompress the block.</summary>
+    public bool IsAvailable => UncompressedSize >= 0 && !Shuffled && BlockCodecs.Find(Codec) is not null;
+
+    /// <summary>Throws the <see cref="NotSupportedException"/> that says why the block cannot be decompressed.</summary>
+    public void ThrowUnavailable(string context)
+    {
+        if (UncompressedSize < 0)
+            throw new NotSupportedException($"{context}: the compression codec '{Codec}' is not a codec of XISF 1.0.");
+        if (BlockCodecs.Find(Codec) is null)
+            throw new NotSupportedException($"{context}: the compression codec '{Codec}' is not supported by this version of the library.");
+        throw new NotSupportedException($"{context}: byte shuffling ('{Codec}+sh') is not supported by this version of the library.");
+    }
+
     /// <summary>Decompresses the stored bytes of a block.</summary>
     public byte[] Decompress(ReadOnlySpan<byte> stored, string context)
     {
-        IBlockCodec codec = BlockCodecs.Find(Codec)
-            ?? throw new NotSupportedException($"{context}: the compression codec '{Codec}' is not supported by this version of the library.");
-        if (Shuffled)
-            throw new NotSupportedException($"{context}: byte shuffling ('{Codec}+sh') is not supported by this version of the library.");
+        if (!IsAvailable) ThrowUnavailable(context);
+        IBlockCodec codec = BlockCodecs.Find(Codec)!;
         if (UncompressedSize > Array.MaxLength)
             throw new XisfException($"{context}: the block decompresses to {UncompressedSize} bytes, more than an array can hold.");
+        // Every sub-block is checked against what its codec can produce, before the output is allocated.
+        foreach (var (compressed, uncompressed) in Subblocks ?? [(stored.Length, UncompressedSize)])
+            if (compressed != uncompressed && uncompressed > codec.MaxDecompressedSize(compressed))
+                throw new XisfCompressionException($"{context}: {compressed} bytes of {Codec} data cannot decompress to the {uncompressed} bytes announced.");
+        // The sizes fit in an int: they add up to UncompressedSize, at most Array.MaxLength, and the compressed ones to stored.Length.
         var output = new byte[UncompressedSize];
         if (Subblocks is null)
         {
@@ -114,13 +132,39 @@ internal sealed class BlockCompression
         {
             if (compressed > stored.Length - inPosition)
                 throw new XisfException($"{context}: the sub-blocks hold more bytes than the block.");
-            codec.Decompress(stored.Slice((int)inPosition, (int)compressed), output.AsSpan((int)outPosition, (int)uncompressed));
+            DecompressSubblock(codec, stored.Slice((int)inPosition, (int)compressed), output.AsSpan((int)outPosition, (int)uncompressed));
             inPosition += compressed;
             outPosition += uncompressed;
         }
         if (inPosition != stored.Length)
             throw new XisfException($"{context}: the sub-blocks hold {inPosition} bytes, but the block has {stored.Length}.");
         return output;
+    }
+
+    /// <summary>
+    /// Decompresses a sub-block. One whose compressed and uncompressed lengths are equal is stored as it is (XISF 1.0 revision 2); older
+    /// writers could produce a compressed sub-block of that length, so zlib, whose streams are checked, is tried first.
+    /// </summary>
+    private static void DecompressSubblock(IBlockCodec codec, ReadOnlySpan<byte> source, Span<byte> destination)
+    {
+        if (source.Length == destination.Length)
+        {
+            if (codec.Name == "zlib")
+            {
+                try
+                {
+                    codec.Decompress(source, destination);
+                    return;
+                }
+                catch (XisfException)
+                {
+                    // Not a zlib stream of that length: the sub-block is stored uncompressed.
+                }
+            }
+            source.CopyTo(destination);
+            return;
+        }
+        codec.Decompress(source, destination);
     }
 
     /// <summary>Compresses a block in one piece with a codec. Used by the writer; byte shuffling is added by #13.</summary>

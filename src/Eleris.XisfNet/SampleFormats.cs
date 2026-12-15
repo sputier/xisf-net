@@ -46,8 +46,26 @@ internal static class SampleFormats
     public static bool IsFloatingPoint(XisfSampleFormat format) => format is XisfSampleFormat.Float32 or XisfSampleFormat.Float64
         or XisfSampleFormat.Complex32 or XisfSampleFormat.Complex64;
 
-    public static bool TryParse(string text, out XisfSampleFormat format) =>
-        Enum.TryParse(text.Trim(), ignoreCase: true, out format) && Enum.IsDefined(format) && !int.TryParse(text, out _);
+    public static bool TryParse(string text, out XisfSampleFormat format)
+    {
+        // The alternate names of XISF 1.0.
+        switch (text.Trim())
+        {
+            case "Byte": format = XisfSampleFormat.UInt8; return true;
+            case "UShort": format = XisfSampleFormat.UInt16; return true;
+            case "UInt": format = XisfSampleFormat.UInt32; return true;
+            case "Float": format = XisfSampleFormat.Float32; return true;
+            case "Double": format = XisfSampleFormat.Float64; return true;
+        }
+        foreach (var f in Enum.GetValues<XisfSampleFormat>())
+            if (string.Equals(f.ToString(), text.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                format = f;
+                return true;
+            }
+        format = default;
+        return false;
+    }
 
     public static string ColorSpaceName(XisfColorSpace space) => space switch
     {

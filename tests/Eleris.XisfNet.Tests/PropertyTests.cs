@@ -150,7 +150,7 @@ public class PropertyTests
     public void Properties_of_unknown_types_are_kept_and_written_back()
     {
         string body = "<Property id=\"Q:Quad\" type=\"Float128\" value=\"1.5\" comment=\"c\"/>"
-            + "<Property id=\"Q:Bytes\" type=\"ByteArray\" location=\"inline:hex\" byteOrder=\"big\">0102030405</Property>"
+            + "<Property id=\"Q:Bytes\" type=\"Int128\" location=\"inline:hex\" byteOrder=\"big\">0102030405</Property>"
             + "<Property id=\"Q:Text\" type=\"IsoString\">some text</Property>";
         using var file = Raw.Read(Raw.File(body));
         Assert.All(file.Properties, p => Assert.Equal(XisfPropertyType.Unknown, p.Type));
@@ -166,6 +166,21 @@ public class PropertyTests
         Assert.Equal(XisfByteOrder.BigEndian, read.Properties.Find("Q:Bytes")!.DataBlock!.ByteOrder);
         Assert.Equal(XisfBlockLocation.Attachment, read.Properties.Find("Q:Bytes")!.DataBlock!.Location);
         Assert.Equal("some text", read.Properties.Get<string>("Q:Text"));
+    }
+
+    [Fact]
+    public void Alternate_type_names_are_read_and_kept()
+    {
+        string body = "<Property id=\"A\" type=\"ByteArray\" length=\"2\" location=\"inline:hex\">0102</Property>"
+            + "<Property id=\"B\" type=\"Double\" value=\"1.5\"/><Property id=\"C\" type=\"Matrix\" rows=\"1\" columns=\"1\" location=\"inline:hex\">000000000000f03f</Property>"
+            + "<Property id=\"D\" type=\"UIVector\" length=\"1\" location=\"inline:hex\">07000000</Property>";
+        using var file = Raw.RoundTrip(Raw.Read(Raw.File(body)));
+        Assert.Equal(XisfPropertyType.UI8Vector, file.Properties.Find("A")!.Type);
+        Assert.Equal("ByteArray", file.Properties.Find("A")!.TypeName);
+        Assert.Equal(new byte[] { 1, 2 }, file.Properties.Get<byte[]>("A"));
+        Assert.Equal(1.5, file.Properties.Get<double>("B"));
+        Assert.Equal(new double[,] { { 1 } }, file.Properties.Get<double[,]>("C"));
+        Assert.Equal(new uint[] { 7 }, file.Properties.Get<uint[]>("D"));
     }
 
     [Fact]

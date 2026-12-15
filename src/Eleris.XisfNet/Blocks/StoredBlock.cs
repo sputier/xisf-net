@@ -35,7 +35,7 @@ internal sealed class StoredBlock
     public long DataSize => Compression?.UncompressedSize ?? Info.Size;
 
     /// <summary>Whether the block is attached uncompressed: its bytes can be read in chunks, or in part.</summary>
-    public bool IsDirect => Info.Location == XisfBlockLocation.Attachment && Compression is null;
+    public bool IsDirect => _source is not null && Info.Location == XisfBlockLocation.Attachment && Compression is null;
 
     /// <summary>Whether reading only a part of the block would skip the verification of its checksum.</summary>
     public bool MustReadWhole => Info.ChecksumAlgorithm != XisfChecksumAlgorithm.None && _options.VerifyChecksums && !_verified;
@@ -88,8 +88,12 @@ internal sealed class StoredBlock
         {
             data = element.Elements().FirstOrDefault(e => e.Name.LocalName == "Data" && XisfNames.IsXisf(e.Name))
                 ?? throw new XisfException($"{context}: the location is 'embedded' but there is no Data child element.");
-            compressionText ??= (string?)data.Attribute("compression");
-            subblocksText ??= (string?)data.Attribute("subblocks");
+            // The Data element of an embedded block carries its compression; the checksum stays on the element that owns the block.
+            if (data.Attribute("compression") is { } dataCompression)
+            {
+                compressionText = dataCompression.Value;
+                subblocksText = (string?)data.Attribute("subblocks");
+            }
         }
 
         BlockCompression? compression = compressionText is null ? null : BlockCompression.Parse(compressionText, subblocksText, context, options);
@@ -166,9 +170,20 @@ internal sealed class StoredBlock
         }
     }
 
+    /// <summary>Whether the data can be decoded by this version: in this file, and compressed with a codec that is available.</summary>
+    public bool IsAvailable => !IsExternal && (Compression is null || Compression.IsAvailable);
+
+    private bool IsExternal => Info.Location is XisfBlockLocation.Url or XisfBlockLocation.Path;
+
     private void EnsureReadable()
     {
-        if (Info.Location is XisfBlockLocation.Url or XisfBlockLocation.Path)
+        EnsureInFile();
+        if (Compression is { IsAvailable: false } c) c.ThrowUnavailable(Context);
+    }
+
+    private void EnsureInFile()
+    {
+        if (IsExternal)
             throw new NotSupportedException($"{Context}: the data is in an external resource ({Info}); distributed XISF units are not supported by this version of the library.");
     }
 
@@ -188,55 +203,60 @@ internal sealed class StoredBlock
     public byte[] ReadAll(CancellationToken cancellationToken)
     {
         EnsureReadable();
-        byte[] stored;
-        if (_encoded is not null)
-        {
-            stored = _encoded;
-        }
-        else
-        {
-            CheckSizeForMemory();
-            stored = new byte[Info.Size];
-            for (int done = 0; done < stored.Length; done += ChunkSize)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                _source!.ReadExactly(Info.Position + done, stored.AsSpan(done, Math.Min(ChunkSize, stored.Length - done)));
-            }
-        }
-        return Finish(stored);
+        return Finish(ReadStored(cancellationToken));
     }
 
     /// <summary>The stored bytes, checksum verified, then decompressed; the file is read asynchronously.</summary>
     public async Task<byte[]> ReadAllAsync(CancellationToken cancellationToken)
     {
         EnsureReadable();
-        byte[] stored;
-        if (_encoded is not null)
-        {
-            stored = _encoded;
-        }
-        else
-        {
-            CheckSizeForMemory();
-            stored = new byte[Info.Size];
-            for (int done = 0; done < stored.Length; done += ChunkSize)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                await _source!.ReadExactlyAsync(Info.Position + done, stored.AsMemory(done, Math.Min(ChunkSize, stored.Length - done)), cancellationToken)
-                    .ConfigureAwait(false);
-            }
-        }
-        return Finish(stored);
+        return Finish(await ReadStoredAsync(cancellationToken).ConfigureAwait(false));
     }
 
-    private byte[] Finish(byte[] stored)
+    /// <summary>The bytes as stored (compressed, if they are), checksum verified.</summary>
+    public byte[] ReadStored(CancellationToken cancellationToken)
     {
-        if (MustReadWhole)
+        EnsureInFile();
+        if (_encoded is not null) return Verified(_encoded);
+        CheckSizeForMemory();
+        var stored = new byte[Info.Size];
+        for (int done = 0; done < stored.Length;)
         {
-            Verify(Checksums.Compute(Info.ChecksumAlgorithm, stored));
+            cancellationToken.ThrowIfCancellationRequested();
+            int n = Math.Min(ChunkSize, stored.Length - done);
+            _source!.ReadExactly(Info.Position + done, stored.AsSpan(done, n));
+            done += n;
         }
-        return Compression is null ? stored : Compression.Decompress(stored, Context);
+        return Verified(stored);
     }
+
+    /// <summary>The asynchronous version of <see cref="ReadStored"/>.</summary>
+    public async Task<byte[]> ReadStoredAsync(CancellationToken cancellationToken)
+    {
+        EnsureInFile();
+        if (_encoded is not null) return Verified(_encoded);
+        CheckSizeForMemory();
+        var stored = new byte[Info.Size];
+        for (int done = 0; done < stored.Length;)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int n = Math.Min(ChunkSize, stored.Length - done);
+            await _source!.ReadExactlyAsync(Info.Position + done, stored.AsMemory(done, n), cancellationToken).ConfigureAwait(false);
+            done += n;
+        }
+        return Verified(stored);
+    }
+
+    /// <summary>The same block, with its stored bytes held in memory instead of read from the file.</summary>
+    public StoredBlock InMemory(byte[] stored) => new(Info, Compression, stored, null, Context, _options) { _verified = true };
+
+    private byte[] Verified(byte[] stored)
+    {
+        if (MustReadWhole) Verify(Checksums.Compute(Info.ChecksumAlgorithm, stored));
+        return stored;
+    }
+
+    private byte[] Finish(byte[] stored) => Compression is null ? stored : Compression.Decompress(stored, Context);
 
     private void Verify(string actual)
     {

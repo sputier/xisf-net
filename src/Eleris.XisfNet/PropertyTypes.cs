@@ -55,8 +55,24 @@ internal static class PropertyTypes
     public static Entry Get(XisfPropertyType type) =>
         ByType.TryGetValue(type, out var entry) ? entry : throw new ArgumentOutOfRangeException(nameof(type), $"{type} has no fixed .NET type.");
 
-    /// <summary>The type of a name of the <c>type</c> attribute, or <see cref="XisfPropertyType.Unknown"/>.</summary>
-    public static XisfPropertyType FromName(string name) => ByName.GetValueOrDefault(name, XisfPropertyType.Unknown);
+    // The alternate names of XISF 1.0 for some scalar, vector and matrix types.
+    private static readonly Dictionary<string, XisfPropertyType> Alternates = new(StringComparer.Ordinal)
+    {
+        ["Byte"] = XisfPropertyType.UInt8, ["Short"] = XisfPropertyType.Int16, ["UShort"] = XisfPropertyType.UInt16,
+        ["Int"] = XisfPropertyType.Int32, ["UInt"] = XisfPropertyType.UInt32, ["Float"] = XisfPropertyType.Float32,
+        ["Double"] = XisfPropertyType.Float64,
+        ["ByteArray"] = XisfPropertyType.UI8Vector, ["IVector"] = XisfPropertyType.I32Vector, ["UIVector"] = XisfPropertyType.UI32Vector,
+        ["Vector"] = XisfPropertyType.F64Vector,
+        ["ByteMatrix"] = XisfPropertyType.UI8Matrix, ["IMatrix"] = XisfPropertyType.I32Matrix, ["UIMatrix"] = XisfPropertyType.UI32Matrix,
+        ["Matrix"] = XisfPropertyType.F64Matrix,
+    };
+
+    /// <summary>
+    /// The type of a name of the <c>type</c> attribute, alternate names included (<c>ByteArray</c> is <c>UI8Vector</c>, <c>Double</c> is
+    /// <c>Float64</c>...), or <see cref="XisfPropertyType.Unknown"/>.
+    /// </summary>
+    public static XisfPropertyType FromName(string name) =>
+        ByName.TryGetValue(name, out var type) ? type : Alternates.GetValueOrDefault(name, XisfPropertyType.Unknown);
 
     /// <summary>The property type of a .NET value, or null when no type of XISF holds it.</summary>
     public static XisfPropertyType? FromClr(Type type) => ByClr.TryGetValue(type, out var t) ? t : null;

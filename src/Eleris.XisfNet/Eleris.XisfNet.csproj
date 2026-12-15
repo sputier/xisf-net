@@ -7,7 +7,6 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>Pure managed .NET library to read and write XISF (Extensible Image Serialization Format) files, monolithic and distributed, with all standard codecs.</Description>
   </PropertyGroup>
 

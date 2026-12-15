@@ -43,6 +43,12 @@ internal static class XisfWriter
         public string? Checksum { get; set; }
         public BlockCompression? Compression { get; set; }
         public bool Inline { get; set; }
+
+        /// <summary>The compression and sub-blocks attributes of bytes copied as they were stored, still compressed.</summary>
+        public (string Compression, string? Subblocks)? StoredCompression { get; set; }
+
+        /// <summary>The byte order of bytes copied as they were stored.</summary>
+        public XisfByteOrder StoredByteOrder { get; set; }
         public long Position { get; set; }
     }
 
@@ -59,7 +65,7 @@ internal static class XisfWriter
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (block.Image is not null) ResolveImage(block, options, cancellationToken);
-            else if (block.Unknown is not null) block.Data = block.Unknown.ReadAll(cancellationToken);
+            else if (block.Unknown is not null) SetStored(block, block.Unknown, block.Unknown.ReadStored(cancellationToken));
             Finish(block, options);
             if (block.Source is not null && options.Checksum != XisfChecksumAlgorithm.None)
             {
@@ -90,7 +96,7 @@ internal static class XisfWriter
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (block.Image is not null) await ResolveImageAsync(block, options, cancellationToken).ConfigureAwait(false);
-            else if (block.Unknown is not null) block.Data = await block.Unknown.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+            else if (block.Unknown is not null) SetStored(block, block.Unknown, await block.Unknown.ReadStoredAsync(cancellationToken).ConfigureAwait(false));
             Finish(block, options);
             if (block.Source is not null && options.Checksum != XisfChecksumAlgorithm.None)
             {
@@ -199,6 +205,7 @@ internal static class XisfWriter
 
         foreach (var image in file.Images)
         {
+            if (image is null) throw new InvalidOperationException("XisfFile.Images holds a null image.");
             var element = ImageElement(image, blocks, AddBlock);
             root.Add(element);
             blocks.Add(new Block(element) { Image = image });
@@ -299,8 +306,8 @@ internal static class XisfWriter
                 removed.Add(clones[i]);
                 continue;
             }
-            // The bytes are copied decompressed, in their byte order, which is kept.
-            foreach (string name in PropertyCodec.BlockAttributes.Where(n => n != "byteOrder"))
+            // The bytes are copied as they are stored: compressed or not, in their byte order. Their attributes are written again.
+            foreach (string name in PropertyCodec.BlockAttributes)
                 clones[i].Attribute(name)?.Remove();
             planned.Add(new Block(clones[i]) { Unknown = block });
         }
@@ -315,6 +322,11 @@ internal static class XisfWriter
     private static void ResolveImage(Block block, XisfWriteOptions options, CancellationToken cancellationToken)
     {
         var image = block.Image!;
+        if (CanCopyStored(image))
+        {
+            SetStored(block, image.StoredData!, image.StoredData!.ReadStored(cancellationToken));
+            return;
+        }
         if (CanStream(image, options))
         {
             SetStream(block, image);
@@ -329,6 +341,11 @@ internal static class XisfWriter
     private static async Task ResolveImageAsync(Block block, XisfWriteOptions options, CancellationToken cancellationToken)
     {
         var image = block.Image!;
+        if (CanCopyStored(image))
+        {
+            SetStored(block, image.StoredData!, await image.StoredData!.ReadStoredAsync(cancellationToken).ConfigureAwait(false));
+            return;
+        }
         if (CanStream(image, options))
         {
             SetStream(block, image);
@@ -338,6 +355,22 @@ internal static class XisfWriter
             ? memory
             : await image.GetBytesAsync(image.PixelStorage, cancellationToken).ConfigureAwait(false);
         SetImageData(block, image, data);
+    }
+
+    /// <summary>
+    /// Whether the pixels are compressed with a codec this version cannot decompress, in the order to write: they are then copied as they
+    /// are stored, with their compression.
+    /// </summary>
+    private static bool CanCopyStored(XisfImage image) =>
+        image.StoredData is { IsAvailable: false, Compression: not null } stored
+        && stored.Info.Location is not (XisfBlockLocation.Url or XisfBlockLocation.Path) && image.DataLayout == image.PixelStorage;
+
+    /// <summary>Takes the bytes of a block as they were stored, with their compression and byte order.</summary>
+    private static void SetStored(Block block, StoredBlock source, byte[] stored)
+    {
+        block.Data = stored;
+        block.StoredByteOrder = source.Info.ByteOrder;
+        if (source.Info.Compression is { } compression) block.StoredCompression = (compression, source.Info.Subblocks);
     }
 
     /// <summary>Whether the pixels can be copied from their file in chunks: attached uncompressed, in the order to write, not inline.</summary>
@@ -371,7 +404,7 @@ internal static class XisfWriter
         block.Image = null;
         block.Unknown = null;
         if (block.Data is null) return;
-        if (options.CompressionCodec is not null && block.Element.Name.LocalName == "Image")
+        if (options.CompressionCodec is not null && block.Element.Name.LocalName == "Image" && block.StoredCompression is null)
         {
             var (compressed, compression) = BlockCompression.Compress(block.Data, options.CompressionCodec, options.CompressionLevel);
             block.Data = compressed;
@@ -390,6 +423,12 @@ internal static class XisfWriter
         {
             var e = block.Element;
             if (block.Checksum is not null) e.SetAttributeValue("checksum", Checksums.Name(options.Checksum) + ":" + block.Checksum);
+            if (block.StoredCompression is { } stored)
+            {
+                e.SetAttributeValue("compression", stored.Compression);
+                e.SetAttributeValue("subblocks", stored.Subblocks);
+            }
+            if (block.StoredByteOrder == XisfByteOrder.BigEndian) e.SetAttributeValue("byteOrder", "big");
             if (block.Compression is not null)
             {
                 e.SetAttributeValue("compression", block.Compression.Format());

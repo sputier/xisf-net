@@ -90,6 +90,9 @@ internal static class XisfReader
         return length;
     }
 
+    /// <summary>The deepest nesting of elements accepted in a header; XISF headers use 4 or 5 levels.</summary>
+    internal const int MaxXmlDepth = 256;
+
     private static XDocument ParseXml(byte[] header)
     {
         // Some writers pad the header with zeros; they are not XML.
@@ -104,6 +107,11 @@ internal static class XisfReader
         };
         try
         {
+            // A first pass refuses deep nesting before a tree is built: building and copying a deep tree costs time and stack.
+            using (var probe = XmlReader.Create(new MemoryStream(header, 0, end, writable: false), settings))
+                while (probe.Read())
+                    if (probe.Depth > MaxXmlDepth)
+                        throw new XisfLimitExceededException($"The elements of the XML header are nested deeper than {MaxXmlDepth} levels.", "MaxXmlDepth");
             using var reader = XmlReader.Create(new MemoryStream(header, 0, end, writable: false), settings);
             return XDocument.Load(reader, LoadOptions.PreserveWhitespace);
         }
@@ -201,7 +209,7 @@ internal static class XisfReader
             ?? throw new XisfException($"{context}: the image has no location attribute: where its pixels are is not said.");
         if (block.Info.Location == XisfBlockLocation.Attachment) attachments.Add(block);
         long bytes = samples * SampleFormats.Size(format);
-        if (block.Info.Size >= 0 && block.DataSize != bytes)
+        if (block.Info.Size >= 0 && block.DataSize >= 0 && block.DataSize != bytes)
             throw new XisfException($"{context}: the geometry '{geometry}' of {format} samples needs {bytes} bytes, but the data block holds {block.DataSize}.");
 
         var image = XisfImage.FromFile(dimensions, channels, format, storage, block);

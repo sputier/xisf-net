@@ -104,6 +104,7 @@ internal static class PropertyCodec
     /// <summary>Checks that the block holds exactly the items announced, and returns their number.</summary>
     private static int CheckSize(long a, long b, int itemSize, byte[]? bytes, StoredBlock? block, string context)
     {
+        if (a > int.MaxValue || b > int.MaxValue) throw new XisfException($"{context}: the size {a} x {b} is too large.");
         long count;
         try
         {

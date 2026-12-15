@@ -43,7 +43,7 @@ internal static class Checksums
     /// <summary>The digest of some bytes, in lowercase hexadecimal.</summary>
     public static string Compute(XisfChecksumAlgorithm algorithm, ReadOnlySpan<byte> data)
     {
-        var hasher = new ChecksumHasher(algorithm);
+        using var hasher = new ChecksumHasher(algorithm);
         hasher.Append(data);
         return hasher.GetHexDigest();
     }
