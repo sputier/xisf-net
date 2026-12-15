@@ -16,10 +16,13 @@ internal static class XisfReader
     ];
 
     /// <summary>The header, parsed, with the properties whose values wait for their blocks.</summary>
-    private sealed class Parsed(XisfFile file, List<PropertyCodec.Pending> pending)
+    private sealed class Parsed(XisfFile file, List<PropertyCodec.Pending> pending, List<OptionalElements.PendingBlock> blocks)
     {
         public XisfFile File => file;
         public List<PropertyCodec.Pending> Pending => pending;
+
+        /// <summary>The optional elements of images whose data waits for their blocks.</summary>
+        public List<OptionalElements.PendingBlock> Blocks => blocks;
     }
 
     public static XisfFile Read(ByteSource source, XisfReadOptions options, CancellationToken cancellationToken)
@@ -33,6 +36,11 @@ internal static class XisfReader
         {
             cancellationToken.ThrowIfCancellationRequested();
             p.Complete(p.Block is null ? null : ReadPropertyBlock(p.Block, b => b.ReadAll(cancellationToken)));
+        }
+        foreach (var p in parsed.Blocks)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            p.Complete(ReadPropertyBlock(p.Block, b => b.ReadAll(cancellationToken)));
         }
         return parsed.File;
     }
@@ -56,6 +64,13 @@ internal static class XisfReader
                 bytes = await p.Block.ReadAllAsync(cancellationToken).ConfigureAwait(false);
             }
             p.Complete(bytes);
+        }
+        foreach (var p in parsed.Blocks)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            CheckPropertyBlock(p.Block);
+            p.Block.ChargeForLoad();
+            p.Complete(await p.Block.ReadAllAsync(cancellationToken).ConfigureAwait(false));
         }
         return parsed.File;
     }
@@ -140,13 +155,14 @@ internal static class XisfReader
             document);
 
         var pending = new List<PropertyCodec.Pending>();
+        var blocks = new List<OptionalElements.PendingBlock>();
         var attachments = new List<StoredBlock>();
         int imageIndex = 0;
         foreach (var element in root.Elements())
         {
             if (XisfNames.Is(element, "Image"))
             {
-                file.Images.Add(ParseImage(element, imageIndex++, source, options, budget, attachments, pending));
+                file.Images.Add(ParseImage(element, imageIndex++, source, options, budget, attachments, pending, blocks));
             }
             else if (XisfNames.Is(element, "Property"))
             {
@@ -164,11 +180,11 @@ internal static class XisfReader
             }
         }
         CheckAttachments(attachments, XisfNames.PreambleSize + (long)header.Length);
-        return new Parsed(file, pending);
+        return new Parsed(file, pending, blocks);
     }
 
     private static XisfImage ParseImage(XElement element, int index, ByteSource source, XisfReadOptions options, ReadBudget budget, List<StoredBlock> attachments,
-        List<PropertyCodec.Pending> pending)
+        List<PropertyCodec.Pending> pending, List<OptionalElements.PendingBlock> blocks)
     {
         string? id = (string?)element.Attribute("id");
         string context = id is null ? $"Image {index}" : $"Image {index} ('{id}')";
@@ -256,6 +272,7 @@ internal static class XisfReader
             if (!attribute.IsNamespaceDeclaration && !(attribute.Name.NamespaceName == "" && ImageAttributes.Contains(attribute.Name.LocalName)))
                 image.UnknownAttributes.Add(new XAttribute(attribute));
 
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var child in element.Elements())
         {
             if (XisfNames.Is(child, "FITSKeyword"))
@@ -272,6 +289,10 @@ internal static class XisfReader
             else if (XisfNames.Is(child, "Data") && block.Info.Location == XisfBlockLocation.Embedded)
             {
                 // The pixels of an embedded block: already read.
+            }
+            else if (OptionalElements.TryRead(child, image, seen, context, source, options, budget, attachments, blocks))
+            {
+                // An optional element of the image, now typed.
             }
             else
             {

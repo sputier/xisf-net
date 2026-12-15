@@ -79,7 +79,60 @@ The samples are copied into the image. An image in memory holds at most 2 GB of 
 | `Id`, `Uuid` | `id`, `uuid` | Kept as text |
 | `DataBlock` | `location`... | How the pixels were stored in the file read: location, byte order, checksum, compression |
 
-Other attributes and child elements (`ColorFilterArray`, `Resolution`, `ICCProfile`, `Thumbnail`, `DisplayFunction`, `RGBWorkingSpace`) are kept and written back as they were; they are interpreted by a later version.
+Other attributes and child elements that XISF 1.0 does not define are kept and written back as they were (see [Optional elements](#optional-elements)).
+
+## Optional elements
+
+An `Image` can carry six optional child elements. Each is a typed, immutable value on `XisfImage`, null when the image has none; assign a new value to change it, and it is written by the next save.
+
+| Member | Element | Type |
+| --- | --- | --- |
+| `ColorFilterArray` | `ColorFilterArray` | `XisfColorFilterArray`: `Pattern`, `Width`, `Height`, `Name` |
+| `Resolution` | `Resolution` | `XisfResolution`: `Horizontal`, `Vertical` (pixels per unit), `Unit` (`Inch` or `Centimeter`) |
+| `DisplayFunction` | `DisplayFunction` | `XisfDisplayFunction`: `Midtones`, `Shadows`, `Highlights`, `LowRange`, `HighRange` (an `XisfChannelValues` each: red, green, blue, luminance), `Name` |
+| `RgbWorkingSpace` | `RGBWorkingSpace` | `XisfRgbWorkingSpace`: `X`, `Y` (chromaticity of the primaries), `Luminance`, `Gamma` (`XisfGamma`: a number, or sRGB), `Name` |
+| `IccProfile` | `ICCProfile` | `XisfIccProfile`: the bytes of the profile, in `Data` |
+| `Thumbnail` | `Thumbnail` | `XisfThumbnail`: a 2-D image of 8 or 16 bits per sample, `Width`, `Height`, `ChannelCount`, `ColorSpace`, `PixelStorage`, `Bounds`, `ReadPixels<T>()` |
+
+```csharp
+using var file = XisfFile.Open("raw.xisf");
+XisfImage image = file.Images[0];
+
+if (image.ColorFilterArray is { } cfa)
+    Console.WriteLine($"{cfa.Pattern} ({cfa.Width} x {cfa.Height}), filter at 1,0: {cfa.FilterAt(1, 0)}");   // RGGB (2 x 2), filter at 1,0: G
+
+if (image.Resolution is { } resolution)
+    Console.WriteLine($"{resolution.Horizontal} x {resolution.Vertical} pixels per {resolution.Unit}");
+
+byte[]? icc = image.IccProfile?.ToArray();
+byte[]? preview = image.Thumbnail?.ReadPixels<byte>();   // the samples, in the order of Thumbnail.PixelStorage
+
+// Writing.
+image.ColorFilterArray = new XisfColorFilterArray("RGGB", width: 2, height: 2, name: "Bayer RGGB");
+image.Resolution = new XisfResolution(300, 300, XisfResolutionUnit.Inch);
+image.RgbWorkingSpace = XisfRgbWorkingSpace.Srgb;
+image.DisplayFunction = XisfDisplayFunction.Identity;
+image.IccProfile = new XisfIccProfile(File.ReadAllBytes("profile.icc"));
+image.Thumbnail = XisfThumbnail.Create<byte>(rgbPlanes, width: 160, height: 120, channelCount: 3);   // RGB, planar
+file.Save("out.xisf");
+```
+
+### Values and what is refused
+
+Every value is validated when it is created and when it is read, so a value you hold is always valid. A file with an invalid one is refused with an `XisfException` whose message names the image, the element and the problem; an invalid value you create throws an `ArgumentException`.
+
+| Element | Valid |
+| --- | --- |
+| `ColorFilterArray` | `width` and `height` at least 1; a `pattern` of exactly `width` x `height` characters among `R`, `G`, `B`, `W`, `C`, `M`, `Y` and `0`, row by row |
+| `Resolution` | `horizontal` and `vertical` finite and greater than 0; `unit` is `inch` (the default) or `cm` |
+| `DisplayFunction` | `m`, `s`, `h`, `l` and `r` all present, each four finite numbers separated by colons (red, green, blue, luminance); `m`, `s` and `h` from 0 to 1, and `s` not above `h` |
+| `RGBWorkingSpace` | `x`, `y` and `Y` present, each three numbers from 0 to 1; `gamma` is `sRGB` or a finite number greater than 0 |
+| `ICCProfile` | a data block of at least one byte, within `MaxBlockSize` (and the budget `MaxTotalDecodedBytes`) |
+| `Thumbnail` | `geometry` of the form `width:height:channels` (two dimensions), `sampleFormat` `UInt8` or `UInt16`, a color space that the channels allow, a data block of exactly the size of the geometry; within `MaxPixelCount` and `MaxBlockSize` |
+
+An image with two elements of the same kind is refused. The data of the profile and of the thumbnail is read, with its checksum verified and decompressed, when the header is read, and counts against the limits of `XisfReadOptions`. A thumbnail is written like the pixels: attached, or inline when small, with the checksum and the compression of the save options.
+
+An optional element that this version cannot interpret is not interpreted: it stays in `UnknownElements`, the matching property is null, and the element is written back exactly as it was. That is the case of an element that has an attribute or a child element the specification does not give it, or whose data is in another file (`location="path(...)"` or `url(...)`, a distributed unit, not read by this version).
 
 ## FITS keywords
 

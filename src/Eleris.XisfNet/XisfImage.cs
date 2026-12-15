@@ -182,9 +182,29 @@ public sealed class XisfImage
     /// <summary>The properties of the image.</summary>
     public XisfPropertyCollection Properties { get; } = new();
 
+    /// <summary>The color filter array of a raw image (a <c>ColorFilterArray</c> element), or null.</summary>
+    public XisfColorFilterArray? ColorFilterArray { get; set; }
+
+    /// <summary>The spatial resolution of the image (a <c>Resolution</c> element), or null.</summary>
+    public XisfResolution? Resolution { get; set; }
+
+    /// <summary>How the image is meant to be displayed (a <c>DisplayFunction</c> element), or null.</summary>
+    public XisfDisplayFunction? DisplayFunction { get; set; }
+
+    /// <summary>The RGB working space of the image (an <c>RGBWorkingSpace</c> element), or null.</summary>
+    public XisfRgbWorkingSpace? RgbWorkingSpace { get; set; }
+
+    /// <summary>The ICC color profile of the image (an <c>ICCProfile</c> element), or null. It is read into memory with the header.</summary>
+    public XisfIccProfile? IccProfile { get; set; }
+
+    /// <summary>A small version of the image (a <c>Thumbnail</c> element), or null. It is read into memory with the header.</summary>
+    public XisfThumbnail? Thumbnail { get; set; }
+
     /// <summary>
-    /// The child elements of the image that this version of the library does not interpret (<c>ColorFilterArray</c>, <c>Resolution</c>,
-    /// <c>ICCProfile</c>, <c>Thumbnail</c>...). They are written back as they were, with their data blocks.
+    /// The child elements of the image that this version of the library does not interpret. They are written back as they were, with their
+    /// data blocks. This includes an optional element (<c>ColorFilterArray</c>, <c>Resolution</c>, <c>ICCProfile</c>, <c>Thumbnail</c>,
+    /// <c>DisplayFunction</c>, <c>RGBWorkingSpace</c>) that has an attribute or a child element that XISF 1.0 does not define, or whose data
+    /// is in another file; the matching property is then null.
     /// </summary>
     public IList<XElement> UnknownElements { get; } = new List<XElement>();
 

@@ -21,3 +21,5 @@
   decompression ratio bound checked before allocation.
 - Zstandard decoder: all frame and block types, Huffman and FSE entropy coding, repeat modes, XXH64 content checksum, several and skippable frames; frames that need a dictionary are refused; hardened against malformed input (#11).
 - Zstandard encoder with levels 1 to 9: hash chain match finding, FSE-coded sequences with predefined or fitted tables, Huffman-coded literals, raw and RLE block fallback, optional content checksum; its frames are decoded by libzstd (#12).
+- Optional elements of an image, typed on `XisfImage` and written back: `ColorFilterArray`, `Resolution`, `DisplayFunction`,
+  `RGBWorkingSpace`, `ICCProfile` and `Thumbnail`, validated on read and on creation (#14).
