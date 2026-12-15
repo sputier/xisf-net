@@ -14,8 +14,12 @@ internal sealed class StoredBlock
     private readonly XisfReadOptions _options;
     private bool _verified;
 
-    private StoredBlock(XisfDataBlock info, BlockCompression? compression, byte[]? encoded, ByteSource? source, string context, XisfReadOptions options)
+    private readonly ReadBudget? _budget;
+
+    private StoredBlock(XisfDataBlock info, BlockCompression? compression, byte[]? encoded, ByteSource? source, string context, XisfReadOptions options,
+        ReadBudget? budget = null)
     {
+        _budget = budget;
         Info = info;
         Compression = compression;
         _encoded = encoded;
@@ -50,7 +54,7 @@ internal sealed class StoredBlock
     /// Reads the data block attributes of an element (<c>location</c>, <c>byteOrder</c>, <c>checksum</c>, <c>compression</c>,
     /// <c>subblocks</c>). Returns null when the element has no <c>location</c>.
     /// </summary>
-    public static StoredBlock? Parse(XElement element, string context, ByteSource? source, XisfReadOptions options)
+    public static StoredBlock? Parse(XElement element, string context, ByteSource? source, XisfReadOptions options, ReadBudget budget)
     {
         string? location = (string?)element.Attribute("location");
         if (location is null) return null;
@@ -106,7 +110,7 @@ internal sealed class StoredBlock
             int open = location.IndexOf('('), close = location.LastIndexOf(')');
             if (close < open) throw new XisfException($"{context}: the location '{location}' has no closing parenthesis.");
             var kind = location[0] == 'u' ? XisfBlockLocation.Url : XisfBlockLocation.Path;
-            return new StoredBlock(Info(kind, 0, -1, null, location[(open + 1)..close]), compression, null, null, context, options);
+            return new StoredBlock(Info(kind, 0, -1, null, location[(open + 1)..close]), compression, null, null, context, options, budget);
         }
 
         string[] parts = location.Split(':');
@@ -116,14 +120,14 @@ internal sealed class StoredBlock
             {
                 string encoding = parts[1];
                 byte[] bytes = Decode(Text(element), encoding, context, options);
-                return new StoredBlock(Info(XisfBlockLocation.Inline, 0, bytes.Length, encoding, null), compression, bytes, null, context, options);
+                return new StoredBlock(Info(XisfBlockLocation.Inline, 0, bytes.Length, encoding, null), compression, bytes, null, context, options, budget);
             }
             case "embedded" when parts.Length == 1:
             {
                 string encoding = (string?)data!.Attribute("encoding")
                     ?? throw new XisfException($"{context}: the Data element of an embedded block has no encoding attribute.");
                 byte[] bytes = Decode(Text(data), encoding, context, options);
-                return new StoredBlock(Info(XisfBlockLocation.Embedded, 0, bytes.Length, encoding, null), compression, bytes, null, context, options);
+                return new StoredBlock(Info(XisfBlockLocation.Embedded, 0, bytes.Length, encoding, null), compression, bytes, null, context, options, budget);
             }
             case "attachment" when parts.Length == 3:
             {
@@ -131,7 +135,7 @@ internal sealed class StoredBlock
                 if (source is null) throw new XisfException($"{context}: an attached block cannot be read without its file.");
                 if (position > source.Length || size > source.Length - position)
                     throw new XisfException($"{context}: the attached block at {position} of {size} bytes goes beyond the end of the file ({source.Length} bytes).");
-                return new StoredBlock(Info(XisfBlockLocation.Attachment, position, size, null, null), compression, null, source, context, options);
+                return new StoredBlock(Info(XisfBlockLocation.Attachment, position, size, null, null), compression, null, source, context, options, budget);
             }
             default:
                 throw new XisfException($"{context}: the location '{location}' is not valid.");
@@ -248,7 +252,19 @@ internal sealed class StoredBlock
     }
 
     /// <summary>The same block, with its stored bytes held in memory instead of read from the file.</summary>
-    public StoredBlock InMemory(byte[] stored) => new(Info, Compression, stored, null, Context, _options) { _verified = true };
+    public StoredBlock InMemory(byte[] stored) => new(Info, Compression, stored, null, Context, _options, _budget) { _verified = true };
+
+    /// <summary>
+    /// Takes from the budget of the file the bytes that loading the block holds: its data, and its stored bytes when they are compressed
+    /// (only the stored bytes when its codec is not available, since they are kept as they are).
+    /// </summary>
+    public void ChargeForLoad()
+    {
+        if (_budget is null || IsExternal) return;
+        long stored = _encoded is null ? Info.Size : 0;
+        long data = Compression is null ? 0 : Math.Max(0, Compression.UncompressedSize);
+        _budget.Charge(Compression is { IsAvailable: false } ? stored : stored + data, Context);
+    }
 
     private byte[] Verified(byte[] stored)
     {

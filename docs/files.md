@@ -120,6 +120,8 @@ Files opened with `Open` are read through a handle opened for synchronous I/O, w
 | `MaxBlockSize` | 2 147 483 591 | The largest block held in memory at once: inline, embedded and compressed blocks, uncompressed sizes, property values, and every block loaded by `Read`. |
 | `MaxPixelCount` | 2 147 483 591 | The most samples (pixels times channels) of an image, checked when the header is read. |
 | `MaxInputBytes` | 2 147 483 591 | `Read` of a stream that cannot seek: the most bytes copied from it. |
+| `MaxTotalDecodedBytes` | 4 GiB | The most bytes the blocks of one file hold in memory together: the property values, and every block that `Read` loads (with the compressed bytes of compressed blocks). Reading the pixels of a file opened with `Open` is bound by `MaxBlockSize` per call instead. |
+| `MaxXmlDepth` | 256 | The deepest nesting of elements in the XML header, refused before a tree is built. XISF headers use 4 or 5 levels. |
 | `VerifyChecksums` | `true` | Whether the checksums of the blocks are verified. |
 
 ```csharp
@@ -139,6 +141,6 @@ using var file = XisfFile.Open(path, careful);
 | A mistake of the calling code: a wrong type of pixel, a channel out of range | `ArgumentException`, `InvalidOperationException` |
 | Something at the path of a `CreateNew` save | `XisfFileExistsException` (an `IOException`) |
 
-A damaged or hostile file fails with an `XisfException` or a `NotSupportedException`, never with an index, overflow or out-of-memory error. The XML header is parsed with DTDs prohibited and no external resolution, so entity expansion and external entities are refused, and elements nested deeper than 256 levels are refused before a tree is built (XISF headers use 4 or 5). Positions and sizes, 64-bit unsigned in the specification, are checked against the length of the file before any read. A compressed block that announces more bytes than its codec can produce from its data (about 1032 times for zlib) is refused before its output is allocated.
+A damaged or hostile file fails with an `XisfException` or a `NotSupportedException`, never with an index, overflow or out-of-memory error. The XML header is parsed with DTDs prohibited and no external resolution, so entity expansion and external entities are refused, and elements nested deeper than `MaxXmlDepth` are refused before a tree is built. Positions and sizes, 64-bit unsigned in the specification, are checked against the length of the file before any read. A compressed block that announces more bytes than its codec can produce from its data (about 1032 times for zlib) is refused before its output is allocated.
 
-The defaults of the limits let you read any file that fits in memory. For files you do not control, lower them, `MaxBlockSize` and `MaxPixelCount` first: a file can announce several blocks of the maximum size, and `Read` allocates each of them.
+All the blocks that a reading holds in memory count against `MaxTotalDecodedBytes`, so a small file cannot make `Read` allocate more than that, whatever it announces. For files you do not control, lower it with `MaxBlockSize` and `MaxPixelCount`.

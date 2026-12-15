@@ -52,6 +52,7 @@ internal static class XisfReader
             if (p.Block is not null)
             {
                 CheckPropertyBlock(p.Block);
+                p.Block.ChargeForLoad();
                 bytes = await p.Block.ReadAllAsync(cancellationToken).ConfigureAwait(false);
             }
             p.Complete(bytes);
@@ -62,6 +63,7 @@ internal static class XisfReader
     private static byte[] ReadPropertyBlock(StoredBlock block, Func<StoredBlock, byte[]> read)
     {
         CheckPropertyBlock(block);
+        block.ChargeForLoad();
         return read(block);
     }
 
@@ -90,10 +92,7 @@ internal static class XisfReader
         return length;
     }
 
-    /// <summary>The deepest nesting of elements accepted in a header; XISF headers use 4 or 5 levels.</summary>
-    internal const int MaxXmlDepth = 256;
-
-    private static XDocument ParseXml(byte[] header)
+    private static XDocument ParseXml(byte[] header, int maxDepth)
     {
         // Some writers pad the header with zeros; they are not XML.
         int end = header.Length;
@@ -110,8 +109,9 @@ internal static class XisfReader
             // A first pass refuses deep nesting before a tree is built: building and copying a deep tree costs time and stack.
             using (var probe = XmlReader.Create(new MemoryStream(header, 0, end, writable: false), settings))
                 while (probe.Read())
-                    if (probe.Depth > MaxXmlDepth)
-                        throw new XisfLimitExceededException($"The elements of the XML header are nested deeper than {MaxXmlDepth} levels.", "MaxXmlDepth");
+                    if (probe.Depth > maxDepth)
+                        throw new XisfLimitExceededException($"The elements of the XML header are nested deeper than MaxXmlDepth ({maxDepth}) levels.",
+                            nameof(XisfReadOptions.MaxXmlDepth));
             using var reader = XmlReader.Create(new MemoryStream(header, 0, end, writable: false), settings);
             return XDocument.Load(reader, LoadOptions.PreserveWhitespace);
         }
@@ -123,7 +123,7 @@ internal static class XisfReader
 
     private static Parsed Parse(byte[] header, ByteSource source, XisfReadOptions options)
     {
-        var document = ParseXml(header);
+        var document = ParseXml(header, options.MaxXmlDepth);
         var root = document.Root!;
         if (root.Name.LocalName != "xisf" || !XisfNames.IsXisf(root.Name))
             throw new XisfException($"The root element of the XML header is '{root.Name}', not 'xisf'.");
@@ -131,6 +131,7 @@ internal static class XisfReader
         if (version is null) throw new XisfException("The xisf element has no version attribute.");
         if (version.Trim() != XisfNames.Version) throw new XisfException($"The XISF version '{version}' is not supported: this library reads version 1.0.");
 
+        var budget = new ReadBudget(options.MaxTotalDecodedBytes);
         var file = new XisfFile();
         file.SetHeader(header.Length,
             document.Nodes().OfType<XComment>().Select(c => c.Value).ToList(),
@@ -145,28 +146,28 @@ internal static class XisfReader
         {
             if (XisfNames.Is(element, "Image"))
             {
-                file.Images.Add(ParseImage(element, imageIndex++, source, options, attachments, pending));
+                file.Images.Add(ParseImage(element, imageIndex++, source, options, budget, attachments, pending));
             }
             else if (XisfNames.Is(element, "Property"))
             {
-                pending.Add(PropertyCodec.Parse(element, "Standalone properties", source, options, attachments, file.Properties.AddRaw));
+                pending.Add(PropertyCodec.Parse(element, "Standalone properties", source, options, budget, attachments, file.Properties.AddRaw));
             }
             else if (XisfNames.Is(element, "Metadata"))
             {
                 foreach (var child in element.Elements().Where(e => XisfNames.Is(e, "Property")))
-                    pending.Add(PropertyCodec.Parse(child, "Metadata", source, options, attachments, file.Metadata.AddRaw));
+                    pending.Add(PropertyCodec.Parse(child, "Metadata", source, options, budget, attachments, file.Metadata.AddRaw));
             }
             else
             {
                 file.UnknownElements.Add(element);
-                CollectUnknownBlocks(element, source, options, attachments, file.UnknownBlocks);
+                CollectUnknownBlocks(element, source, options, budget, attachments, file.UnknownBlocks);
             }
         }
         CheckAttachments(attachments, XisfNames.PreambleSize + (long)header.Length);
         return new Parsed(file, pending);
     }
 
-    private static XisfImage ParseImage(XElement element, int index, ByteSource source, XisfReadOptions options, List<StoredBlock> attachments,
+    private static XisfImage ParseImage(XElement element, int index, ByteSource source, XisfReadOptions options, ReadBudget budget, List<StoredBlock> attachments,
         List<PropertyCodec.Pending> pending)
     {
         string? id = (string?)element.Attribute("id");
@@ -205,7 +206,7 @@ internal static class XisfReader
             };
         }
 
-        var block = StoredBlock.Parse(element, context, source, options)
+        var block = StoredBlock.Parse(element, context, source, options, budget)
             ?? throw new XisfException($"{context}: the image has no location attribute: where its pixels are is not said.");
         if (block.Info.Location == XisfBlockLocation.Attachment) attachments.Add(block);
         long bytes = samples * SampleFormats.Size(format);
@@ -266,7 +267,7 @@ internal static class XisfReader
             }
             else if (XisfNames.Is(child, "Property"))
             {
-                pending.Add(PropertyCodec.Parse(child, context, source, options, attachments, image.Properties.AddRaw));
+                pending.Add(PropertyCodec.Parse(child, context, source, options, budget, attachments, image.Properties.AddRaw));
             }
             else if (XisfNames.Is(child, "Data") && block.Info.Location == XisfBlockLocation.Embedded)
             {
@@ -275,7 +276,7 @@ internal static class XisfReader
             else
             {
                 image.UnknownElements.Add(child);
-                CollectUnknownBlocks(child, source, options, attachments, image.UnknownBlocks);
+                CollectUnknownBlocks(child, source, options, budget, attachments, image.UnknownBlocks);
             }
         }
         return image;
@@ -288,7 +289,7 @@ internal static class XisfReader
     /// Records the attached blocks of an element that the library does not interpret, and of its descendants, so that they can be written
     /// back. A location that cannot be read is ignored: the element is kept, and is not written back with its block.
     /// </summary>
-    private static void CollectUnknownBlocks(XElement element, ByteSource source, XisfReadOptions options, List<StoredBlock> attachments,
+    private static void CollectUnknownBlocks(XElement element, ByteSource source, XisfReadOptions options, ReadBudget budget, List<StoredBlock> attachments,
         Dictionary<XElement, StoredBlock> blocks)
     {
         foreach (var e in element.DescendantsAndSelf())
@@ -296,7 +297,7 @@ internal static class XisfReader
             if (e.Attribute("location") is null) continue;
             try
             {
-                var block = StoredBlock.Parse(e, $"Element {e.Name.LocalName}", source, options);
+                var block = StoredBlock.Parse(e, $"Element {e.Name.LocalName}", source, options, budget);
                 if (block?.Info.Location != XisfBlockLocation.Attachment) continue;
                 attachments.Add(block);
                 blocks[e] = block;

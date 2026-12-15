@@ -19,6 +19,38 @@ public class HardeningTests
     }
 
     [Fact]
+    public void The_depth_limit_is_an_option()
+    {
+        byte[] bytes = Raw.File("<Image geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">00<A><B><C/></B></A></Image>");
+        Assert.Single(Raw.Read(bytes).Images);
+        Assert.Equal("MaxXmlDepth", Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions(MaxXmlDepth: 3))).LimitName);
+    }
+
+    [Fact]
+    public void The_blocks_of_a_file_read_whole_share_one_memory_budget()
+    {
+        using var output = new MemoryStream();
+        using (var zlib = new ZLibStream(output, CompressionLevel.Optimal)) zlib.Write(new byte[100_000]);
+        byte[] compressed = output.ToArray();
+        string Image(int position) =>
+            $"<Image geometry=\"100000:1\" sampleFormat=\"UInt8\" location=\"attachment:{position}:{compressed.Length}\" compression=\"zlib:100000\"/>";
+        byte[] bytes = Raw.File(Image(4096) + Image(8192) + Image(12288), (4096, compressed), (8192, compressed), (12288, compressed));
+
+        Assert.Equal(3, Raw.Read(bytes).Images.Count);
+        var e = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions(MaxTotalDecodedBytes: 250_000)));
+        Assert.Equal("MaxTotalDecodedBytes", e.LimitName);
+
+        // Opened lazily, each read is bound by MaxBlockSize only: reading the same image again does not use up a budget.
+        using var opened = XisfFile.Open(new MemoryStream(bytes), new XisfReadOptions(MaxTotalDecodedBytes: 250_000));
+        for (int i = 0; i < 5; i++) Assert.Equal(100_000, opened.Images[i % 3].ReadPixels<byte>().Length);
+
+        // Property values count when the file is opened.
+        byte[] properties = Raw.File("<Property id=\"A\" type=\"UI8Vector\" length=\"3000\" location=\"attachment:4096:3000\"/>"
+            + "<Property id=\"B\" type=\"UI8Vector\" length=\"3000\" location=\"attachment:8192:3000\"/>", (4096, new byte[3000]), (8192, new byte[3000]));
+        Assert.Throws<XisfLimitExceededException>(() => XisfFile.Open(new MemoryStream(properties), new XisfReadOptions(MaxTotalDecodedBytes: 5000)));
+    }
+
+    [Fact]
     public void Empty_compressed_data_is_refused()
     {
         byte[] bytes = Raw.File("<Image geometry=\"16:1\" sampleFormat=\"UInt8\" location=\"attachment:2048:0\" compression=\"zlib:16\"/>", (2048, Array.Empty<byte>()));

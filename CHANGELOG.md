@@ -17,3 +17,5 @@
 - Writer of monolithic files: aligned attachments, inline small blocks, metadata of the creator, atomic save to a path with a
   `CreateNew` mode (#7).
 - `XisfCompressionException` is public and derives from `XisfException`.
+- Reading limits for untrusted files: header size, XML nesting depth, block size, pixel count, total bytes held in memory, and a
+  decompression ratio bound checked before allocation.

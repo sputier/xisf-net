@@ -515,10 +515,18 @@ public sealed class XisfImage
         return probeOnly ? [] : new byte[size];
     }
 
+    /// <summary>Takes from the budget of the file the samples held in memory once loaded, and what loading them holds on the way.</summary>
+    private void ChargeForLoad()
+    {
+        _stored!.ChargeForLoad();
+        if (_stored.IsAvailable && _stored.Compression is null) _stored.CheckSizeForMemory(_stored.DataSize);
+    }
+
     /// <summary>Moves the pixels of a file into memory, so that the image no longer needs the file.</summary>
     internal void Load(CancellationToken cancellationToken)
     {
         if (_stored is null) return;
+        ChargeForLoad();
         if (!_stored.IsAvailable)
         {
             // Kept as stored, compressed with a codec not supported yet: reading it says so, and a save copies it as it is.
@@ -534,6 +542,7 @@ public sealed class XisfImage
     internal async Task LoadAsync(CancellationToken cancellationToken)
     {
         if (_stored is null) return;
+        ChargeForLoad();
         if (!_stored.IsAvailable)
         {
             // Kept as stored, compressed with a codec not supported yet: reading it says so, and a save copies it as it is.
