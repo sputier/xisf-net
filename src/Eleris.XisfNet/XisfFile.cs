@@ -34,8 +34,9 @@ public sealed class XisfFile : IDisposable
     public XisfPropertyCollection Metadata { get; } = new();
 
     /// <summary>
-    /// The children of the root element that this version of the library does not interpret, such as <c>Reference</c>. They are written
-    /// back as they were, with their data blocks.
+    /// The children of the root element that this version of the library does not interpret. A <c>Reference</c> is not one of them: it is
+    /// replaced by a copy of the element it points to (see the documentation of the files). They are written back as they were, with their
+    /// data blocks.
     /// </summary>
     public IList<XElement> UnknownElements { get; } = new List<XElement>();
 
@@ -202,7 +203,7 @@ public sealed class XisfFile : IDisposable
     private static ByteSource SeekableSource(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        if (!stream.CanRead || !stream.CanSeek) throw new ArgumentException("The stream must be readable and seekable.", nameof(stream));
+        if (!stream.CanRead || !stream.CanSeek) throw new ArgumentException("The stream must be readable and seekable: Open reads the pixels from it when they are asked for. To read a stream that cannot seek (a download, a pipe), use Read, which copies it into memory.", nameof(stream));
         return new StreamByteSource(stream);
     }
 

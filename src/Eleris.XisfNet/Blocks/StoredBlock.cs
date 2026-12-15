@@ -65,6 +65,41 @@ internal sealed class StoredBlock
     /// <summary>Whether reading only a part of the block would skip the verification of its checksum.</summary>
     public bool MustReadWhole => Info.ChecksumAlgorithm != XisfChecksumAlgorithm.None && _options.VerifyChecksums && !_verified;
 
+    /// <summary>
+    /// Verifies the checksum of an attached uncompressed block by reading it through, in chunks, once: the reads of a part of the block
+    /// that follow need not verify it. Does nothing when there is nothing to verify, or when the block is read whole anyway.
+    /// </summary>
+    public void VerifyWhole(CancellationToken cancellationToken)
+    {
+        if (!IsDirect || !MustReadWhole) return;
+        using var cursor = OpenCursor(0, StoredSize, cancellationToken);
+        byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(ChunkSize);
+        try
+        {
+            while (cursor.Read(buffer.AsSpan(0, ChunkSize)) > 0) { }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    /// <summary>The asynchronous version of <see cref="VerifyWhole"/>.</summary>
+    public async Task VerifyWholeAsync(CancellationToken cancellationToken)
+    {
+        if (!IsDirect || !MustReadWhole) return;
+        using var cursor = OpenCursor(0, StoredSize, cancellationToken);
+        byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(ChunkSize);
+        try
+        {
+            while (await cursor.ReadAsync(buffer.AsMemory(0, ChunkSize)).ConfigureAwait(false) > 0) { }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
     /// <summary>Creates a block from bytes in memory, already decoded and decompressed.</summary>
     public static StoredBlock FromMemory(byte[] data, XisfByteOrder byteOrder, string context, XisfReadOptions options) =>
         new(new XisfDataBlock(XisfBlockLocation.Inline, 0, data.Length, null, byteOrder, XisfChecksumAlgorithm.None, null, null, null, null),

@@ -172,6 +172,10 @@ internal static class XisfReader
         if (version is null) throw new XisfException("The xisf element has no version attribute.");
         if (version.Trim() != XisfNames.Version) throw new XisfException($"The XISF version '{version}' is not supported: this library reads version 1.0.");
 
+        // The References are resolved on a copy: the document of the file stays as read, and the elements below come from the copy.
+        bool referenced = ReferenceResolver.HasReferences(root);
+        var content = referenced ? ReferenceResolver.Resolve(root, options.MaxReferenceExpansion, options.MaxXmlDepth) : root;
+
         var budget = new ReadBudget(options.MaxTotalDecodedBytes);
         var file = new XisfFile();
         file.SetHeader(header.Length,
@@ -184,7 +188,7 @@ internal static class XisfReader
         var blocks = new List<OptionalElements.PendingBlock>();
         var attachments = new List<StoredBlock>();
         int imageIndex = 0;
-        foreach (var element in root.Elements())
+        foreach (var element in content.Elements())
         {
             if (XisfNames.Is(element, "Image"))
             {
@@ -205,7 +209,7 @@ internal static class XisfReader
                 CollectUnknownBlocks(element, source, options, budget, attachments, file.UnknownBlocks);
             }
         }
-        CheckAttachments(attachments, XisfNames.PreambleSize + (long)header.Length);
+        CheckAttachments(attachments, XisfNames.PreambleSize + (long)header.Length, allowShared: referenced);
         return new Parsed(file, pending, blocks);
     }
 
@@ -358,8 +362,11 @@ internal static class XisfReader
         }
     }
 
-    /// <summary>Refuses attached blocks that start inside the header or overlap each other.</summary>
-    private static void CheckAttachments(List<StoredBlock> attachments, long headerEnd)
+    /// <summary>
+    /// Refuses attached blocks that start inside the header or overlap each other. With <paramref name="allowShared"/> (the header has
+    /// References), two blocks at the same position and of the same size are one block shared by the copies of an element.
+    /// </summary>
+    private static void CheckAttachments(List<StoredBlock> attachments, long headerEnd, bool allowShared)
     {
         var sorted = attachments.Where(b => b.Info.Size > 0).OrderBy(b => b.Info.Position).ToList();
         foreach (var b in attachments)
@@ -368,6 +375,8 @@ internal static class XisfReader
         for (int i = 1; i < sorted.Count; i++)
         {
             var previous = sorted[i - 1].Info;
+            if (allowShared && sorted[i].Info.Position == previous.Position && sorted[i].Info.Size == previous.Size
+                && sorted[i].Info.Compression == previous.Compression && sorted[i].Info.Checksum == previous.Checksum) continue;
             if (sorted[i].Info.Position < previous.Position + previous.Size)
                 throw new XisfException($"{sorted[i].Context}: the attached block at {sorted[i].Info.Position} overlaps the block of {sorted[i - 1].Context} ({previous.Position} to {previous.Position + previous.Size}).");
         }
