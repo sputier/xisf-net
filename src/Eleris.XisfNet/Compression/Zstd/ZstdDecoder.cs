@@ -521,14 +521,9 @@ internal static class ZstdDecoder
                 int last = regeneratedSize - 3 * segment;
                 if (last < 0) throw ZstdErrors.Corrupt($"{regeneratedSize} literals are too few for four Huffman streams.");
 
-                int start = 6;
-                _huffman.DecodeStream(data.Slice(start, size1), literals[..segment]);
-                start += size1;
-                _huffman.DecodeStream(data.Slice(start, size2), literals.Slice(segment, segment));
-                start += size2;
-                _huffman.DecodeStream(data.Slice(start, size3), literals.Slice(2 * segment, segment));
-                start += size3;
-                _huffman.DecodeStream(data.Slice(start, size4), literals.Slice(3 * segment, last));
+                _huffman.DecodeFourStreams(data.Slice(6, size1), data.Slice(6 + size1, size2), data.Slice(6 + size1 + size2, size3),
+                    data.Slice(6 + size1 + size2 + size3, size4),
+                    literals[..segment], literals.Slice(segment, segment), literals.Slice(2 * segment, segment), literals.Slice(3 * segment, last));
                 _statistics?.Count(ZstdFeature.FourStreams);
             }
 

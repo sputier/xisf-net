@@ -21,6 +21,15 @@ internal static class LzMatch
         return BitConverter.IsLittleEndian ? value : BinaryPrimitives.ReverseEndianness(value);
     }
 
+    /// <summary>The 8 bytes at <paramref name="position"/>, little-endian; <c>position + 8</c> must not exceed the input.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ulong ReadUInt64(ReadOnlySpan<byte> input, int position)
+    {
+        if (input.Length < 8 || (uint)position > (uint)(input.Length - 8)) ThrowOutOfRange();
+        ulong value = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref MemoryMarshal.GetReference(input), position));
+        return BitConverter.IsLittleEndian ? value : BinaryPrimitives.ReverseEndianness(value);
+    }
+
     /// <summary>
     /// The number of equal bytes at the start of <c>input[a..]</c> and <c>input[b..]</c>, at most <paramref name="maxLength"/>; both
     /// ranges of <paramref name="maxLength"/> bytes must be inside the input.
