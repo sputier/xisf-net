@@ -141,9 +141,9 @@ public class PropertyTests
     }
 
     [Fact]
-    public void A_property_whose_value_is_in_another_file_is_not_supported()
+    public void A_property_whose_value_is_in_a_URL_needs_a_resolver()
     {
-        Assert.Throws<NotSupportedException>(() => Raw.Read(Raw.File("<Property id=\"A\" type=\"F64Vector\" length=\"1\" location=\"url(http://example.com/a)\"/>")));
+        Assert.Throws<XisfExternalBlockException>(() => Raw.Read(Raw.File("<Property id=\"A\" type=\"F64Vector\" length=\"1\" location=\"url(http://example.com/a)\"/>")));
     }
 
     [Fact]

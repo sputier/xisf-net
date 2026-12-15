@@ -61,7 +61,7 @@ file.Images.Add(image);
 file.Save("m42.xisf", new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
 ```
 
-The file is written to a temporary file first, then moved over the target: a failure never leaves half a file. See [Files](files.md) for the options, [Images](images.md) for the pixels, and [Properties](properties.md) for the metadata.
+The file is written to a temporary file first, then moved over the target: a failure never leaves half a file. See [Files](files.md) for the options, [Images](images.md) for the pixels, and [Properties](properties.md) for the metadata. `SaveDistributed("m42.xish")` writes a distributed unit instead, a header file and a data blocks file: see [Distributed units](distributed.md).
 
 ## Build from source
 

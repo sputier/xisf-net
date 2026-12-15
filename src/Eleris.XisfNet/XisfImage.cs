@@ -261,7 +261,8 @@ public sealed class XisfImage
     /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
     /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format.</exception>
     /// <exception cref="XisfException">The data is damaged: bad checksum, bad compressed data, truncated file.</exception>
-    /// <exception cref="NotSupportedException">The data is compressed with a codec that is not supported, or is in another file.</exception>
+    /// <exception cref="NotSupportedException">The data is compressed with a codec that is not supported.</exception>
+    /// <exception cref="XisfExternalBlockException">The data is in another file or resource of a distributed unit that cannot be reached.</exception>
     public T[] ReadPixels<T>(XisfPixelStorage layout = XisfPixelStorage.Planar, CancellationToken cancellationToken = default) where T : unmanaged
     {
         CheckType<T>();
@@ -380,6 +381,7 @@ public sealed class XisfImage
             Place(_memory, 0, destination, map);
             return;
         }
+        Stored.Resolve(cancellationToken);
         var (start, count, first) = Range(channel);
         using var cursor = Stored.OpenCursor(start, count, cancellationToken);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(StoredBlock.ChunkSize);
@@ -410,6 +412,7 @@ public sealed class XisfImage
             return;
         }
         var map = new SampleMap(_dataLayout, layout, PixelCount, ChannelCount, channel);
+        await Stored.ResolveAsync(cancellationToken).ConfigureAwait(false);
         var (start, count, first) = Range(channel);
         using var cursor = Stored.OpenCursor(start, count, cancellationToken);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(StoredBlock.ChunkSize);
@@ -562,11 +565,12 @@ public sealed class XisfImage
     internal void Load(CancellationToken cancellationToken)
     {
         if (_stored is null) return;
+        _stored.Resolve(cancellationToken);
         ChargeForLoad();
         if (!_stored.IsAvailable)
         {
             // Kept as stored, compressed with a codec not supported yet: reading it says so, and a save copies it as it is.
-            if (_stored.Info.Location is not (XisfBlockLocation.Url or XisfBlockLocation.Path)) _stored = _stored.InMemory(_stored.ReadStored(cancellationToken));
+            _stored = _stored.InMemory(_stored.ReadStored(cancellationToken));
             return;
         }
         _stored.CheckSizeForMemory(_stored.DataSize);
@@ -578,11 +582,12 @@ public sealed class XisfImage
     internal async Task LoadAsync(CancellationToken cancellationToken)
     {
         if (_stored is null) return;
+        await _stored.ResolveAsync(cancellationToken).ConfigureAwait(false);
         ChargeForLoad();
         if (!_stored.IsAvailable)
         {
             // Kept as stored, compressed with a codec not supported yet: reading it says so, and a save copies it as it is.
-            if (_stored.Info.Location is not (XisfBlockLocation.Url or XisfBlockLocation.Path)) _stored = _stored.InMemory(await _stored.ReadStoredAsync(cancellationToken).ConfigureAwait(false));
+            _stored = _stored.InMemory(await _stored.ReadStoredAsync(cancellationToken).ConfigureAwait(false));
             return;
         }
         _stored.CheckSizeForMemory(_stored.DataSize);

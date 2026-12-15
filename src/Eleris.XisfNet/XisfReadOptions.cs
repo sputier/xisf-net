@@ -34,6 +34,38 @@ public sealed record XisfReadOptions(
     /// <summary>The default options.</summary>
     public static XisfReadOptions Default { get; } = new();
 
+    /// <summary>
+    /// Fetches the resources of the <c>url(...)</c> locations of a distributed unit. The library never accesses a network or a URL by
+    /// itself: without a resolver (the default), a block in a URL throws an <see cref="XisfExternalBlockException"/> when it is read. The
+    /// resolver receives an absolute URI, never a <c>file:</c> one, and returns a readable stream of the resource, which the library
+    /// disposes with the file. A stream that cannot seek is copied into memory, up to <see cref="MaxInputBytes"/>. The synchronous
+    /// methods of the library wait for the resolver. The URI comes from the file: check it before fetching it (scheme, host).
+    /// </summary>
+    public Func<Uri, CancellationToken, ValueTask<Stream>>? UrlResolver { get; init; }
+
+    /// <summary>
+    /// The directories, besides the one of the header, from which the <c>path(...)</c> locations of a distributed unit may be read. By
+    /// default (null or empty), a block path must stay inside the directory of the header file (or its subdirectories): a path that goes
+    /// up (<c>..</c>), an absolute path elsewhere, a network (UNC) path or a link that leads out of it is refused with an
+    /// <see cref="XisfExternalBlockException"/>. Device paths (<c>\\.\</c>, <c>\\?\</c>) and reserved Windows names (<c>CON</c>,
+    /// <c>NUL</c>...) are always refused. Each directory must be a fully qualified path.
+    /// </summary>
+    public IReadOnlyList<string>? AllowedBlockDirectories { get; init; }
+
+    /// <summary>
+    /// The most elements read from the block index of an XISF data blocks file (<c>.xisb</c>), free elements included; it also bounds the
+    /// number of nodes of the index. The default is 65536.
+    /// </summary>
+    public int MaxBlockIndexElements { get; init; } = 65536;
+
+    /// <summary>
+    /// The most external files and resources of a distributed unit open at once: a header that points to more distinct files cannot
+    /// exhaust the file handles of the process. <c>Read</c> closes the files that hold a single block once it is loaded, so it is bound
+    /// by the data blocks files only, and so are the property values read by <c>Open</c>; the images of a file opened with <c>Open</c>
+    /// keep their files open until it is disposed. The default is 256.
+    /// </summary>
+    public int MaxExternalResources { get; init; } = 256;
+
     /// <summary>The largest <see cref="MaxPixelCount"/>: sizes in bytes of images up to it never overflow.</summary>
     internal const long MaxPixelCountLimit = long.MaxValue / 64;
 
@@ -48,6 +80,12 @@ public sealed record XisfReadOptions(
         if (options.MaxTotalDecodedBytes < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxTotalDecodedBytes cannot be negative.");
         if (options.MaxXmlDepth < 2) throw new ArgumentOutOfRangeException(nameof(options), "MaxXmlDepth must be at least 2.");
         if (options.MaxInputBytes < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxInputBytes cannot be negative.");
+        if (options.MaxBlockIndexElements < 1) throw new ArgumentOutOfRangeException(nameof(options), "MaxBlockIndexElements must be at least 1.");
+        if (options.MaxExternalResources < 1) throw new ArgumentOutOfRangeException(nameof(options), "MaxExternalResources must be at least 1.");
+        if (options.AllowedBlockDirectories is { } directories)
+            foreach (string directory in directories)
+                if (string.IsNullOrEmpty(directory) || !Path.IsPathFullyQualified(directory))
+                    throw new ArgumentException($"AllowedBlockDirectories holds '{directory}', which is not a fully qualified path.", nameof(options));
         return options;
     }
 }

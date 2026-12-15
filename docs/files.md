@@ -57,7 +57,7 @@ Every block of the file is described by an `XisfDataBlock` (the `DataBlock` of a
 | `inline:base64`, `inline:hex` | The text of the element |
 | `embedded` | A `Data` child element, with its `encoding` |
 | `attachment:position:size` | After the header, at a position from the start of the file |
-| `url(...)`, `path(...)` | Another file: distributed XISF, recognized but not read by this version (`NotSupportedException` when the data is asked for) |
+| `path(...)`, `url(...)` | Another file or resource of a distributed unit, read safely: see [Distributed units](distributed.md) |
 
 Big-endian blocks (`byteOrder="big"`) are converted to the order of the machine. Checksums (`sha-1`, `sha-256`, `sha-512`, `sha3-256`, `sha3-512`, with or without the hyphen of SHA-1 and SHA-2) are verified when a block is read; a mismatch throws an `XisfChecksumException` that gives the expected and the actual digests. SHA-3 is computed by the system when it can, by the library otherwise (macOS, older systems). Blocks compressed with any codec of XISF 1.0 (`zlib`, `lz4`, `lz4hc`, `zstd` and their `+sh` byte shuffling variants) are decompressed, with their sub-blocks (see [Compression](compression.md)). A codec that XISF does not define throws a `NotSupportedException` when the data is asked for. Such a block makes its image unavailable, not the file: the rest is read, and a save copies the block as it is stored, with its compression. The `compression` attribute of the `Data` element of an embedded block takes precedence over the one of its parent; the checksum is the one of the parent. The alternate names of sample formats (`Byte`, `UShort`, `UInt`, `Float`, `Double`) are read.
 
@@ -125,6 +125,10 @@ Files opened with `Open` are read through a handle opened for synchronous I/O, w
 | `MaxTotalDecodedBytes` | 4 GiB | The most bytes the blocks of one file hold in memory together: the property values, and every block that `Read` loads (with the compressed bytes of compressed blocks). Reading the pixels of a file opened with `Open` is bound by `MaxBlockSize` per call instead. |
 | `MaxXmlDepth` | 256 | The deepest nesting of elements in the XML header, refused before a tree is built. XISF headers use 4 or 5 levels. |
 | `VerifyChecksums` | `true` | Whether the checksums of the blocks are verified. |
+| `UrlResolver` | null | Fetches the `url(...)` blocks of a distributed unit; the library never fetches a URL by itself. See [URLs](distributed.md#urls). |
+| `AllowedBlockDirectories` | null | The directories, besides the one of the header, from which `path(...)` blocks may be read. See [Paths allowed](distributed.md#paths-allowed). |
+| `MaxBlockIndexElements` | 65536 | The most elements (and nodes) read from the block index of a data blocks file. |
+| `MaxExternalResources` | 256 | The most external files and resources of a distributed unit open at once. |
 
 ```csharp
 var careful = new XisfReadOptions(MaxHeaderSize: 4 << 20, MaxBlockSize: 512 << 20, MaxPixelCount: 100_000_000);
@@ -139,7 +143,8 @@ using var file = XisfFile.Open(path, careful);
 | A block whose checksum does not match | `XisfChecksumException` (an `XisfException`) |
 | Compressed data that does not decompress | `XisfCompressionException` (an `XisfException`) |
 | A size beyond a limit of the reading options | `XisfLimitExceededException` (an `XisfException`), with the name of the limit in `LimitName` |
-| A feature not supported yet: a codec that XISF 1.0 does not define, a block in another file | `NotSupportedException` |
+| A block of a distributed unit that cannot be reached: a path refused, a missing file, a URL without resolver | `XisfExternalBlockException` (an `XisfException`), with the path or URL in `Reference` |
+| A feature not supported yet: a codec that XISF 1.0 does not define | `NotSupportedException` |
 | A mistake of the calling code: a wrong type of pixel, a channel out of range | `ArgumentException`, `InvalidOperationException` |
 | Something at the path of a `CreateNew` save | `XisfFileExistsException` (an `IOException`) |
 

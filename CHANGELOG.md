@@ -16,6 +16,13 @@
   offset, orientation, id, uuid, FITS keywords kept as text; typed, span-based pixel access, by channel, with asynchronous I/O (#5).
 - Writer of monolithic files: aligned attachments, inline small blocks, metadata of the creator, atomic save to a path with a
   `CreateNew` mode (#7).
+- Distributed units: header files (`.xish`) read and written; `path(...)` and `url(...)` locations, with `@header_dir` and an
+  optional index id; XISF data blocks files (`.xisb`, signature `XISB0100`) with their block index of linked nodes and free elements;
+  `SaveDistributed` writes a header and one data blocks file, atomically per file. Block paths cannot leave the directory of the
+  header (`..`, absolute, UNC and device paths, reserved Windows names, links leading out) unless `AllowedBlockDirectories` allows
+  it; URLs are fetched only through `UrlResolver`, never `file:`; the block index is bounded (`MaxBlockIndexElements`), loops and
+  out-of-range positions are refused, and the external files open at once are bounded (`MaxExternalResources`). External files
+  are opened lazily, read-only, and closed with the file. A block that cannot be reached throws `XisfExternalBlockException` (#15).
 - `XisfCompressionException` is public and derives from `XisfException`.
 - Reading limits for untrusted files: header size, XML nesting depth, block size, pixel count, total bytes held in memory, and a
   decompression ratio bound checked before allocation.

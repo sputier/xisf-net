@@ -285,7 +285,7 @@ public class DataBlockTests
     }
 
     [Fact]
-    public void Codecs_outside_XISF_and_locations_not_supported_yet_fail_when_the_data_is_read_not_when_the_file_is_opened()
+    public void Codecs_not_supported_yet_and_unreachable_external_blocks_fail_when_the_data_is_read_not_when_the_file_is_opened()
     {
         using var opened = XisfFile.Open(new MemoryStream(Raw.File(
             "<Image geometry=\"2:2:1\" sampleFormat=\"UInt16\" location=\"attachment:2048:8\" compression=\"lzma:8\"/>"
@@ -293,7 +293,9 @@ public class DataBlockTests
         Assert.Throws<NotSupportedException>(() => opened.Images[0].ReadPixels<ushort>());
         Assert.Equal(XisfBlockLocation.Path, opened.Images[1].DataBlock!.Location);
         Assert.Equal("@header_dir/data.xisb", opened.Images[1].DataBlock!.Reference);
-        Assert.Throws<NotSupportedException>(() => opened.Images[1].ReadPixels<ushort>());
+        Assert.Equal(0UL, opened.Images[1].DataBlock!.BlockIndexId);
+        // Read from a stream, the header has no directory to resolve the path against.
+        Assert.Throws<XisfExternalBlockException>(() => opened.Images[1].ReadPixels<ushort>());
     }
 
     [Fact]

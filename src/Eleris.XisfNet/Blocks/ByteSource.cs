@@ -89,18 +89,23 @@ internal sealed class FileByteSource : ByteSource
     public override void Dispose() => _handle.Dispose();
 }
 
-/// <summary>A seekable stream that belongs to the caller. Reads are serialized: a seek and a read are one operation.</summary>
+/// <summary>
+/// A seekable stream, that belongs to the caller unless <c>ownsStream</c> is set. Reads are serialized: a seek and a read are one
+/// operation.
+/// </summary>
 internal sealed class StreamByteSource : ByteSource
 {
     private readonly Stream _stream;
+    private readonly bool _ownsStream;
     private readonly long _origin;
     private readonly long _length;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _disposed;
 
-    public StreamByteSource(Stream stream)
+    public StreamByteSource(Stream stream, bool ownsStream = false)
     {
         _stream = stream;
+        _ownsStream = ownsStream;
         _origin = stream.Position;
         _length = stream.Length - _origin;
     }
@@ -137,10 +142,11 @@ internal sealed class StreamByteSource : ByteSource
         }
     }
 
-    // The stream belongs to the caller: it is not closed here.
+    // A stream of the caller is not closed here.
     public override void Dispose()
     {
         _disposed = true;
+        if (_ownsStream) _stream.Dispose();
     }
 }
 
@@ -148,6 +154,39 @@ internal sealed class StreamByteSource : ByteSource
 internal sealed class MemoryByteSource(byte[] bytes, int length) : ByteSource
 {
     public override long Length => length;
+
+    /// <summary>Copies a stream that cannot seek into memory, up to <paramref name="limit"/> bytes (and the size of an array).</summary>
+    public static MemoryByteSource Copy(Stream stream, long limit, string limitName, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[81920];
+        using var copy = new MemoryStream();
+        int n;
+        while ((n = stream.Read(buffer)) > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Append(copy, buffer.AsSpan(0, n), limit, limitName);
+        }
+        return new MemoryByteSource(copy.GetBuffer(), (int)copy.Length);
+    }
+
+    /// <summary>The asynchronous version of <see cref="Copy"/>.</summary>
+    public static async Task<MemoryByteSource> CopyAsync(Stream stream, long limit, string limitName, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[81920];
+        using var copy = new MemoryStream();
+        int n;
+        while ((n = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            Append(copy, buffer.AsSpan(0, n), limit, limitName);
+        return new MemoryByteSource(copy.GetBuffer(), (int)copy.Length);
+    }
+
+    private static void Append(MemoryStream copy, ReadOnlySpan<byte> chunk, long limit, string limitName)
+    {
+        limit = Math.Min(limit, Array.MaxLength);
+        if (copy.Length + chunk.Length > limit)
+            throw new XisfLimitExceededException($"The stream holds more than {limitName} ({limit}) bytes.", limitName);
+        copy.Write(chunk);
+    }
 
     protected override int ReadAt(long position, Span<byte> buffer)
     {

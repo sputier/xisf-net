@@ -15,11 +15,14 @@ internal sealed class StoredBlock
     private bool _verified;
 
     private readonly ReadBudget? _budget;
+    private readonly BlockResources? _resources;
+    private ResolvedBlock? _resolved;
 
     private StoredBlock(XisfDataBlock info, BlockCompression? compression, byte[]? encoded, ByteSource? source, string context, XisfReadOptions options,
-        ReadBudget? budget = null)
+        ReadBudget? budget = null, BlockResources? resources = null)
     {
         _budget = budget;
+        _resources = resources;
         Info = info;
         Compression = compression;
         _encoded = encoded;
@@ -35,11 +38,29 @@ internal sealed class StoredBlock
     /// <summary>Names the element of the block in the messages.</summary>
     public string Context { get; }
 
-    /// <summary>The number of bytes of the data, after decompression.</summary>
-    public long DataSize => Compression?.UncompressedSize ?? Info.Size;
+    /// <summary>The number of bytes of the data, after decompression; -1 when unknown (an external block not resolved yet).</summary>
+    public long DataSize => Compression?.UncompressedSize ?? StoredSize;
 
-    /// <summary>Whether the block is attached uncompressed: its bytes can be read in chunks, or in part.</summary>
-    public bool IsDirect => _source is not null && Info.Location == XisfBlockLocation.Attachment && Compression is null;
+    /// <summary>
+    /// The number of bytes the data must have, after decompression, or -1: the size of the pixels of an image, checked when the block is
+    /// in another file, whose size is only known once it is resolved.
+    /// </summary>
+    public long ExpectedDataSize { get; set; } = -1;
+
+    /// <summary>The number of bytes stored, -1 when unknown (an external block not resolved yet).</summary>
+    private long StoredSize => _encoded?.Length ?? (IsExternal ? _resolved?.Size ?? -1 : Info.Size);
+
+    /// <summary>The bytes the block is read from: the file, or the external resource once resolved.</summary>
+    private ByteSource? Source => IsExternal ? _resolved?.Source : _source;
+
+    /// <summary>The position of the block in <see cref="Source"/>.</summary>
+    private long Position => IsExternal ? _resolved?.Position ?? 0 : Info.Position;
+
+    /// <summary>
+    /// Whether the block is attached uncompressed, or in an external resource resolved: its bytes can be read in chunks, or in part.
+    /// </summary>
+    public bool IsDirect =>
+        _encoded is null && Source is not null && Compression is null && (Info.Location == XisfBlockLocation.Attachment || IsExternal);
 
     /// <summary>Whether reading only a part of the block would skip the verification of its checksum.</summary>
     public bool MustReadWhole => Info.ChecksumAlgorithm != XisfChecksumAlgorithm.None && _options.VerifyChecksums && !_verified;
@@ -54,7 +75,8 @@ internal sealed class StoredBlock
     /// Reads the data block attributes of an element (<c>location</c>, <c>byteOrder</c>, <c>checksum</c>, <c>compression</c>,
     /// <c>subblocks</c>). Returns null when the element has no <c>location</c>.
     /// </summary>
-    public static StoredBlock? Parse(XElement element, string context, ByteSource? source, XisfReadOptions options, ReadBudget budget)
+    public static StoredBlock? Parse(XElement element, string context, ByteSource? source, XisfReadOptions options, ReadBudget budget,
+        BlockResources? resources = null)
     {
         string? location = (string?)element.Attribute("location");
         if (location is null) return null;
@@ -102,15 +124,18 @@ internal sealed class StoredBlock
 
         BlockCompression? compression = compressionText is null ? null : BlockCompression.Parse(compressionText, subblocksText, context, options);
 
-        XisfDataBlock Info(XisfBlockLocation kind, long position, long size, string? encoding, string? reference) =>
-            new(kind, position, size, encoding, byteOrder, algorithm, digest, compressionText, subblocksText, reference);
+        XisfDataBlock Info(XisfBlockLocation kind, long position, long size, string? encoding, string? reference, ulong? id = null) =>
+            new(kind, position, size, encoding, byteOrder, algorithm, digest, compressionText, subblocksText, reference, id);
 
         if (location.StartsWith("url(", StringComparison.Ordinal) || location.StartsWith("path(", StringComparison.Ordinal))
         {
+            // The last parenthesis closes: a path or a URL may hold parentheses, the index id after it cannot.
             int open = location.IndexOf('('), close = location.LastIndexOf(')');
-            if (close < open) throw new XisfException($"{context}: the location '{location}' has no closing parenthesis.");
+            if (close < open) throw new XisfException($"{context}: the location '{ExternalPaths.Shown(location)}' has no closing parenthesis.");
             var kind = location[0] == 'u' ? XisfBlockLocation.Url : XisfBlockLocation.Path;
-            return new StoredBlock(Info(kind, 0, -1, null, location[(open + 1)..close]), compression, null, null, context, options, budget);
+            var info = Info(kind, 0, -1, null, location[(open + 1)..close], ParseIndexId(location[(close + 1)..], location, context));
+            resources?.Register(info);
+            return new StoredBlock(info, compression, null, null, context, options, budget, resources);
         }
 
         string[] parts = location.Split(':');
@@ -138,8 +163,23 @@ internal sealed class StoredBlock
                 return new StoredBlock(Info(XisfBlockLocation.Attachment, position, size, null, null), compression, null, source, context, options, budget);
             }
             default:
-                throw new XisfException($"{context}: the location '{location}' is not valid.");
+                throw new XisfException($"{context}: the location '{ExternalPaths.Shown(location)}' is not valid.");
         }
+    }
+
+    /// <summary>
+    /// The index id that may follow the parentheses of an external location (<c>path(...):id</c>), in hexadecimal as the specification
+    /// writes unique block ids; a <c>0x</c> prefix is accepted. Null when nothing follows.
+    /// </summary>
+    private static ulong? ParseIndexId(string suffix, string location, string context)
+    {
+        suffix = suffix.Trim();
+        if (suffix.Length == 0) return null;
+        string digits = suffix[0] == ':' ? suffix[1..].Trim() : throw new XisfException($"{context}: the location '{ExternalPaths.Shown(location)}' has text after its parenthesis that is not ':index-id'.");
+        if (digits.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) digits = digits[2..];
+        if (digits.Length is 0 or > 16 || !ulong.TryParse(digits, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong id))
+            throw new XisfException($"{context}: the index id of the location '{ExternalPaths.Shown(location)}' is not a 64-bit hexadecimal number.");
+        return id;
     }
 
     private static long ParseLong(string text, string what, string context)
@@ -174,24 +214,48 @@ internal sealed class StoredBlock
         }
     }
 
-    /// <summary>Whether the data can be decoded by this version: in this file, and compressed with a codec that is available.</summary>
-    public bool IsAvailable => !IsExternal && (Compression is null || Compression.IsAvailable);
+    /// <summary>Whether the data can be decoded by this version: not compressed, or compressed with a codec that is available.</summary>
+    public bool IsAvailable => Compression is null || Compression.IsAvailable;
 
-    private bool IsExternal => Info.Location is XisfBlockLocation.Url or XisfBlockLocation.Path;
+    /// <summary>Whether the bytes are in another file or resource (a distributed unit), and not loaded in memory.</summary>
+    public bool IsExternal => _encoded is null && Info.Location is (XisfBlockLocation.Url or XisfBlockLocation.Path);
+
+    /// <summary>
+    /// Opens the resource of an external block and finds the block in it, once; does nothing for the other blocks. The synchronous
+    /// version waits for the URL resolver.
+    /// </summary>
+    public void Resolve(CancellationToken cancellationToken)
+    {
+        if (!IsExternal || _resolved is not null) return;
+        Apply(Resources.Resolve(Info, Context, cancellationToken));
+    }
+
+    /// <summary>The asynchronous version of <see cref="Resolve"/>.</summary>
+    public async ValueTask ResolveAsync(CancellationToken cancellationToken)
+    {
+        if (!IsExternal || _resolved is not null) return;
+        Apply(await Resources.ResolveAsync(Info, Context, cancellationToken).ConfigureAwait(false));
+    }
+
+    private BlockResources Resources =>
+        _resources ?? throw new XisfExternalBlockException($"{Context}: the block is in another resource, which cannot be read without its header.", Info.Reference ?? "");
+
+    private void Apply(ResolvedBlock resolved)
+    {
+        if (Compression is not null && resolved.UncompressedSize > 0 && Compression.UncompressedSize >= 0 && resolved.UncompressedSize != Compression.UncompressedSize)
+            throw new XisfException(
+                $"{Context}: the block index says the block decompresses to {resolved.UncompressedSize} bytes, but its compression attribute says {Compression.UncompressedSize}.");
+        if (Compression is null && ExpectedDataSize >= 0 && resolved.Size != ExpectedDataSize)
+            throw new XisfException($"{Context}: the pixels need {ExpectedDataSize} bytes, but the external block holds {resolved.Size}.");
+        Interlocked.CompareExchange(ref _resolved, resolved, null);
+    }
 
     private void EnsureReadable()
     {
-        EnsureInFile();
         if (Compression is { IsAvailable: false } c) c.ThrowUnavailable(Context);
     }
 
-    private void EnsureInFile()
-    {
-        if (IsExternal)
-            throw new NotSupportedException($"{Context}: the data is in an external resource ({Info}); distributed XISF units are not supported by this version of the library.");
-    }
-
-    private void CheckSizeForMemory() => CheckSizeForMemory(Info.Size);
+    private void CheckSizeForMemory() => CheckSizeForMemory(StoredSize);
 
     /// <summary>Refuses to hold in memory more bytes than <see cref="XisfReadOptions.MaxBlockSize"/>, or than an array can hold.</summary>
     public void CheckSizeForMemory(long size)
@@ -220,15 +284,15 @@ internal sealed class StoredBlock
     /// <summary>The bytes as stored (compressed, if they are), checksum verified.</summary>
     public byte[] ReadStored(CancellationToken cancellationToken)
     {
-        EnsureInFile();
         if (_encoded is not null) return Verified(_encoded);
+        Resolve(cancellationToken);
         CheckSizeForMemory();
-        var stored = new byte[Info.Size];
+        var stored = new byte[StoredSize];
         for (int done = 0; done < stored.Length;)
         {
             cancellationToken.ThrowIfCancellationRequested();
             int n = Math.Min(ChunkSize, stored.Length - done);
-            _source!.ReadExactly(Info.Position + done, stored.AsSpan(done, n));
+            Source!.ReadExactly(Position + done, stored.AsSpan(done, n));
             done += n;
         }
         return Verified(stored);
@@ -237,22 +301,23 @@ internal sealed class StoredBlock
     /// <summary>The asynchronous version of <see cref="ReadStored"/>.</summary>
     public async Task<byte[]> ReadStoredAsync(CancellationToken cancellationToken)
     {
-        EnsureInFile();
         if (_encoded is not null) return Verified(_encoded);
+        await ResolveAsync(cancellationToken).ConfigureAwait(false);
         CheckSizeForMemory();
-        var stored = new byte[Info.Size];
+        var stored = new byte[StoredSize];
         for (int done = 0; done < stored.Length;)
         {
             cancellationToken.ThrowIfCancellationRequested();
             int n = Math.Min(ChunkSize, stored.Length - done);
-            await _source!.ReadExactlyAsync(Info.Position + done, stored.AsMemory(done, n), cancellationToken).ConfigureAwait(false);
+            await Source!.ReadExactlyAsync(Position + done, stored.AsMemory(done, n), cancellationToken).ConfigureAwait(false);
             done += n;
         }
         return Verified(stored);
     }
 
     /// <summary>The same block, with its stored bytes held in memory instead of read from the file.</summary>
-    public StoredBlock InMemory(byte[] stored) => new(Info, Compression, stored, null, Context, _options, _budget) { _verified = true };
+    public StoredBlock InMemory(byte[] stored) =>
+        new(Info, Compression, stored, null, Context, _options, _budget, _resources) { _verified = true, ExpectedDataSize = ExpectedDataSize };
 
     /// <summary>
     /// Takes from the budget of the file the bytes that loading the block holds: its data, and its stored bytes when they are compressed
@@ -260,8 +325,10 @@ internal sealed class StoredBlock
     /// </summary>
     public void ChargeForLoad()
     {
-        if (_budget is null || IsExternal) return;
-        long stored = _encoded is null ? Info.Size : 0;
+        if (_budget is null) return;
+        // The callers resolve an external block first, asynchronously when they are: resolving here would block on the URL resolver.
+        if (IsExternal && _resolved is null) throw new InvalidOperationException($"{Context}: the external block must be resolved before it is loaded.");
+        long stored = _encoded is null ? StoredSize : 0;
         long data = Compression is null ? 0 : Math.Max(0, Compression.UncompressedSize);
         _budget.Charge(Compression is { IsAvailable: false } ? stored : stored + data, Context);
     }
@@ -290,6 +357,7 @@ internal sealed class StoredBlock
     public BlockCursor OpenCursor(long start, long count, CancellationToken cancellationToken)
     {
         EnsureReadable();
+        Resolve(cancellationToken);
         if (start < 0 || count < 0 || start > DataSize || count > DataSize - start) throw new ArgumentOutOfRangeException(nameof(count));
         return new BlockCursor(this, start, count, cancellationToken);
     }
@@ -311,7 +379,7 @@ internal sealed class StoredBlock
             _start = start;
             _count = count;
             _cancellationToken = cancellationToken;
-            if (block.IsDirect && block.MustReadWhole && start == 0 && count == block.Info.Size)
+            if (block.IsDirect && block.MustReadWhole && start == 0 && count == block.StoredSize)
                 _hasher = new ChecksumHasher(block.Info.ChecksumAlgorithm);
         }
 
@@ -326,7 +394,7 @@ internal sealed class StoredBlock
             if (n == 0) return 0;
             if (_block.IsDirect)
             {
-                _block._source!.ReadExactly(_block.Info.Position + _start + _done, buffer[..n]);
+                _block.Source!.ReadExactly(_block.Position + _start + _done, buffer[..n]);
             }
             else
             {
@@ -345,7 +413,7 @@ internal sealed class StoredBlock
             if (n == 0) return 0;
             if (_block.IsDirect)
             {
-                await _block._source!.ReadExactlyAsync(_block.Info.Position + _start + _done, buffer[..n], _cancellationToken).ConfigureAwait(false);
+                await _block.Source!.ReadExactlyAsync(_block.Position + _start + _done, buffer[..n], _cancellationToken).ConfigureAwait(false);
             }
             else
             {

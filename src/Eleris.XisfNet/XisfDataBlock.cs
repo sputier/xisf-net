@@ -12,10 +12,16 @@ public enum XisfBlockLocation
     /// <summary>After the XML header of a monolithic file, at a position and with a size (<c>location="attachment:position:size"</c>).</summary>
     Attachment,
 
-    /// <summary>In an external resource given by a URL (<c>location="url(...)"</c>): a distributed unit, not read by this version.</summary>
+    /// <summary>
+    /// In an external resource given by a URL (<c>location="url(...)"</c>), part of a distributed unit. It is fetched only through
+    /// <see cref="XisfReadOptions.UrlResolver"/>.
+    /// </summary>
     Url,
 
-    /// <summary>In an external file given by a path (<c>location="path(...)"</c>): a distributed unit, not read by this version.</summary>
+    /// <summary>
+    /// In an external file given by a path (<c>location="path(...)"</c>), part of a distributed unit: a whole file, or a block of an XISF
+    /// data blocks file (<c>.xisb</c>) when an index id follows.
+    /// </summary>
     Path,
 }
 
@@ -58,7 +64,8 @@ public enum XisfChecksumAlgorithm
 public sealed class XisfDataBlock
 {
     internal XisfDataBlock(XisfBlockLocation location, long position, long size, string? encoding, XisfByteOrder byteOrder,
-        XisfChecksumAlgorithm checksumAlgorithm, string? checksum, string? compression, string? subblocks, string? reference)
+        XisfChecksumAlgorithm checksumAlgorithm, string? checksum, string? compression, string? subblocks, string? reference,
+        ulong? blockIndexId = null)
     {
         Location = location;
         Position = position;
@@ -70,12 +77,16 @@ public sealed class XisfDataBlock
         Compression = compression;
         Subblocks = subblocks;
         Reference = reference;
+        BlockIndexId = blockIndexId;
     }
 
     /// <summary>Where the bytes are stored.</summary>
     public XisfBlockLocation Location { get; }
 
-    /// <summary>The position of an attached block from the start of the file, in bytes; 0 for the other locations.</summary>
+    /// <summary>
+    /// The position of an attached block from the start of the file, in bytes; 0 for the other locations, including the blocks of a
+    /// distributed unit, whose place is in their own file.
+    /// </summary>
     public long Position { get; }
 
     /// <summary>The number of bytes stored: after decoding the base64 or hexadecimal text, before decompression. -1 when unknown (<see cref="XisfBlockLocation.Url"/>, <see cref="XisfBlockLocation.Path"/>).</summary>
@@ -99,14 +110,21 @@ public sealed class XisfDataBlock
     /// <summary>The <c>subblocks</c> attribute of a compressed block as written, or null.</summary>
     public string? Subblocks { get; }
 
-    /// <summary>The URL or path of a block of a distributed unit, or null.</summary>
+    /// <summary>The URL or path of a block of a distributed unit, as written between the parentheses, or null.</summary>
     public string? Reference { get; }
+
+    /// <summary>
+    /// The unique id of the block in the block index of an XISF data blocks file (<c>.xisb</c>), written in hexadecimal after the
+    /// parentheses (<c>path(@header_dir/m42.xisb):1f</c>); null when the reference is the block itself, or for the other locations.
+    /// </summary>
+    public ulong? BlockIndexId { get; }
 
     /// <inheritdoc />
     public override string ToString() => Location switch
     {
         XisfBlockLocation.Attachment => $"attachment at {Position}, {Size} bytes",
-        XisfBlockLocation.Url or XisfBlockLocation.Path => $"{Location.ToString().ToLowerInvariant()}({Reference})",
+        XisfBlockLocation.Url or XisfBlockLocation.Path =>
+            $"{Location.ToString().ToLowerInvariant()}({Reference})" + (BlockIndexId is { } id ? ":" + id.ToString("x", System.Globalization.CultureInfo.InvariantCulture) : ""),
         _ => $"{Location.ToString().ToLowerInvariant()} {Encoding}, {Size} bytes",
     };
 }
