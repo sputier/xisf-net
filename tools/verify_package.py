@@ -52,8 +52,22 @@ def inspect(nupkg: Path, snupkg: Path, version: str) -> None:
 
 CONSUMER = """using Eleris.XisfNet;
 
-var name = Placeholder.Name;
-if (name.ToUpperInvariant() != "XISF") return 1;
+// Writes a small RGB image to memory, reads it back, and checks a pixel and a property.
+var pixels = new float[4 * 2 * 3];
+for (int i = 0; i < pixels.Length; i++) pixels[i] = i / 100f;
+var image = XisfImage.Create<float>(pixels, width: 4, height: 2, channelCount: 3);
+image.ColorSpace = XisfColorSpace.Rgb;
+image.Properties.Set("Observation:Object:Name", "M42");
+var file = new XisfFile();
+file.Images.Add(image);
+
+using var stream = new MemoryStream();
+file.Save(stream, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+stream.Position = 0;
+using var read = XisfFile.Read(stream);
+var back = read.Images[0];
+if (back.ReadChannel<float>(2)[7] != pixels[23]) return 1;
+if (back.Properties.Get<string>("Observation:Object:Name") != "M42") return 2;
 Console.WriteLine("package OK on " + System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
 return 0;
 """

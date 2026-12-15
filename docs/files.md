@@ -1,0 +1,138 @@
+# Files
+
+An XISF 1.0 monolithic file (`.xisf`) holds a signature (`XISF0100`), the length of its XML header, a reserved field, the XML header itself, then the data blocks the header points to. [`XisfFile`](#the-structure-of-a-file) is that file: its images, its standalone properties and its metadata.
+
+## Open or Read
+
+There are two ways to load a file, with different costs.
+
+| | `XisfFile.Open(path or stream)` | `XisfFile.Read(path or stream)` |
+| --- | --- | --- |
+| Reads at once | The header and the values of the properties | Everything |
+| Pixels | Read from the file when asked | Already in memory |
+| Memory | Small, whatever the size of the file | The size of the pixels |
+| Size limit | None for images read by channel; 2 GB for one array | 2 GB per block (the size of a .NET array) |
+| You must | Dispose the file | Nothing (disposing is harmless) |
+
+`Open` takes a path or a stream that can seek; the stream stays yours and must stay open while the file is used. `Read` takes a path or any readable stream: one that cannot seek (a download, a pipe) is copied into memory first, up to `MaxInputBytes`. Both have an asynchronous version, `OpenAsync` and `ReadAsync`, with a `CancellationToken`.
+
+```csharp
+// Open: the header now, the pixels when asked. Keep the file open as long as its images are used.
+using (var file = XisfFile.Open("m42.xisf"))
+{
+    float[] luminance = file.Images[0].ReadChannel<float>(0);
+}
+
+// Read: everything in memory, nothing left open.
+XisfFile copy = await XisfFile.ReadAsync(httpStream, cancellationToken: token);
+```
+
+After `Dispose`, the images of a file opened with `Open` cannot read their pixels any more (`ObjectDisposedException`). Several images of an opened file can be read at the same time from several threads.
+
+## The structure of a file
+
+| Member | What it holds |
+| --- | --- |
+| `Images` | The `Image` elements, in order: a file can hold several (PixInsight writes the integration and its rejection maps in one file). See [Images](images.md). |
+| `Properties` | The standalone `Property` elements, children of the root. See [Properties](properties.md). |
+| `Metadata` | The properties of the `Metadata` element: `XISF:CreationTime`, `XISF:CreatorApplication`... |
+| `UnknownElements` | The children of the root that this version does not interpret (`Reference`...). They are written back as they were, with their data blocks. |
+| `HeaderSize`, `HeaderComments`, `Namespaces`, `HeaderDocument` | The XML header as read: its size in bytes, its comments, its namespace declarations, and the whole document. |
+
+```csharp
+using var file = XisfFile.Open("masterLight.xisf");
+Console.WriteLine($"XISF {file.Version}, header of {file.HeaderSize} bytes, {file.Images.Count} images");
+Console.WriteLine(file.HeaderComments[0]);                                   // Created with PixInsight software...
+Console.WriteLine(file.Metadata.Get<string>("XISF:CreatorApplication"));    // PixInsight 1.9.3
+```
+
+Elements and attributes that the library does not know never make it fail: they are kept, in `UnknownElements` of the file and of each image, and written back. An attached block of an unknown element is copied to its new place; one whose location cannot be read is dropped with its element when the file is saved.
+
+## Data blocks
+
+Every block of the file is described by an `XisfDataBlock` (the `DataBlock` of an image or a property): its `Location`, `Position` and `Size`, its `Encoding`, `ByteOrder`, `ChecksumAlgorithm` and `Checksum`, its `Compression`. All the locations of XISF 1.0 are read:
+
+| Location | Where the bytes are |
+| --- | --- |
+| `inline:base64`, `inline:hex` | The text of the element |
+| `embedded` | A `Data` child element, with its `encoding` |
+| `attachment:position:size` | After the header, at a position from the start of the file |
+| `url(...)`, `path(...)` | Another file: distributed XISF, recognized but not read by this version (`NotSupportedException` when the data is asked for) |
+
+Big-endian blocks (`byteOrder="big"`) are converted to the order of the machine. Checksums (`sha-1`, `sha-256`, `sha-512`, `sha3-256`, `sha3-512`, with or without the hyphen of SHA-1 and SHA-2) are verified when a block is read; a mismatch throws an `XisfChecksumException` that gives the expected and the actual digests. SHA-3 is computed by the system when it can, by the library otherwise (macOS, older systems). Blocks compressed with `zlib` are decompressed, with their sub-blocks; the other codecs of XISF 1.0 (`lz4`, `lz4hc`, `zstd`, and the `+sh` byte shuffling variants) are recognized, and their data throws a `NotSupportedException` until the compression issue wires them (see [Compression](compression.md)).
+
+## Saving
+
+`Save` writes the file to a path or a stream; `SaveAsync` does the same with asynchronous I/O. A stream does not need to seek.
+
+```csharp
+var options = new XisfWriteOptions(
+    Checksum: XisfChecksumAlgorithm.Sha256,   // a checksum for every block; None by default, as PixInsight
+    BlockAlignment: 4096,                     // attached blocks start at multiples of 4096 bytes (the default)
+    MaxInlineBlockSize: 3072,                 // smaller blocks are written in the header, in base64 (the default)
+    CreatorApplication: "My Stacker 2.1");    // XISF:CreatorApplication
+
+file.Save("m42.xisf", options);
+```
+
+The writer lays the file out as PixInsight does: the signature, the header length, a reserved field of zeros, the UTF-8 XML header, then each attached block at the next multiple of the alignment, the gaps filled with zeros. The positions of the blocks are written in the header, whose length depends on them: they are computed again until the header fits before the first block. Every block is written little-endian. A block of an image with child elements is written `embedded` when it is small enough to be in the header; any other small block is written `inline:base64`.
+
+Each save sets these metadata properties, and keeps the others of `Metadata`:
+
+| Property | Value |
+| --- | --- |
+| `XISF:CreationTime` | The time of the save, in UTC, as a `TimePoint` |
+| `XISF:CreatorApplication` | `CreatorApplication` of the options, `Eleris.XisfNet` by default |
+| `XISF:CreatorModule` | `Eleris.XisfNet` and its version |
+| `XISF:CreatorOS` | `Windows`, `Linux`, `macOS`... |
+| `XISF:BlockAlignmentSize`, `XISF:MaxInlineBlockSize` | The options, as `UInt16` |
+
+The `Metadata` collection of the object is not changed by a save.
+
+### Saving to a path
+
+The file is first written to a temporary file next to the target, flushed to the disk, then moved over the target. A failure or a cancellation leaves the target as it was, and no temporary file. `XisfSaveMode.CreateNew` refuses to replace anything: when something exists at the path, even something created while the file is being written, the save throws an `XisfFileExistsException`, an `IOException` that gives the path in `FileName`.
+
+```csharp
+try
+{
+    file.Save("m42-reduced.xisf", mode: XisfSaveMode.CreateNew);
+}
+catch (XisfFileExistsException e)
+{
+    Console.WriteLine($"Not replaced: {e.FileName}");
+}
+```
+
+A file opened with `Open` reads its pixels from its own file while it is written elsewhere: an image of hundreds of megabytes is copied in chunks, not loaded. Saving over the file it was opened from is allowed: its pixels are then loaded into memory first, and the instance keeps working from memory.
+
+## Reading options
+
+`XisfReadOptions` is the optional argument of `Open` and `Read`. The limits protect a program that reads files it does not control: every size a file announces is checked before anything is allocated for it.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `MaxHeaderSize` | 64 MiB | The largest XML header. The header of a PixInsight file with a long processing history is about 1 MiB. |
+| `MaxBlockSize` | 2 147 483 591 | The largest block held in memory at once: inline, embedded and compressed blocks, uncompressed sizes, property values, and every block loaded by `Read`. |
+| `MaxPixelCount` | 2 147 483 591 | The most samples (pixels times channels) of an image, checked when the header is read. |
+| `MaxInputBytes` | 2 147 483 591 | `Read` of a stream that cannot seek: the most bytes copied from it. |
+| `VerifyChecksums` | `true` | Whether the checksums of the blocks are verified. |
+
+```csharp
+var careful = new XisfReadOptions(MaxHeaderSize: 4 << 20, MaxBlockSize: 512 << 20, MaxPixelCount: 100_000_000);
+using var file = XisfFile.Open(path, careful);
+```
+
+## Errors
+
+| Situation | Exception |
+| --- | --- |
+| A file that is not valid XISF: bad signature, truncated file, invalid XML, a block outside the file or overlapping another, inconsistent attributes | `XisfException` |
+| A block whose checksum does not match | `XisfChecksumException` (an `XisfException`) |
+| Compressed data that does not decompress | `XisfCompressionException` (an `XisfException`) |
+| A size beyond a limit of the reading options | `XisfLimitExceededException` (an `XisfException`), with the name of the limit in `LimitName` |
+| A feature not supported yet: a codec other than zlib, a block in another file | `NotSupportedException` |
+| A mistake of the calling code: a wrong type of pixel, a channel out of range | `ArgumentException`, `InvalidOperationException` |
+| Something at the path of a `CreateNew` save | `XisfFileExistsException` (an `IOException`) |
+
+A damaged or hostile file fails with an `XisfException` or a `NotSupportedException`, never with an index, overflow or out-of-memory error. The XML header is parsed with DTDs prohibited and no external resolution, so entity expansion and external entities are refused. Positions and sizes, 64-bit unsigned in the specification, are checked against the length of the file before any read.

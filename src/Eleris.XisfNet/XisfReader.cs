@@ -1,0 +1,317 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Xml;
+using System.Xml.Linq;
+using Eleris.XisfNet.Blocks;
+
+namespace Eleris.XisfNet;
+
+/// <summary>Reads the structure of a monolithic file: the preamble, the XML header, and the elements it describes.</summary>
+internal static class XisfReader
+{
+    private static readonly HashSet<string> ImageAttributes =
+    [
+        "geometry", "sampleFormat", "bounds", "colorSpace", "pixelStorage", "imageType", "offset", "orientation", "id", "uuid",
+        "location", "byteOrder", "checksum", "compression", "subblocks",
+    ];
+
+    /// <summary>The header, parsed, with the properties whose values wait for their blocks.</summary>
+    private sealed class Parsed(XisfFile file, List<PropertyCodec.Pending> pending)
+    {
+        public XisfFile File => file;
+        public List<PropertyCodec.Pending> Pending => pending;
+    }
+
+    public static XisfFile Read(ByteSource source, XisfReadOptions options, CancellationToken cancellationToken)
+    {
+        Span<byte> preamble = stackalloc byte[XisfNames.PreambleSize];
+        uint length = ReadPreamble(source, preamble, options, (position, buffer) => source.ReadExactly(position, buffer));
+        var header = new byte[length];
+        source.ReadExactly(XisfNames.PreambleSize, header);
+        var parsed = Parse(header, source, options);
+        foreach (var p in parsed.Pending)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            p.Complete(p.Block is null ? null : ReadPropertyBlock(p.Block, b => b.ReadAll(cancellationToken)));
+        }
+        return parsed.File;
+    }
+
+    public static async Task<XisfFile> ReadAsync(ByteSource source, XisfReadOptions options, CancellationToken cancellationToken)
+    {
+        var preamble = new byte[XisfNames.PreambleSize];
+        await source.ReadExactlyAsync(0, preamble, cancellationToken).ConfigureAwait(false);
+        uint length = ReadPreamble(source, preamble, options, null);
+        var header = new byte[length];
+        await source.ReadExactlyAsync(XisfNames.PreambleSize, header, cancellationToken).ConfigureAwait(false);
+        var parsed = Parse(header, source, options);
+        foreach (var p in parsed.Pending)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            byte[]? bytes = null;
+            if (p.Block is not null)
+            {
+                CheckPropertyBlock(p.Block);
+                bytes = await p.Block.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+            }
+            p.Complete(bytes);
+        }
+        return parsed.File;
+    }
+
+    private static byte[] ReadPropertyBlock(StoredBlock block, Func<StoredBlock, byte[]> read)
+    {
+        CheckPropertyBlock(block);
+        return read(block);
+    }
+
+    private static void CheckPropertyBlock(StoredBlock block)
+    {
+        if (block.Info.Location is XisfBlockLocation.Url or XisfBlockLocation.Path)
+            throw new NotSupportedException($"{block.Context}: the value is in an external resource ({block.Info}); distributed XISF units are not supported by this version of the library.");
+    }
+
+    private delegate void ReadAt(long position, Span<byte> buffer);
+
+    /// <summary>Checks the signature and the header length; the preamble is read by <paramref name="read"/> unless already filled.</summary>
+    private static uint ReadPreamble(ByteSource source, Span<byte> preamble, XisfReadOptions options, ReadAt? read)
+    {
+        if (source.Length < XisfNames.PreambleSize)
+            throw new XisfException($"The data holds {source.Length} bytes: too short to be an XISF file, which starts with 16 bytes of signature and header length.");
+        read?.Invoke(0, preamble);
+        if (!preamble[..8].SequenceEqual(XisfNames.Signature))
+            throw new XisfException("The data does not start with the signature XISF0100: it is not a monolithic XISF 1.0 file.");
+        uint length = BinaryPrimitives.ReadUInt32LittleEndian(preamble[8..]);
+        if (length == 0) throw new XisfException("The header length is 0: the file has no XML header.");
+        if (length > options.MaxHeaderSize)
+            throw new XisfLimitExceededException($"The XML header holds {length} bytes, more than MaxHeaderSize ({options.MaxHeaderSize}).", nameof(options.MaxHeaderSize));
+        if (length > source.Length - XisfNames.PreambleSize)
+            throw new XisfException($"The header length is {length} bytes, but the file ends after {source.Length - XisfNames.PreambleSize}: it is truncated.");
+        return length;
+    }
+
+    private static XDocument ParseXml(byte[] header)
+    {
+        // Some writers pad the header with zeros; they are not XML.
+        int end = header.Length;
+        while (end > 0 && header[end - 1] == 0) end--;
+        var settings = new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            MaxCharactersInDocument = header.Length,
+            CloseInput = true,
+        };
+        try
+        {
+            using var reader = XmlReader.Create(new MemoryStream(header, 0, end, writable: false), settings);
+            return XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+        }
+        catch (XmlException e)
+        {
+            throw new XisfException($"The XML header is not valid XML: {e.Message}", e);
+        }
+    }
+
+    private static Parsed Parse(byte[] header, ByteSource source, XisfReadOptions options)
+    {
+        var document = ParseXml(header);
+        var root = document.Root!;
+        if (root.Name.LocalName != "xisf" || !XisfNames.IsXisf(root.Name))
+            throw new XisfException($"The root element of the XML header is '{root.Name}', not 'xisf'.");
+        string? version = (string?)root.Attribute("version");
+        if (version is null) throw new XisfException("The xisf element has no version attribute.");
+        if (version.Trim() != XisfNames.Version) throw new XisfException($"The XISF version '{version}' is not supported: this library reads version 1.0.");
+
+        var file = new XisfFile();
+        file.SetHeader(header.Length,
+            document.Nodes().OfType<XComment>().Select(c => c.Value).ToList(),
+            root.Attributes().Where(a => a.IsNamespaceDeclaration)
+                .ToDictionary(a => a.Name.NamespaceName == "" ? "" : a.Name.LocalName, a => a.Value, StringComparer.Ordinal),
+            document);
+
+        var pending = new List<PropertyCodec.Pending>();
+        var attachments = new List<StoredBlock>();
+        int imageIndex = 0;
+        foreach (var element in root.Elements())
+        {
+            if (XisfNames.Is(element, "Image"))
+            {
+                file.Images.Add(ParseImage(element, imageIndex++, source, options, attachments, pending));
+            }
+            else if (XisfNames.Is(element, "Property"))
+            {
+                pending.Add(PropertyCodec.Parse(element, "Standalone properties", source, options, attachments, file.Properties.AddRaw));
+            }
+            else if (XisfNames.Is(element, "Metadata"))
+            {
+                foreach (var child in element.Elements().Where(e => XisfNames.Is(e, "Property")))
+                    pending.Add(PropertyCodec.Parse(child, "Metadata", source, options, attachments, file.Metadata.AddRaw));
+            }
+            else
+            {
+                file.UnknownElements.Add(element);
+                CollectUnknownBlocks(element, source, options, attachments, file.UnknownBlocks);
+            }
+        }
+        CheckAttachments(attachments, XisfNames.PreambleSize + (long)header.Length);
+        return new Parsed(file, pending);
+    }
+
+    private static XisfImage ParseImage(XElement element, int index, ByteSource source, XisfReadOptions options, List<StoredBlock> attachments,
+        List<PropertyCodec.Pending> pending)
+    {
+        string? id = (string?)element.Attribute("id");
+        string context = id is null ? $"Image {index}" : $"Image {index} ('{id}')";
+
+        string geometry = (string?)element.Attribute("geometry") ?? throw new XisfException($"{context}: the geometry attribute is missing.");
+        string[] parts = geometry.Split(':');
+        if (parts.Length < 2) throw new XisfException($"{context}: the geometry '{geometry}' is not dimension:...:channel-count.");
+        var numbers = new int[parts.Length];
+        long samples = 1;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (!int.TryParse(parts[i].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out numbers[i]) || numbers[i] < 1)
+                throw new XisfException($"{context}: the geometry '{geometry}' has a size that is not a positive integer: '{parts[i]}'.");
+            samples *= numbers[i];
+            if (samples > options.MaxPixelCount)
+                throw new XisfLimitExceededException($"{context}: the geometry '{geometry}' has more samples than MaxPixelCount ({options.MaxPixelCount}).",
+                    nameof(options.MaxPixelCount));
+        }
+        int channels = numbers[^1];
+        int[] dimensions = numbers[..^1];
+
+        string formatText = (string?)element.Attribute("sampleFormat") ?? throw new XisfException($"{context}: the sampleFormat attribute is missing.");
+        if (!SampleFormats.TryParse(formatText, out var format))
+            throw new XisfException($"{context}: the sample format '{formatText}' is not a format of XISF 1.0.");
+
+        var storage = XisfPixelStorage.Planar;
+        string? storageText = (string?)element.Attribute("pixelStorage");
+        if (storageText is not null)
+        {
+            storage = storageText.Trim().ToLowerInvariant() switch
+            {
+                "planar" => XisfPixelStorage.Planar,
+                "normal" => XisfPixelStorage.Normal,
+                _ => throw new XisfException($"{context}: the pixel storage '{storageText}' is neither 'Planar' nor 'Normal'."),
+            };
+        }
+
+        var block = StoredBlock.Parse(element, context, source, options)
+            ?? throw new XisfException($"{context}: the image has no location attribute: where its pixels are is not said.");
+        if (block.Info.Location == XisfBlockLocation.Attachment) attachments.Add(block);
+        long bytes = samples * SampleFormats.Size(format);
+        if (block.Info.Size >= 0 && block.DataSize != bytes)
+            throw new XisfException($"{context}: the geometry '{geometry}' of {format} samples needs {bytes} bytes, but the data block holds {block.DataSize}.");
+
+        var image = XisfImage.FromFile(dimensions, channels, format, storage, block);
+        image.Id = id;
+
+        string? space = (string?)element.Attribute("colorSpace");
+        if (space is not null)
+        {
+            if (!SampleFormats.TryParseColorSpace(space, out var colorSpace))
+                throw new XisfException($"{context}: the color space '{space}' is not Gray, RGB or CIELab.");
+            if (channels < SampleFormats.NominalChannels(colorSpace))
+                throw new XisfException($"{context}: the color space {space} needs at least {SampleFormats.NominalChannels(colorSpace)} channels, but the geometry has {channels}.");
+            image.SetColorSpaceUnchecked(colorSpace);
+        }
+
+        string? bounds = (string?)element.Attribute("bounds");
+        if (bounds is not null)
+        {
+            string[] b = bounds.Split(':');
+            if (b.Length != 2 || !TryParseDouble(b[0], out double low) || !TryParseDouble(b[1], out double high))
+                throw new XisfException($"{context}: the bounds '{bounds}' are not lower:upper.");
+            image.Bounds = new XisfBounds(low, high);
+        }
+
+        string? offset = (string?)element.Attribute("offset");
+        if (offset is not null)
+        {
+            if (!TryParseDouble(offset, out double value)) throw new XisfException($"{context}: the offset '{offset}' is not a number.");
+            image.Offset = value;
+        }
+
+        string? orientation = (string?)element.Attribute("orientation");
+        if (orientation is not null)
+        {
+            if (!SampleFormats.TryParseOrientation(orientation, out var o))
+                throw new XisfException($"{context}: the orientation '{orientation}' is not one of 0, flip, 90, 90;flip, -90, -90;flip, 180, 180;flip.");
+            image.Orientation = o;
+        }
+
+        image.ImageType = (string?)element.Attribute("imageType");
+        image.Uuid = (string?)element.Attribute("uuid");
+        foreach (var attribute in element.Attributes())
+            if (!attribute.IsNamespaceDeclaration && !(attribute.Name.NamespaceName == "" && ImageAttributes.Contains(attribute.Name.LocalName)))
+                image.UnknownAttributes.Add(new XAttribute(attribute));
+
+        foreach (var child in element.Elements())
+        {
+            if (XisfNames.Is(child, "FITSKeyword"))
+            {
+                image.FitsKeywords.Add(new XisfFitsKeyword(
+                    (string?)child.Attribute("name") ?? throw new XisfException($"{context}: a FITSKeyword element has no name attribute."),
+                    (string?)child.Attribute("value") ?? "",
+                    (string?)child.Attribute("comment") ?? ""));
+            }
+            else if (XisfNames.Is(child, "Property"))
+            {
+                pending.Add(PropertyCodec.Parse(child, context, source, options, attachments, image.Properties.AddRaw));
+            }
+            else if (XisfNames.Is(child, "Data") && block.Info.Location == XisfBlockLocation.Embedded)
+            {
+                // The pixels of an embedded block: already read.
+            }
+            else
+            {
+                image.UnknownElements.Add(child);
+                CollectUnknownBlocks(child, source, options, attachments, image.UnknownBlocks);
+            }
+        }
+        return image;
+    }
+
+    private static bool TryParseDouble(string text, out double value) =>
+        double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+
+    /// <summary>
+    /// Records the attached blocks of an element that the library does not interpret, and of its descendants, so that they can be written
+    /// back. A location that cannot be read is ignored: the element is kept, and is not written back with its block.
+    /// </summary>
+    private static void CollectUnknownBlocks(XElement element, ByteSource source, XisfReadOptions options, List<StoredBlock> attachments,
+        Dictionary<XElement, StoredBlock> blocks)
+    {
+        foreach (var e in element.DescendantsAndSelf())
+        {
+            if (e.Attribute("location") is null) continue;
+            try
+            {
+                var block = StoredBlock.Parse(e, $"Element {e.Name.LocalName}", source, options);
+                if (block?.Info.Location != XisfBlockLocation.Attachment) continue;
+                attachments.Add(block);
+                blocks[e] = block;
+            }
+            catch (XisfException)
+            {
+                // Not ours to judge: the element stays as it is.
+            }
+        }
+    }
+
+    /// <summary>Refuses attached blocks that start inside the header or overlap each other.</summary>
+    private static void CheckAttachments(List<StoredBlock> attachments, long headerEnd)
+    {
+        var sorted = attachments.Where(b => b.Info.Size > 0).OrderBy(b => b.Info.Position).ToList();
+        foreach (var b in attachments)
+            if (b.Info.Position < headerEnd && b.Info.Size > 0)
+                throw new XisfException($"{b.Context}: the attached block at {b.Info.Position} starts inside the header, which ends at {headerEnd}.");
+        for (int i = 1; i < sorted.Count; i++)
+        {
+            var previous = sorted[i - 1].Info;
+            if (sorted[i].Info.Position < previous.Position + previous.Size)
+                throw new XisfException($"{sorted[i].Context}: the attached block at {sorted[i].Info.Position} overlaps the block of {sorted[i - 1].Context} ({previous.Position} to {previous.Position + previous.Size}).");
+        }
+    }
+}

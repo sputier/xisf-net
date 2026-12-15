@@ -1,0 +1,246 @@
+using System.Numerics;
+using System.Xml.Linq;
+
+namespace Eleris.XisfNet.Tests;
+
+/// <summary>Issue #4: every property type, on the file, its metadata and its images.</summary>
+public class PropertyTests
+{
+    public static TheoryData<object, XisfPropertyType> Values => new()
+    {
+        { true, XisfPropertyType.Boolean },
+        { (sbyte)-12, XisfPropertyType.Int8 },
+        { (byte)250, XisfPropertyType.UInt8 },
+        { (short)-32000, XisfPropertyType.Int16 },
+        { (ushort)65000, XisfPropertyType.UInt16 },
+        { int.MinValue, XisfPropertyType.Int32 },
+        { uint.MaxValue, XisfPropertyType.UInt32 },
+        { long.MinValue, XisfPropertyType.Int64 },
+        { ulong.MaxValue, XisfPropertyType.UInt64 },
+        { 0.1f, XisfPropertyType.Float32 },
+        { Math.PI, XisfPropertyType.Float64 },
+        { double.PositiveInfinity, XisfPropertyType.Float64 },
+        { new XisfComplex32(1.5f, -0.1f), XisfPropertyType.Complex32 },
+        { new Complex(1e300, -Math.E), XisfPropertyType.Complex64 },
+        { "M42 \"Orion\" <nebula> & co", XisfPropertyType.String },
+        { "", XisfPropertyType.String },
+        { "  spaces and\r\nlines\t ", XisfPropertyType.String },
+        { "control \u0001 characters", XisfPropertyType.String },
+        { "é ü 星", XisfPropertyType.String },
+        { new DateTimeOffset(2025, 8, 22, 11, 8, 7, 123, TimeSpan.Zero), XisfPropertyType.TimePoint },
+        { new DateTimeOffset(2025, 8, 22, 11, 8, 7, TimeSpan.FromHours(2)).AddTicks(1234567), XisfPropertyType.TimePoint },
+        { new sbyte[] { -1, 2 }, XisfPropertyType.I8Vector },
+        { new byte[] { 1, 2, 255 }, XisfPropertyType.UI8Vector },
+        { new short[] { -1, 2 }, XisfPropertyType.I16Vector },
+        { new ushort[] { 1, 65535 }, XisfPropertyType.UI16Vector },
+        { new int[] { -1, 2, 3 }, XisfPropertyType.I32Vector },
+        { new uint[] { 1, uint.MaxValue }, XisfPropertyType.UI32Vector },
+        { new long[] { long.MinValue }, XisfPropertyType.I64Vector },
+        { new ulong[] { ulong.MaxValue, 0 }, XisfPropertyType.UI64Vector },
+        { new float[] { 1.5f, float.NaN }, XisfPropertyType.F32Vector },
+        { new double[] { 1.5, -0.0 }, XisfPropertyType.F64Vector },
+        { new XisfComplex32[] { new(1, 2), new(3, 4) }, XisfPropertyType.C32Vector },
+        { new Complex[] { new(1, 2) }, XisfPropertyType.C64Vector },
+        { new double[0], XisfPropertyType.F64Vector },
+        { new sbyte[,] { { 1, -2 } }, XisfPropertyType.I8Matrix },
+        { new byte[,] { { 1 }, { 2 } }, XisfPropertyType.UI8Matrix },
+        { new short[,] { { 1, 2 }, { 3, 4 } }, XisfPropertyType.I16Matrix },
+        { new ushort[,] { { 1, 2, 3 } }, XisfPropertyType.UI16Matrix },
+        { new int[,] { { 1, 2 }, { 3, 4 }, { 5, 6 } }, XisfPropertyType.I32Matrix },
+        { new uint[,] { { 7 } }, XisfPropertyType.UI32Matrix },
+        { new long[,] { { 1, 2 } }, XisfPropertyType.I64Matrix },
+        { new ulong[,] { { 1 }, { 2 } }, XisfPropertyType.UI64Matrix },
+        { new float[,] { { 1, 2 }, { 3, 4 } }, XisfPropertyType.F32Matrix },
+        { new double[,] { { 1.25, 2 }, { 3, 4 } }, XisfPropertyType.F64Matrix },
+        { new XisfComplex32[,] { { new(1, 2) } }, XisfPropertyType.C32Matrix },
+        { new Complex[,] { { new(1, 2), new(3, 4) } }, XisfPropertyType.C64Matrix },
+    };
+
+    [Theory]
+    [MemberData(nameof(Values))]
+    public void Every_type_is_written_and_read_back_on_the_file_the_metadata_and_an_image(object value, XisfPropertyType type)
+    {
+        var file = new XisfFile();
+        var image = XisfImage.Create<byte>(new byte[1], 1, 1);
+        file.Images.Add(image);
+        file.Properties.Set(new XisfProperty("Test:Value", value, "a comment", "%.3f"));
+        file.Metadata.Set("Test:Value", value);
+        image.Properties.Set("Test:Value", value);
+
+        foreach (int inline in new[] { 0, 3072 })
+        {
+            using var read = Raw.RoundTrip(file, new XisfWriteOptions(MaxInlineBlockSize: inline, Checksum: XisfChecksumAlgorithm.Sha1));
+            foreach (var collection in new[] { read.Properties, read.Metadata, read.Images[0].Properties })
+            {
+                var property = collection.Find("Test:Value")!;
+                Assert.Equal(type, property.Type);
+                Assert.Equal(type.ToString(), property.TypeName);
+                Assert.Equal(value, property.Value);
+            }
+            Assert.Equal("a comment", read.Properties[0].Comment);
+            Assert.Equal("%.3f", read.Properties[0].Format);
+        }
+    }
+
+    [Fact]
+    public void A_time_keeps_its_offset_and_its_fraction_of_second()
+    {
+        var time = new DateTimeOffset(2025, 8, 22, 11, 8, 7, TimeSpan.FromHours(-5)).AddTicks(1234567);
+        var file = new XisfFile();
+        file.Properties.Set("T:Time", time);
+        string header = Raw.HeaderOf(Raw.Save(file));
+        Assert.Contains("value=\"2025-08-22T11:08:07.1234567-05:00\"", header);
+        Assert.Contains("XISF:CreationTime\" type=\"TimePoint\"", header);
+        var read = Raw.RoundTrip(file).Properties.Get<DateTimeOffset>("T:Time");
+        Assert.Equal(time, read);
+        Assert.Equal(time.Offset, read.Offset);
+    }
+
+    [Fact]
+    public void Scalar_values_are_read_in_the_forms_other_writers_use()
+    {
+        string body = "<Property id=\"B:One\" type=\"Boolean\" value=\"1\"/><Property id=\"B:False\" type=\"Boolean\" value=\"FALSE\"/>"
+            + "<Property id=\"F:Inf\" type=\"Float64\" value=\"-inf\"/><Property id=\"F:NaN\" type=\"Float32\" value=\"nan\"/>"
+            + "<Property id=\"F:Exp\" type=\"Float64\" value=\" 1.5e3 \"/><Property id=\"C:C\" type=\"Complex64\" value=\"( 1.5 , -2 )\"/>"
+            + "<Property id=\"T:T\" type=\"TimePoint\" value=\"2024-09-22T18:26:48.404Z\"/><Property id=\"S:S\" type=\"String\">text</Property>"
+            + $"<Property id=\"S:Block\" type=\"String\" location=\"inline:base64\">{Convert.ToBase64String("from a block"u8.ToArray())}</Property>"
+            + "<Property id=\"V:Big\" type=\"UI16Vector\" length=\"2\" byteOrder=\"big\" location=\"inline:hex\">00010200</Property>"
+            + "<Property id=\"M:M\" type=\"I16Matrix\" rows=\"2\" columns=\"1\" location=\"embedded\"><Data encoding=\"hex\">0100feff</Data></Property>";
+        using var file = Raw.Read(Raw.File(body));
+        var p = file.Properties;
+        Assert.True(p.Get<bool>("B:One"));
+        Assert.False(p.Get<bool>("B:False"));
+        Assert.Equal(double.NegativeInfinity, p.Get<double>("F:Inf"));
+        Assert.True(float.IsNaN(p.Get<float>("F:NaN")));
+        Assert.Equal(1500.0, p.Get<double>("F:Exp"));
+        Assert.Equal(new Complex(1.5, -2), p.Get<Complex>("C:C"));
+        Assert.Equal(new DateTimeOffset(2024, 9, 22, 18, 26, 48, 404, TimeSpan.Zero), p.Get<DateTimeOffset>("T:T"));
+        Assert.Equal("text", p.Get<string>("S:S"));
+        Assert.Equal("from a block", p.Get<string>("S:Block"));
+        Assert.Equal(new ushort[] { 1, 512 }, p.Get<ushort[]>("V:Big"));
+        Assert.Equal(new short[,] { { 1 }, { -2 } }, p.Get<short[,]>("M:M"));
+    }
+
+    [Theory]
+    [InlineData("<Property type=\"Int32\" value=\"1\"/>", "no id")]
+    [InlineData("<Property id=\"A\" value=\"1\"/>", "type attribute")]
+    [InlineData("<Property id=\"A\" type=\"Int8\" value=\"300\"/>", "not a valid Int8")]
+    [InlineData("<Property id=\"A\" type=\"Boolean\" value=\"maybe\"/>", "not a valid Boolean")]
+    [InlineData("<Property id=\"A\" type=\"Complex32\" value=\"1,2\"/>", "not a valid Complex32")]
+    [InlineData("<Property id=\"A\" type=\"TimePoint\" value=\"yesterday\"/>", "not a valid TimePoint")]
+    [InlineData("<Property id=\"A\" type=\"I32Vector\" location=\"inline:hex\">01000000</Property>", "length attribute")]
+    [InlineData("<Property id=\"A\" type=\"I32Vector\" length=\"2\" location=\"inline:hex\">01000000</Property>", "holds 4 bytes")]
+    [InlineData("<Property id=\"A\" type=\"I32Vector\" length=\"2\"/>", "no data block")]
+    [InlineData("<Property id=\"A\" type=\"F64Matrix\" rows=\"9223372036854775807\" columns=\"9\" location=\"inline:hex\">00</Property>", "too large")]
+    [InlineData("<Property id=\"A\" type=\"F64Matrix\" rows=\"-1\" columns=\"1\" location=\"inline:hex\">00</Property>", "not a valid count")]
+    [InlineData("<Property id=\"A\" type=\"String\" location=\"inline:hex\">ff</Property>", "UTF-8")]
+    public void Malformed_properties_are_refused(string element, string message)
+    {
+        var e = Assert.Throws<XisfException>(() => Raw.Read(Raw.File(element)));
+        Assert.Contains(message, e.Message);
+    }
+
+    [Fact]
+    public void A_property_whose_value_is_in_another_file_is_not_supported()
+    {
+        Assert.Throws<NotSupportedException>(() => Raw.Read(Raw.File("<Property id=\"A\" type=\"F64Vector\" length=\"1\" location=\"url(http://example.com/a)\"/>")));
+    }
+
+    [Fact]
+    public void Properties_of_unknown_types_are_kept_and_written_back()
+    {
+        string body = "<Property id=\"Q:Quad\" type=\"Float128\" value=\"1.5\" comment=\"c\"/>"
+            + "<Property id=\"Q:Bytes\" type=\"ByteArray\" location=\"inline:hex\" byteOrder=\"big\">0102030405</Property>"
+            + "<Property id=\"Q:Text\" type=\"IsoString\">some text</Property>";
+        using var file = Raw.Read(Raw.File(body));
+        Assert.All(file.Properties, p => Assert.Equal(XisfPropertyType.Unknown, p.Type));
+        Assert.Equal("1.5", file.Properties.Get<string>("Q:Quad"));
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, file.Properties.Get<byte[]>("Q:Bytes"));
+        Assert.Equal("some text", file.Properties.Get<string>("Q:Text"));
+
+        using var read = Raw.RoundTrip(file, new XisfWriteOptions(MaxInlineBlockSize: 0));
+        Assert.Equal("Float128", read.Properties.Find("Q:Quad")!.TypeName);
+        Assert.Equal("c", read.Properties.Find("Q:Quad")!.Comment);
+        Assert.Equal("1.5", read.Properties.Get<string>("Q:Quad"));
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, read.Properties.Get<byte[]>("Q:Bytes"));
+        Assert.Equal(XisfByteOrder.BigEndian, read.Properties.Find("Q:Bytes")!.DataBlock!.ByteOrder);
+        Assert.Equal(XisfBlockLocation.Attachment, read.Properties.Find("Q:Bytes")!.DataBlock!.Location);
+        Assert.Equal("some text", read.Properties.Get<string>("Q:Text"));
+    }
+
+    [Fact]
+    public void A_string_that_XML_cannot_hold_is_written_in_a_data_block()
+    {
+        var file = new XisfFile();
+        file.Properties.Set("S:Control", "a\u0000b");
+        byte[] bytes = Raw.Save(file);
+        var element = XDocument.Parse(Raw.HeaderOf(bytes)).Root!.Elements().First(e => (string?)e.Attribute("id") == "S:Control");
+        Assert.Equal("inline:base64", (string?)element.Attribute("location"));
+        Assert.Equal("a\u0000b", Raw.Read(bytes).Properties.Get<string>("S:Control"));
+    }
+
+    [Fact]
+    public void Values_convert_between_number_types_when_they_fit()
+    {
+        var p = new XisfProperty("A:B", XisfPropertyType.UInt16, 4096);
+        Assert.Equal((ushort)4096, p.Value);
+        Assert.Equal(4096, p.GetValue<int>());
+        Assert.Equal(4096.0, p.GetValue<double>());
+        Assert.Throws<InvalidCastException>(() => p.GetValue<byte>());
+        Assert.Throws<InvalidCastException>(() => p.GetValue<string>());
+        Assert.Throws<InvalidCastException>(() => new XisfProperty("A:B", 1.5).GetValue<int>());
+        Assert.Throws<ArgumentException>(() => new XisfProperty("A:B", XisfPropertyType.UInt8, 300));
+        Assert.Throws<ArgumentException>(() => new XisfProperty("A:B", XisfPropertyType.Int32, 1.5));
+        Assert.Throws<ArgumentException>(() => new XisfProperty("A:B", XisfPropertyType.F64Vector, new float[1]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XisfProperty("A:B", XisfPropertyType.Unknown, 1));
+        Assert.Throws<ArgumentException>(() => new XisfProperty("A:B", new object()));
+        Assert.Throws<ArgumentException>(() => new XisfProperty("A:B", decimal.One));
+    }
+
+    [Theory]
+    [InlineData("Observation:Object:Name", true)]
+    [InlineData("_a1:b_2", true)]
+    [InlineData("A", true)]
+    [InlineData("", false)]
+    [InlineData("1abc", false)]
+    [InlineData("a::b", false)]
+    [InlineData("a:", false)]
+    [InlineData("a b", false)]
+    [InlineData("a-b", false)]
+    public void Identifiers_follow_the_rules_of_XISF(string id, bool valid)
+    {
+        Assert.Equal(valid, XisfProperty.IsValidId(id));
+        if (!valid) Assert.Throws<ArgumentException>(() => new XisfProperty(id, 1));
+    }
+
+    [Fact]
+    public void A_collection_replaces_in_place_finds_and_removes()
+    {
+        var properties = new XisfPropertyCollection()
+            .Set("A:One", 1)
+            .Set("A:Two", "two")
+            .Set("A:One", 1.5, "replaced");
+        Assert.Equal(2, properties.Count);
+        Assert.Equal("A:One", properties[0].Id);
+        Assert.Equal(1.5, properties.Get<double>("A:One"));
+        Assert.Equal("replaced", properties[0].Comment);
+        Assert.True(properties.TryGetValue("A:Two", out string? two));
+        Assert.Equal("two", two);
+        Assert.False(properties.TryGetValue("A:Two", out int _));
+        Assert.False(properties.TryGetValue("A:Three", out int _));
+        Assert.Throws<KeyNotFoundException>(() => properties.Get<int>("A:Three"));
+        Assert.True(properties.Contains("A:Two"));
+        Assert.True(properties.Remove("A:Two"));
+        Assert.False(properties.Remove("A:Two"));
+        properties.Clear();
+        Assert.Empty(properties);
+    }
+
+    [Fact]
+    public void Duplicate_identifiers_of_a_file_are_all_kept()
+    {
+        using var file = Raw.Read(Raw.File("<Property id=\"A\" type=\"Int32\" value=\"1\"/><Property id=\"A\" type=\"Int32\" value=\"2\"/>"));
+        Assert.Equal([1, 2], file.Properties.Select(p => p.GetValue<int>()));
+        Assert.Equal(1, file.Properties.Get<int>("A"));
+    }
+}

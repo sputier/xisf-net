@@ -1,0 +1,454 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using System.Xml;
+using System.Xml.Linq;
+using Eleris.XisfNet.Blocks;
+
+namespace Eleris.XisfNet;
+
+/// <summary>
+/// Writes a monolithic file: the preamble, the XML header, then the attached blocks, each at a multiple of the block alignment. The
+/// positions of the blocks are written in the header, whose length depends on them: they are computed again until the header fits.
+/// </summary>
+internal static class XisfWriter
+{
+    private const string Comment =
+        "\nExtensible Image Serialization Format - XISF version 1.0\nCreated with Eleris.XisfNet - https://github.com/sputier/xisf-net\n";
+
+    /// <summary>A data block to write: its element, and its bytes, in memory or read from a file while writing.</summary>
+    private sealed class Block(XElement element)
+    {
+        public XElement Element { get; } = element;
+
+        /// <summary>The stored bytes, little-endian, compressed when <see cref="Compression"/> is set.</summary>
+        public byte[]? Data { get; set; }
+
+        /// <summary>The size of the items, so that only whole items are swapped.</summary>
+        public int ItemSize { get; set; } = 1;
+
+        /// <summary>An image whose bytes are not known yet.</summary>
+        public XisfImage? Image { get; set; }
+
+        /// <summary>A block of a file not known yet (an unknown element), copied as it is.</summary>
+        public StoredBlock? Unknown { get; set; }
+
+        /// <summary>A block of a file read in chunks while writing, uncompressed.</summary>
+        public StoredBlock? Source { get; set; }
+
+        public int ComponentSize { get; set; } = 1;
+        public long Size { get; set; }
+        public string? Checksum { get; set; }
+        public BlockCompression? Compression { get; set; }
+        public bool Inline { get; set; }
+        public long Position { get; set; }
+    }
+
+    private sealed class Plan(XDocument document, List<Block> blocks)
+    {
+        public XDocument Document => document;
+        public List<Block> Blocks => blocks;
+    }
+
+    public static void Write(XisfFile file, Stream output, XisfWriteOptions options, CancellationToken cancellationToken)
+    {
+        var plan = Build(file, options);
+        foreach (var block in plan.Blocks)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (block.Image is not null) ResolveImage(block, options, cancellationToken);
+            else if (block.Unknown is not null) block.Data = block.Unknown.ReadAll(cancellationToken);
+            Finish(block, options);
+            if (block.Source is not null && options.Checksum != XisfChecksumAlgorithm.None)
+            {
+                using var hasher = new ChecksumHasher(options.Checksum);
+                Stream(block, chunk => hasher.Append(chunk), cancellationToken);
+                block.Checksum = hasher.GetHexDigest();
+            }
+        }
+        byte[] header = Layout(plan, options);
+        output.Write(Preamble(header.Length));
+        output.Write(header);
+        long position = XisfNames.PreambleSize + header.LongLength;
+        foreach (var block in plan.Blocks.Where(b => !b.Inline))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            WriteZeros(output, block.Position - position);
+            if (block.Data is not null) output.Write(block.Data);
+            else Stream(block, chunk => output.Write(chunk), cancellationToken);
+            position = block.Position + block.Size;
+        }
+        output.Flush();
+    }
+
+    public static async Task WriteAsync(XisfFile file, Stream output, XisfWriteOptions options, CancellationToken cancellationToken)
+    {
+        var plan = Build(file, options);
+        foreach (var block in plan.Blocks)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (block.Image is not null) await ResolveImageAsync(block, options, cancellationToken).ConfigureAwait(false);
+            else if (block.Unknown is not null) block.Data = await block.Unknown.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+            Finish(block, options);
+            if (block.Source is not null && options.Checksum != XisfChecksumAlgorithm.None)
+            {
+                using var hasher = new ChecksumHasher(options.Checksum);
+                await StreamAsync(block, (buffer, n) => { hasher.Append(buffer.AsSpan(0, n)); return ValueTask.CompletedTask; }, cancellationToken)
+                    .ConfigureAwait(false);
+                block.Checksum = hasher.GetHexDigest();
+            }
+        }
+        byte[] header = Layout(plan, options);
+        await output.WriteAsync(Preamble(header.Length), cancellationToken).ConfigureAwait(false);
+        await output.WriteAsync(header, cancellationToken).ConfigureAwait(false);
+        long position = XisfNames.PreambleSize + header.LongLength;
+        foreach (var block in plan.Blocks.Where(b => !b.Inline))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await WriteZerosAsync(output, block.Position - position, cancellationToken).ConfigureAwait(false);
+            if (block.Data is not null) await output.WriteAsync(block.Data, cancellationToken).ConfigureAwait(false);
+            else await StreamAsync(block, (buffer, n) => output.WriteAsync(buffer.AsMemory(0, n), cancellationToken), cancellationToken).ConfigureAwait(false);
+            position = block.Position + block.Size;
+        }
+        await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static byte[] Preamble(int headerLength)
+    {
+        var preamble = new byte[XisfNames.PreambleSize];
+        XisfNames.Signature.CopyTo(preamble);
+        BinaryPrimitives.WriteUInt32LittleEndian(preamble.AsSpan(8), (uint)headerLength);
+        return preamble;
+    }
+
+    private static readonly byte[] Zeros = new byte[64 * 1024];
+
+    private static void WriteZeros(Stream output, long count)
+    {
+        for (; count > 0; count -= Zeros.Length)
+            output.Write(Zeros, 0, (int)Math.Min(count, Zeros.Length));
+    }
+
+    private static async Task WriteZerosAsync(Stream output, long count, CancellationToken cancellationToken)
+    {
+        for (; count > 0; count -= Zeros.Length)
+            await output.WriteAsync(Zeros.AsMemory(0, (int)Math.Min(count, Zeros.Length)), cancellationToken).ConfigureAwait(false);
+    }
+
+    private delegate void ChunkAction(ReadOnlySpan<byte> chunk);
+
+    /// <summary>Reads a streamed block in chunks, turns them little-endian, and gives them to an action.</summary>
+    private static void Stream(Block block, ChunkAction action, CancellationToken cancellationToken)
+    {
+        using var cursor = block.Source!.OpenCursor(0, block.Size, cancellationToken);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(StoredBlock.ChunkSize);
+        try
+        {
+            int n;
+            while ((n = cursor.Read(buffer.AsSpan(0, StoredBlock.ChunkSize))) > 0)
+            {
+                ToLittleEndian(block, buffer.AsSpan(0, n));
+                action(buffer.AsSpan(0, n));
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static async Task StreamAsync(Block block, Func<byte[], int, ValueTask> action, CancellationToken cancellationToken)
+    {
+        using var cursor = block.Source!.OpenCursor(0, block.Size, cancellationToken);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(StoredBlock.ChunkSize);
+        try
+        {
+            int n;
+            while ((n = await cursor.ReadAsync(buffer.AsMemory(0, StoredBlock.ChunkSize)).ConfigureAwait(false)) > 0)
+            {
+                ToLittleEndian(block, buffer.AsSpan(0, n));
+                await action(buffer, n).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static void ToLittleEndian(Block block, Span<byte> chunk)
+    {
+        if (block.Source!.Info.ByteOrder == XisfByteOrder.BigEndian) Endian.SwapInPlace(chunk, block.ComponentSize);
+    }
+
+    // ---- The plan: the header, and the blocks it points to ----
+
+    private static Plan Build(XisfFile file, XisfWriteOptions options)
+    {
+        var blocks = new List<Block>();
+        void AddBlock(XElement element, byte[] data, int itemSize) => blocks.Add(new Block(element) { Data = data, ItemSize = itemSize });
+
+        XNamespace xsi = XisfNames.SchemaInstanceNamespace;
+        var root = new XElement(XisfNames.Ns + "xisf",
+            new XAttribute("version", XisfNames.Version),
+            new XAttribute(XNamespace.Xmlns + "xsi", XisfNames.SchemaInstanceNamespace),
+            new XAttribute(xsi + "schemaLocation", XisfNames.SchemaLocation));
+        var document = new XDocument(new XComment(Comment), root);
+
+        foreach (var image in file.Images)
+        {
+            var element = ImageElement(image, blocks, AddBlock);
+            root.Add(element);
+            blocks.Add(new Block(element) { Image = image });
+        }
+        foreach (var property in file.Properties)
+            root.Add(PropertyCodec.ToElement(property, AddBlock));
+        foreach (var unknown in file.UnknownElements)
+        {
+            var clone = CloneUnknown(unknown, file.UnknownBlocks, blocks);
+            if (clone is not null) root.Add(clone);
+        }
+
+        var metadata = new XElement(XisfNames.Ns + "Metadata");
+        foreach (var property in Metadata(file.Metadata, options))
+            metadata.Add(PropertyCodec.ToElement(property, AddBlock));
+        root.Add(metadata);
+        return new Plan(document, blocks);
+    }
+
+    private static IEnumerable<XisfProperty> Metadata(XisfPropertyCollection existing, XisfWriteOptions options)
+    {
+        var metadata = new XisfPropertyCollection();
+        foreach (var property in existing) metadata.AddRaw(property);
+        var now = DateTimeOffset.UtcNow;
+        metadata.Set(new XisfProperty("XISF:CreationTime", XisfPropertyType.TimePoint, now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond))));
+        metadata.Set(new XisfProperty("XISF:CreatorApplication", options.CreatorApplication ?? "Eleris.XisfNet"));
+        metadata.Set(new XisfProperty("XISF:CreatorModule", "Eleris.XisfNet " + LibraryVersion));
+        metadata.Set(new XisfProperty("XISF:CreatorOS", OperatingSystemName));
+        metadata.Set(new XisfProperty("XISF:BlockAlignmentSize", XisfPropertyType.UInt16, options.BlockAlignment));
+        metadata.Set(new XisfProperty("XISF:MaxInlineBlockSize", XisfPropertyType.UInt16, options.MaxInlineBlockSize));
+        return metadata;
+    }
+
+    internal static string LibraryVersion
+    {
+        get
+        {
+            string? version = typeof(XisfWriter).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (version is null) return typeof(XisfWriter).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+            int plus = version.IndexOf('+');
+            return plus < 0 ? version : version[..plus];
+        }
+    }
+
+    private static string OperatingSystemName =>
+        OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" : OperatingSystem.IsMacOS() ? "macOS"
+        : OperatingSystem.IsFreeBSD() ? "FreeBSD" : "Unknown";
+
+    private static XElement ImageElement(XisfImage image, List<Block> blocks, Action<XElement, byte[], int> addBlock)
+    {
+        var e = new XElement(XisfNames.Ns + "Image");
+        foreach (var attribute in image.UnknownAttributes) e.SetAttributeValue(attribute.Name, attribute.Value);
+        var invariant = CultureInfo.InvariantCulture;
+        e.SetAttributeValue("geometry", string.Join(':', image.Dimensions.Append(image.ChannelCount).Select(d => d.ToString(invariant))));
+        e.SetAttributeValue("sampleFormat", image.SampleFormat.ToString());
+        var bounds = image.Bounds ?? (SampleFormats.IsFloatingPoint(image.SampleFormat) ? new XisfBounds(0, 1) : null);
+        if (bounds is { } b) e.SetAttributeValue("bounds", Number(b.Lower) + ":" + Number(b.Upper));
+        e.SetAttributeValue("colorSpace", SampleFormats.ColorSpaceName(image.ColorSpace));
+        if (image.PixelStorage == XisfPixelStorage.Normal) e.SetAttributeValue("pixelStorage", "Normal");
+        if (image.ImageType is not null) e.SetAttributeValue("imageType", image.ImageType);
+        if (image.Offset != 0) e.SetAttributeValue("offset", Number(image.Offset));
+        if (image.Orientation != XisfImageOrientation.None) e.SetAttributeValue("orientation", SampleFormats.OrientationName(image.Orientation));
+        if (image.Id is not null) e.SetAttributeValue("id", image.Id);
+        if (image.Uuid is not null) e.SetAttributeValue("uuid", image.Uuid);
+
+        foreach (var keyword in image.FitsKeywords)
+            e.Add(new XElement(XisfNames.Ns + "FITSKeyword",
+                new XAttribute("name", keyword.Name), new XAttribute("value", keyword.Value), new XAttribute("comment", keyword.Comment)));
+        foreach (var property in image.Properties)
+            e.Add(PropertyCodec.ToElement(property, addBlock));
+        foreach (var unknown in image.UnknownElements)
+        {
+            var clone = CloneUnknown(unknown, image.UnknownBlocks, blocks);
+            if (clone is not null) e.Add(clone);
+        }
+        return e;
+    }
+
+    private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Copies an element that the library does not interpret. Its attached blocks, and those of its descendants, are written again at
+    /// their new place; an attached block that could not be read from the file cannot be: its element is left out.
+    /// </summary>
+    private static XElement? CloneUnknown(XElement original, Dictionary<XElement, StoredBlock> stored, List<Block> blocks)
+    {
+        var clone = new XElement(original);
+        var originals = original.DescendantsAndSelf().ToList();
+        var clones = clone.DescendantsAndSelf().ToList();
+        var removed = new List<XElement>();
+        var planned = new List<Block>();
+        for (int i = 0; i < originals.Count; i++)
+        {
+            string? location = (string?)originals[i].Attribute("location");
+            if (location is null || !location.TrimStart().StartsWith("attachment", StringComparison.Ordinal)) continue;
+            if (!stored.TryGetValue(originals[i], out var block))
+            {
+                removed.Add(clones[i]);
+                continue;
+            }
+            // The bytes are copied decompressed, in their byte order, which is kept.
+            foreach (string name in PropertyCodec.BlockAttributes.Where(n => n != "byteOrder"))
+                clones[i].Attribute(name)?.Remove();
+            planned.Add(new Block(clones[i]) { Unknown = block });
+        }
+        if (removed.Contains(clone)) return null;
+        foreach (var e in removed) e.Remove();
+        blocks.AddRange(planned.Where(b => b.Element == clone || b.Element.Ancestors().Contains(clone)));
+        return clone;
+    }
+
+    // ---- The bytes of each block ----
+
+    private static void ResolveImage(Block block, XisfWriteOptions options, CancellationToken cancellationToken)
+    {
+        var image = block.Image!;
+        if (CanStream(image, options))
+        {
+            SetStream(block, image);
+            return;
+        }
+        byte[] data = image.MemoryData is { } memory && image.DataLayout == image.PixelStorage
+            ? memory
+            : image.GetBytes(image.PixelStorage, cancellationToken);
+        SetImageData(block, image, data);
+    }
+
+    private static async Task ResolveImageAsync(Block block, XisfWriteOptions options, CancellationToken cancellationToken)
+    {
+        var image = block.Image!;
+        if (CanStream(image, options))
+        {
+            SetStream(block, image);
+            return;
+        }
+        byte[] data = image.MemoryData is { } memory && image.DataLayout == image.PixelStorage
+            ? memory
+            : await image.GetBytesAsync(image.PixelStorage, cancellationToken).ConfigureAwait(false);
+        SetImageData(block, image, data);
+    }
+
+    /// <summary>Whether the pixels can be copied from their file in chunks: attached uncompressed, in the order to write, not inline.</summary>
+    private static bool CanStream(XisfImage image, XisfWriteOptions options) =>
+        image.StoredData is { IsDirect: true } stored && image.DataLayout == image.PixelStorage && options.CompressionCodec is null
+        && stored.DataSize > options.MaxInlineBlockSize;
+
+    private static void SetStream(Block block, XisfImage image)
+    {
+        block.Source = image.StoredData;
+        block.ComponentSize = SampleFormats.ComponentSize(image.SampleFormat);
+        block.ItemSize = SampleFormats.Size(image.SampleFormat);
+        block.Size = image.StoredData!.DataSize;
+    }
+
+    private static void SetImageData(Block block, XisfImage image, byte[] data)
+    {
+        if (!BitConverter.IsLittleEndian)
+        {
+            data = (byte[])data.Clone();
+            Endian.SwapInPlace(data, SampleFormats.ComponentSize(image.SampleFormat));
+        }
+        block.Data = data;
+        block.ItemSize = SampleFormats.Size(image.SampleFormat);
+        block.Image = null;
+    }
+
+    /// <summary>Compresses a block in memory when asked, and computes its checksum.</summary>
+    private static void Finish(Block block, XisfWriteOptions options)
+    {
+        block.Image = null;
+        block.Unknown = null;
+        if (block.Data is null) return;
+        if (options.CompressionCodec is not null && block.Element.Name.LocalName == "Image")
+        {
+            var (compressed, compression) = BlockCompression.Compress(block.Data, options.CompressionCodec, options.CompressionLevel);
+            block.Data = compressed;
+            block.Compression = compression;
+        }
+        block.Size = block.Data.Length;
+        if (options.Checksum != XisfChecksumAlgorithm.None) block.Checksum = Checksums.Compute(options.Checksum, block.Data);
+    }
+
+    // ---- The header ----
+
+    /// <summary>Writes the attributes of the blocks in the header, and places the attached blocks after it.</summary>
+    private static byte[] Layout(Plan plan, XisfWriteOptions options)
+    {
+        foreach (var block in plan.Blocks)
+        {
+            var e = block.Element;
+            if (block.Checksum is not null) e.SetAttributeValue("checksum", Checksums.Name(options.Checksum) + ":" + block.Checksum);
+            if (block.Compression is not null)
+            {
+                e.SetAttributeValue("compression", block.Compression.Format());
+                e.SetAttributeValue("subblocks", block.Compression.FormatSubblocks());
+            }
+            if (block.Data is not null && block.Size <= options.MaxInlineBlockSize)
+            {
+                block.Inline = true;
+                string text = Convert.ToBase64String(block.Data);
+                if (e.HasElements)
+                {
+                    e.SetAttributeValue("location", "embedded");
+                    e.Add(new XElement(XisfNames.Ns + "Data", new XAttribute("encoding", "base64"), text));
+                }
+                else
+                {
+                    e.SetAttributeValue("location", "inline:base64");
+                    e.Add(new XText(text));
+                }
+            }
+        }
+
+        var attached = plan.Blocks.Where(b => !b.Inline).ToList();
+        long headerLength = 0;
+        for (int round = 0; ; round++)
+        {
+            if (round == 32) throw new InvalidOperationException("The positions of the blocks do not settle.");
+            long offset = XisfNames.PreambleSize + headerLength;
+            foreach (var block in attached)
+            {
+                block.Position = checked((offset + options.BlockAlignment - 1) / options.BlockAlignment * options.BlockAlignment);
+                offset = checked(block.Position + block.Size);
+                block.Element.SetAttributeValue("location", FormattableString.Invariant($"attachment:{block.Position}:{block.Size}"));
+            }
+            byte[] header = Serialize(plan.Document);
+            if (header.Length <= headerLength) return header;
+            headerLength = header.Length;
+        }
+    }
+
+    private static byte[] Serialize(XDocument document)
+    {
+        var settings = new XmlWriterSettings
+        {
+            Encoding = new UTF8Encoding(false),
+            Indent = false,
+            NewLineHandling = NewLineHandling.Entitize,
+        };
+        using var stream = new MemoryStream();
+        try
+        {
+            using (var writer = XmlWriter.Create(stream, settings))
+                document.Save(writer);
+        }
+        catch (ArgumentException e)
+        {
+            throw new ArgumentException($"A name, value or comment of the file holds a character that XML 1.0 cannot hold: {e.Message}", e);
+        }
+        if (stream.Length > uint.MaxValue) throw new InvalidOperationException("The XML header is larger than 4 GB.");
+        return stream.ToArray();
+    }
+}

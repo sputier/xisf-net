@@ -1,0 +1,83 @@
+namespace Eleris.XisfNet;
+
+/// <summary>
+/// Thrown when data does not conform to the XISF 1.0 specification: a bad signature, a truncated file, an invalid XML header, a data
+/// block outside the file, inconsistent attributes. It is the base of the other exceptions of the library that describe a file.
+/// </summary>
+public class XisfException : Exception
+{
+    /// <summary>Creates the exception with a message.</summary>
+    /// <param name="message">The message that describes the error.</param>
+    public XisfException(string message) : base(message) { }
+
+    /// <summary>Creates the exception with a message and the exception that caused it.</summary>
+    /// <param name="message">The message that describes the error.</param>
+    /// <param name="innerException">The exception that caused this one.</param>
+    public XisfException(string message, Exception innerException) : base(message, innerException) { }
+}
+
+/// <summary>Thrown when the checksum of a data block does not match its content: the file is damaged.</summary>
+public sealed class XisfChecksumException : XisfException
+{
+    /// <summary>Creates the exception for a block whose digest does not match.</summary>
+    /// <param name="message">The message that describes the error.</param>
+    /// <param name="algorithm">The algorithm named by the <c>checksum</c> attribute.</param>
+    /// <param name="expected">The digest written in the file, in lowercase hexadecimal.</param>
+    /// <param name="actual">The digest of the data, in lowercase hexadecimal.</param>
+    public XisfChecksumException(string message, XisfChecksumAlgorithm algorithm, string expected, string actual) : base(message)
+    {
+        Algorithm = algorithm;
+        Expected = expected;
+        Actual = actual;
+    }
+
+    /// <summary>The algorithm named by the <c>checksum</c> attribute.</summary>
+    public XisfChecksumAlgorithm Algorithm { get; }
+
+    /// <summary>The digest written in the file, in lowercase hexadecimal.</summary>
+    public string Expected { get; }
+
+    /// <summary>The digest of the data, in lowercase hexadecimal.</summary>
+    public string Actual { get; }
+}
+
+/// <summary>
+/// Thrown when a file asks for more than a limit of <see cref="XisfReadOptions"/> allows: a header, a data block or an image larger than
+/// the limit. The file may be valid; raise the limit if you trust it.
+/// </summary>
+public sealed class XisfLimitExceededException : XisfException
+{
+    /// <summary>Creates the exception for a limit.</summary>
+    /// <param name="message">The message that describes the error.</param>
+    /// <param name="limitName">The name of the option of <see cref="XisfReadOptions"/> that was exceeded.</param>
+    public XisfLimitExceededException(string message, string limitName) : base(message)
+    {
+        LimitName = limitName;
+    }
+
+    /// <summary>The name of the option of <see cref="XisfReadOptions"/> that was exceeded, such as <c>MaxHeaderSize</c>.</summary>
+    public string LimitName { get; }
+}
+
+/// <summary>
+/// Thrown by a save in <see cref="XisfSaveMode.CreateNew"/> mode when something already exists at the target path. Nothing was replaced
+/// and no temporary file is left behind. It is an <see cref="IOException"/>; catch it by its type.
+/// </summary>
+public sealed class XisfFileExistsException : IOException
+{
+    /// <summary>Creates the exception for a path.</summary>
+    /// <param name="fileName">The full path of the file that exists.</param>
+    public XisfFileExistsException(string fileName) : this(fileName, null) { }
+
+    /// <summary>Creates the exception for a path, with the exception that reported the problem.</summary>
+    /// <param name="fileName">The full path of the file that exists.</param>
+    /// <param name="innerException">The exception that reported the problem, or null.</param>
+    public XisfFileExistsException(string fileName, Exception? innerException)
+        : base($"The file '{fileName ?? throw new ArgumentNullException(nameof(fileName))}' already exists and the save mode does not replace it.", innerException)
+    {
+        FileName = fileName;
+    }
+
+    /// <summary>The full path of the file that exists.</summary>
+    public string FileName { get; }
+}
