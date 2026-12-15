@@ -172,7 +172,7 @@ internal sealed class StoredBlock
             var kind = location[0] == 'u' ? XisfBlockLocation.Url : XisfBlockLocation.Path;
             ulong? id = ParseIndexId(location[(close + 1)..], location, context, out ulong? legacy);
             var info = Info(kind, 0, -1, null, location[(open + 1)..close], id);
-            info.LegacyBlockIndexId = legacy;
+            if (resources?.LegacyIndexIds == true) info.LegacyBlockIndexId = legacy;
             resources?.Register(info);
             return new StoredBlock(info, compression, null, null, context, options, budget, resources);
         }
@@ -211,7 +211,8 @@ internal sealed class StoredBlock
     /// sections 8.3.1 and 8.3.2 (section 10.3), hexadecimal with <c>0x</c> as the specification recommends, or decimal. Null when nothing
     /// follows. Earlier development versions of this library wrote the id in hexadecimal without <c>0x</c>: an id without prefix that is not a
     /// decimal number is read as hexadecimal, and one made of decimal digits also gives its hexadecimal reading as
-    /// <paramref name="legacy"/>, looked up when the decimal one is not in the block index.
+    /// <paramref name="legacy"/>, looked up when the decimal one is not in the block index and the header was written by this library
+    /// (<see cref="BlockResources.LegacyIndexIds"/>).
     /// </summary>
     private static ulong? ParseIndexId(string suffix, string location, string context, out ulong? legacy)
     {
@@ -226,7 +227,8 @@ internal sealed class StoredBlock
                 legacy = hex;
             return (ulong)id;
         }
-        if (digits.Length is > 0 and <= 16 && ulong.TryParse(digits, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong old))
+        bool prefixedForm = digits.Length >= 2 && digits[0] == '0' && char.ToLowerInvariant(digits[1]) is 'b' or 'o' or 'x';
+        if (!prefixedForm && digits.Length is > 0 and <= 16 && ulong.TryParse(digits, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong old))
             return old;
         throw new XisfException($"{context}: the index id of the location '{ExternalPaths.Shown(location)}' is not a 64-bit unsigned integer (such as 0x1f or 31).");
     }

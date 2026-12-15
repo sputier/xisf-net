@@ -13,6 +13,12 @@ internal sealed record ResolvedBlock(ByteSource Source, long Position, long Size
 /// </summary>
 internal sealed class BlockResources(string? headerDirectory, XisfReadOptions options) : IDisposable
 {
+    /// <summary>
+    /// Whether the header was written by this library (its <c>XISF:CreatorModule</c>): only then is a decimal-looking index id without
+    /// prefix also looked up in hexadecimal, as earlier development versions wrote it.
+    /// </summary>
+    public bool LegacyIndexIds { get; set; }
+
     /// <summary>A resource, by key: opened at most once at a time, under its gate.</summary>
     private sealed class Entry(string name)
     {

@@ -115,7 +115,9 @@ public sealed class XisfDataBlock
 
     /// <summary>
     /// The unique id of the block in the block index of an XISF data blocks file (<c>.xisb</c>), written after the parentheses as an
-    /// unsigned integer, in hexadecimal with <c>0x</c> (<c>path(@header_dir/m42.xisb):0x1f</c>) or in decimal; null when the reference is the block itself, or for the other locations.
+    /// unsigned integer, in hexadecimal with <c>0x</c> (<c>path(@header_dir/m42.xisb):0x1f</c>) or in decimal; null when the reference is the block itself, or for the other locations. For a decimal-looking id
+    /// without prefix in a unit written by an earlier development version of this library, the block found may be the one of the
+    /// hexadecimal reading of the id, which that version meant.
     /// </summary>
     public ulong? BlockIndexId { get; }
 

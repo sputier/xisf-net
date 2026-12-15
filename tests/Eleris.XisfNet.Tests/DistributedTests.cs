@@ -298,12 +298,64 @@ public class DistributedTests
         byte[] other = [9, 0, 9, 0, 9, 0, 9, 0];
         File.WriteAllBytes(folder.File("old.xisb"), Xisb((0x10, Small), (0xab12, Small)));
         File.WriteAllBytes(folder.File("both.xisb"), Xisb((10, other), (0x10, Small)));
-        File.WriteAllBytes(folder.File("u.xish"), Header(
-            Image("path(@header_dir/old.xisb):10") + Image("path(@header_dir/old.xisb):ab12") + Image("path(@header_dir/both.xisb):10")));
+        string images = Image("path(@header_dir/old.xisb):10") + Image("path(@header_dir/old.xisb):ab12") + Image("path(@header_dir/both.xisb):10");
+        const string ours = "<Metadata><Property id=\"XISF:CreatorModule\" type=\"String\">Eleris.XisfNet 0.1.0</Property></Metadata>";
+        File.WriteAllBytes(folder.File("u.xish"), Header(images + ours));
         var file = XisfFile.Read(folder.File("u.xish"));
         Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[0].ReadPixels<ushort>());
         Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[1].ReadPixels<ushort>());
         Assert.Equal(new ushort[] { 9, 9, 9, 9 }, file.Images[2].ReadPixels<ushort>());
+
+        // Written by another program: 10 is the decimal id of section 10.3, and nothing else; absent from the index, it is an error.
+        File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(@header_dir/old.xisb):10")));
+        using var foreign = XisfFile.Open(folder.File("u.xish"));
+        Assert.Contains("no element with the id a", Assert.Throws<XisfException>(() => foreign.Images[0].ReadPixels<ushort>()).Message);
+    }
+
+    [Theory]
+    [InlineData("0x")]
+    [InlineData("0b1f")]
+    [InlineData("0o9")]
+    [InlineData("0x10000000000000000")]
+    [InlineData("10000000000000000f")]
+    [InlineData("18446744073709551616")]
+    public void Malformed_index_ids_are_refused(string id)
+    {
+        var e = Assert.Throws<XisfException>(() => XisfFile.Read(new MemoryStream(Header(Image($"path(@header_dir/d.xisb):{id}")))));
+        Assert.Contains("index id", e.Message);
+    }
+
+    [Fact]
+    public void A_block_of_id_0_is_found_and_a_free_element_is_skipped_whatever_it_holds()
+    {
+        // Section 9.4: position 0 marks a free element; an id of 0 is an ordinary id.
+        var xisb = new byte[300];
+        "XISB0100"u8.CopyTo(xisb);
+        Node(xisb, 16, 2, 0);
+        Element(xisb, 32, 0, 200, Small.Length, 0);
+        Element(xisb, 72, 5, 0, 77, 99);
+        Small.CopyTo(xisb, 200);
+        using var folder = new TempFolder();
+        File.WriteAllBytes(folder.File("d.xisb"), xisb);
+        File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(@header_dir/d.xisb):0x0") + Image("path(@header_dir/d.xisb):5")));
+        using var file = XisfFile.Open(folder.File("u.xish"));
+        Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[0].ReadPixels<ushort>());
+        Assert.Contains("no element with the id 5", Assert.Throws<XisfException>(() => file.Images[1].ReadPixels<ushort>()).Message);
+    }
+
+    [Fact]
+    public void A_header_file_may_start_with_a_byte_order_mark_and_is_bounded_by_MaxHeaderSize()
+    {
+        using var folder = new TempFolder();
+        File.WriteAllBytes(folder.File("d.xisb"), Xisb((1, Small)));
+        byte[] header = Header(Image("path(@header_dir/d.xisb):1"));
+        File.WriteAllBytes(folder.File("u.xish"), [0xEF, 0xBB, 0xBF, .. header]);
+        Assert.Equal(new ushort[] { 1, 2, 3, 4 }, XisfFile.Read(folder.File("u.xish")).Images[0].ReadPixels<ushort>());
+
+        File.WriteAllBytes(folder.File("u.xish"), header);
+        Assert.Single(XisfFile.Read(folder.File("u.xish"), new XisfReadOptions { MaxHeaderSize = header.Length }).Images);
+        var e = Assert.Throws<XisfLimitExceededException>(() => XisfFile.Read(folder.File("u.xish"), new XisfReadOptions { MaxHeaderSize = header.Length - 1 }));
+        Assert.Equal("MaxHeaderSize", e.LimitName);
     }
 
     [Fact]

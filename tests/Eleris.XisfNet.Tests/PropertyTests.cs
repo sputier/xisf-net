@@ -192,6 +192,8 @@ public class PropertyTests
         Assert.Throws<ArgumentException>(() => new XisfProperty("Instrument:ExposureTime", XisfPropertyType.Float64, 300.0));
         Assert.Throws<ArgumentException>(() => new XisfProperty("XISF:Title", 5));
         Assert.Throws<ArgumentException>(() => new XisfProperty("Image:FrameNumber", -1));
+        Assert.Throws<ArgumentException>(() => new XisfProperty("Instrument:ExposureTime", 1e300)); // beyond Float32
+        Assert.Equal(float.PositiveInfinity, new XisfProperty("Instrument:ExposureTime", double.PositiveInfinity).GetValue<float>());
 
         // Read from a file with another type: kept as written.
         using var file = Raw.Read(Raw.File("<Property id=\"Instrument:ExposureTime\" type=\"Float64\" value=\"300\"/>"));

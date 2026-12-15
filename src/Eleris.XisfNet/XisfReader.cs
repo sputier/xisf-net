@@ -258,6 +258,12 @@ internal static class XisfReader
         bool referenced = ReferenceResolver.HasReferences(root);
         var content = referenced ? ReferenceResolver.Resolve(root, options.MaxReferenceExpansion, options.MaxXmlDepth) : root;
 
+        // A decimal-looking index id is read as hexadecimal too only in units this library wrote: its earlier development versions wrote
+        // ids in hexadecimal without 0x. For any other writer, section 10.3 makes such an id decimal, and no other reading is tried.
+        resources.LegacyIndexIds = content.Elements().Where(e => XisfNames.Is(e, "Metadata")).SelectMany(e => e.Elements())
+            .Any(e => XisfNames.Is(e, "Property") && (string?)e.Attribute("id") == "XISF:CreatorModule"
+                && ((string?)e.Attribute("value") ?? e.Value).StartsWith("Eleris.XisfNet", StringComparison.Ordinal));
+
         var pending = new List<PropertyCodec.Pending>();
         var blocks = new List<OptionalElements.PendingBlock>();
         var attachments = new List<StoredBlock>();

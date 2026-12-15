@@ -147,7 +147,11 @@ public sealed partial class XisfProperty
         {
             try
             {
-                return Convert.ChangeType(value, entry.ClrType, CultureInfo.InvariantCulture);
+                object converted = Convert.ChangeType(value, entry.ClrType, CultureInfo.InvariantCulture);
+                // A conversion to Float32 does not throw on overflow: a finite value must stay finite.
+                if (converted is float f && !float.IsFinite(f) && double.IsFinite(Convert.ToDouble(value, CultureInfo.InvariantCulture)))
+                    throw new OverflowException();
+                return converted;
             }
             catch (OverflowException e)
             {

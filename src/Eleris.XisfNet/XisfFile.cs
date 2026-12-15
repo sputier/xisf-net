@@ -357,6 +357,9 @@ public sealed class XisfFile : IDisposable
     /// <param name="stream">A writable stream.</param>
     /// <param name="options">The checksums, alignment and inline size of the blocks, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the writing; the stream may then hold the beginning of the file.</param>
+    /// <exception cref="InvalidOperationException">An image or element cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
+    /// <c>ImageType</c> or <c>Offset</c> outside the specification, two images with the same id, or an RGB working space whose primaries
+    /// define none. Values read from a file are kept as read; correct them before saving.</exception>
     public void Save(Stream stream, XisfWriteOptions? options = null, CancellationToken cancellationToken = default)
     {
         CheckWritable(stream);
@@ -367,6 +370,9 @@ public sealed class XisfFile : IDisposable
     /// <param name="stream">A writable stream.</param>
     /// <param name="options">The checksums, alignment and inline size of the blocks, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the writing.</param>
+    /// <exception cref="InvalidOperationException">An image or element cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
+    /// <c>ImageType</c> or <c>Offset</c> outside the specification, two images with the same id, or an RGB working space whose primaries
+    /// define none. Values read from a file are kept as read; correct them before saving.</exception>
     public Task SaveAsync(Stream stream, XisfWriteOptions? options = null, CancellationToken cancellationToken = default)
     {
         CheckWritable(stream);
@@ -382,6 +388,9 @@ public sealed class XisfFile : IDisposable
     /// <param name="options">The checksums, alignment and inline size of the blocks, or null for the defaults.</param>
     /// <param name="mode">Whether an existing file is replaced (the default) or the save fails with <see cref="XisfFileExistsException"/>.</param>
     /// <param name="cancellationToken">Stops the writing.</param>
+    /// <exception cref="InvalidOperationException">An image or element cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
+    /// <c>ImageType</c> or <c>Offset</c> outside the specification, two images with the same id, or an RGB working space whose primaries
+    /// define none. Values read from a file are kept as read; correct them before saving.</exception>
     public void Save(string path, XisfWriteOptions? options = null, XisfSaveMode mode = XisfSaveMode.Overwrite, CancellationToken cancellationToken = default)
     {
         var o = XisfWriteOptions.Validate(options);
@@ -414,6 +423,9 @@ public sealed class XisfFile : IDisposable
     /// <param name="options">The checksums, alignment and inline size of the blocks, or null for the defaults.</param>
     /// <param name="mode">Whether an existing file is replaced (the default) or the save fails with <see cref="XisfFileExistsException"/>.</param>
     /// <param name="cancellationToken">Stops the writing.</param>
+    /// <exception cref="InvalidOperationException">An image or element cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
+    /// <c>ImageType</c> or <c>Offset</c> outside the specification, two images with the same id, or an RGB working space whose primaries
+    /// define none. Values read from a file are kept as read; correct them before saving.</exception>
     public async Task SaveAsync(string path, XisfWriteOptions? options = null, XisfSaveMode mode = XisfSaveMode.Overwrite,
         CancellationToken cancellationToken = default)
     {
@@ -460,6 +472,9 @@ public sealed class XisfFile : IDisposable
     /// when either file exists.</param>
     /// <param name="cancellationToken">Stops the writing.</param>
     /// <exception cref="ArgumentException">The header path ends with <c>.xisb</c>: it would be the data blocks file.</exception>
+    /// <exception cref="InvalidOperationException">An image or element cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
+    /// <c>ImageType</c> or <c>Offset</c> outside the specification, two images with the same id, or an RGB working space whose primaries
+    /// define none. Values read from a file are kept as read; correct them before saving.</exception>
     public void SaveDistributed(string headerPath, XisfWriteOptions? options = null, XisfSaveMode mode = XisfSaveMode.Overwrite,
         CancellationToken cancellationToken = default)
     {
@@ -496,6 +511,9 @@ public sealed class XisfFile : IDisposable
     /// <param name="options">The checksums, alignment and inline size of the blocks, or null for the defaults.</param>
     /// <param name="mode">Whether existing files are replaced (the default) or the save fails with <see cref="XisfFileExistsException"/>.</param>
     /// <param name="cancellationToken">Stops the writing.</param>
+    /// <exception cref="InvalidOperationException">An image or element cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
+    /// <c>ImageType</c> or <c>Offset</c> outside the specification, two images with the same id, or an RGB working space whose primaries
+    /// define none. Values read from a file are kept as read; correct them before saving.</exception>
     public async Task SaveDistributedAsync(string headerPath, XisfWriteOptions? options = null, XisfSaveMode mode = XisfSaveMode.Overwrite,
         CancellationToken cancellationToken = default)
     {

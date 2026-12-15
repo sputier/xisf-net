@@ -53,3 +53,6 @@
   unpadded in upper case, `COMMENT` and `HISTORY` with an empty value; the luminance coefficients of an `RGBWorkingSpace` are derived
   from the primaries and D50 (`XisfRgbWorkingSpace.FromPrimaries`; `Srgb` now holds the D50 values of the specification); the
   embedded profile flag of an ICC profile is set; a thumbnail has no `bounds` and at most one alpha channel, and is gray or RGB.
+  Breaking: `new XisfProperty(id, value)` and `Set(id, value)` give a reserved identifier its specified type (`-10.0` for
+  `Instrument:Sensor:Temperature` makes a `Float32`; a value beyond `Float32` is refused), and an explicit other type throws
+  `ArgumentException`; `Save` throws `InvalidOperationException` for image attributes outside the specification.
