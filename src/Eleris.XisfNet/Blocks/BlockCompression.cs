@@ -117,6 +117,14 @@ internal sealed class BlockCompression
         IBlockCodec codec = BlockCodecs.Find(Codec)!;
         if (UncompressedSize > Array.MaxLength)
             throw new XisfException($"{context}: the block decompresses to {UncompressedSize} bytes, more than an array can hold.");
+        // The sizes of the stored sub-blocks must be those of the block, before anything is allocated for the output.
+        long held = 0;
+        foreach (var (compressed, _) in Subblocks ?? [(stored.Length, 0L)])
+        {
+            if (compressed > stored.Length - held) throw new XisfException($"{context}: the sub-blocks hold more bytes than the block.");
+            held += compressed;
+        }
+        if (held != stored.Length) throw new XisfException($"{context}: the sub-blocks hold {held} bytes, but the block has {stored.Length}.");
         // Every sub-block is checked against what its codec can produce, before the output is allocated.
         foreach (var (compressed, uncompressed) in Subblocks ?? [(stored.Length, UncompressedSize)])
             if (compressed != uncompressed && uncompressed > codec.MaxDecompressedSize(compressed))
@@ -200,16 +208,17 @@ internal sealed class BlockCompression
             input = new byte[data.Length];
             ByteShuffling.Shuffle(data, input, itemSize);
         }
-        // Whole items in every sub-block, so that the sub-blocks are the same as for the whole block.
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxSubblockSize, 1);
+        // Sub-blocks of whole items (the shuffling covers the whole block, the alignment is only kept tidy).
         int chunk = shuffle && maxSubblockSize >= itemSize ? maxSubblockSize / itemSize * itemSize : maxSubblockSize;
 
         var pieces = new List<byte[]>();
         var subblocks = new List<(long, long)>();
         long total = 0;
-        for (int offset = 0; offset < input.Length; offset += chunk)
+        for (long offset = 0; offset < input.Length; offset += chunk)
         {
-            int length = Math.Min(chunk, input.Length - offset);
-            var part = input.AsSpan(offset, length);
+            int length = (int)Math.Min(chunk, input.Length - offset);
+            var part = input.AsSpan((int)offset, length);
             byte[] compressed = codec.Compress(part, level);
             // A sub-block that does not shrink is stored as it is; its two sizes are then equal.
             if (compressed.Length >= length) compressed = part.ToArray();

@@ -70,6 +70,8 @@ A compressed block is checked before anything is allocated for it: the uncompres
 | `lz4`, `lz4hc` | 255 times `n` |
 | `zstd` | 32768 times `n`, plus 128 KiB (a run-length block of 4 bytes stands for 128 KiB) |
 
+These are theoretical bounds, not plausibility checks: a small file can still announce a size up to `MaxBlockSize`, which is allocated before the data is decoded. Lower `MaxBlockSize` when reading files you do not control.
+
 Data that does not decode to exactly the announced size, in any codec, is an `XisfCompressionException`; so is a Zstandard frame whose content size differs from the announced size. A stored checksum is verified on the compressed bytes.
 
 ## The codecs

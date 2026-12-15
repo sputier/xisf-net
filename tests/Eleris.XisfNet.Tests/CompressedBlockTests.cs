@@ -419,6 +419,24 @@ public class CompressedBlockTests
         }
     }
 
+    [Fact]
+    public void Sub_blocks_that_announce_more_compressed_bytes_than_the_block_holds_are_refused()
+    {
+        var e = Assert.Throws<XisfException>(() => Raw.Read(Raw.File(
+            "<Image geometry=\"1000000:1:1\" sampleFormat=\"UInt8\" location=\"attachment:2048:20\" compression=\"lz4:1000000\" subblocks=\"5000,1000000\"/>",
+            (2048, new byte[20]))).Images[0].ReadPixels<byte>());
+        Assert.Contains("hold", e.Message);
+    }
+
+    [Fact]
+    public void The_requested_level_is_the_one_recorded()
+    {
+        var file = new XisfFile();
+        file.Images.Add(XisfImage.Create<ushort>(Samples<ushort>(2400), 60, 40));
+        using var read = Raw.Read(Raw.Save(file, new XisfWriteOptions(Compression: new XisfCompression(XisfCompressionCodec.Zlib, 50))));
+        Assert.Equal(50, read.Metadata.Get<int>("XISF:CompressionLevel"));
+    }
+
     // ---- Malformed data ----
 
     private static byte[] FileWith(string codecAttribute, byte[] stored, int pixels) =>

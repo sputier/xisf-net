@@ -265,8 +265,9 @@ internal static class XisfWriter
     private static void AddCompressionMetadata(Plan plan)
     {
         var used = plan.Blocks.Where(b => b.Compression is not null).ToList();
-        if (used.Count == 0) return;
-        string codecs = string.Join(',', used.Select(b => b.Compression!.Format().Split(':')[0]).Distinct(StringComparer.Ordinal));
+        var copied = plan.Blocks.Where(b => b.StoredCompression is not null).Select(b => b.StoredCompression!.Value.Compression.Split(':')[0]);
+        if (used.Count == 0 && !copied.Any()) return;
+        string codecs = string.Join(',', used.Select(b => b.Compression!.Format().Split(':')[0]).Concat(copied).Distinct(StringComparer.Ordinal));
         plan.Metadata.Add(PropertyCodec.ToElement(new XisfProperty(CompressionCodecsId, codecs), (_, _, _) => { }));
         var levels = used.Where(b => b.NeutralLevel is not null).Select(b => b.NeutralLevel!.Value).Distinct().ToList();
         if (levels.Count == 1)
@@ -453,7 +454,7 @@ internal static class XisfWriter
         if (result is not var (compressed, compression)) return;
         block.Data = compressed;
         block.Compression = compression;
-        block.NeutralLevel = BlockCodecs.NeutralLevel(codec, level);
+        block.NeutralLevel = request.Level is not null && codec.MaxLevel != 0 ? request.Level : BlockCodecs.NeutralLevel(codec, level);
     }
 
     // ---- The header ----
