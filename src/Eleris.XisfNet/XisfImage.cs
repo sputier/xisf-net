@@ -419,7 +419,15 @@ public sealed partial class XisfImage
         }
         Stored.Resolve(cancellationToken);
         Stored.VerifyWhole(cancellationToken);
+        bool swap = Endian.MustSwap(DataByteOrder);
+        int componentSize = SampleFormats.ComponentSize(SampleFormat);
         using var cursor = Stored.OpenCursor(range.StartByte, range.ByteCount, cancellationToken);
+        if (range.Layout == XisfPixelStorage.Planar)
+        {
+            // The rows of a plane follow each other in the block: they are read straight into the destination.
+            ReadInto(cursor, destinationRange, swap, componentSize);
+            return;
+        }
         byte[] buffer = ArrayPool<byte>.Shared.Rent(StoredBlock.ChunkSize);
         try
         {
@@ -427,6 +435,7 @@ public sealed partial class XisfImage
             int n;
             while ((n = cursor.Read(buffer.AsSpan(0, StoredBlock.ChunkSize))) > 0)
             {
+                if (swap) Endian.SwapInPlace(buffer.AsSpan(0, n), componentSize);
                 PlaceRange(MemoryMarshal.Cast<byte, T>(buffer.AsSpan(0, n)), sample, destinationRange, range);
                 sample += n / range.ItemSize;
             }
@@ -435,7 +444,6 @@ public sealed partial class XisfImage
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
-        if (Endian.MustSwap(DataByteOrder)) Endian.SwapInPlace(destinationRange, SampleFormats.ComponentSize(SampleFormat));
     }
 
     /// <summary>Reads rows of one channel into a new array (see <see cref="CopyRows{T}"/>).</summary>
@@ -471,6 +479,8 @@ public sealed partial class XisfImage
         }
         await Stored.ResolveAsync(cancellationToken).ConfigureAwait(false);
         await Stored.VerifyWholeAsync(cancellationToken).ConfigureAwait(false);
+        bool swap = Endian.MustSwap(DataByteOrder);
+        int componentSize = SampleFormats.ComponentSize(SampleFormat);
         using var cursor = Stored.OpenCursor(range.StartByte, range.ByteCount, cancellationToken);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(StoredBlock.ChunkSize);
         try
@@ -479,6 +489,7 @@ public sealed partial class XisfImage
             int n;
             while ((n = await cursor.ReadAsync(buffer.AsMemory(0, StoredBlock.ChunkSize)).ConfigureAwait(false)) > 0)
             {
+                if (swap) Endian.SwapInPlace(buffer.AsSpan(0, n), componentSize);
                 PlaceRange(MemoryMarshal.Cast<byte, T>(buffer.AsSpan(0, n)), sample, destination.Span[..(int)range.Count], range);
                 sample += n / range.ItemSize;
             }
@@ -487,7 +498,6 @@ public sealed partial class XisfImage
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
-        if (Endian.MustSwap(DataByteOrder)) Endian.SwapInPlace(destination.Span[..(int)range.Count], SampleFormats.ComponentSize(SampleFormat));
     }
 
     /// <summary>Reads rows of one channel into a new array, with asynchronous I/O (see <see cref="CopyRows{T}"/>).</summary>
@@ -538,11 +548,7 @@ public sealed partial class XisfImage
             chunk.CopyTo(destination[(int)(first - range.StartSample)..]);
             return;
         }
-        for (int k = 0; k < chunk.Length; k++)
-        {
-            long j = first + k;
-            if (j % range.Channels == range.Channel) destination[(int)(j / range.Channels - range.FirstPixel)] = chunk[k];
-        }
+        PickChannel(chunk, first, range.Channels, range.Channel, destination, range.FirstPixel);
     }
 
     /// <summary>A number of samples that an array or a span can hold.</summary>
@@ -575,6 +581,15 @@ public sealed partial class XisfImage
 
     private XisfByteOrder DataByteOrder => _stored?.Info.ByteOrder ?? (BitConverter.IsLittleEndian ? XisfByteOrder.LittleEndian : XisfByteOrder.BigEndian);
 
+    /// <summary>Gives the destination of a fill as a span, again after each asynchronous read: a span cannot live across an await.</summary>
+    private delegate Span<T> SpanSource<T>();
+
+    /// <summary>
+    /// The number of samples read from the file at once. <see cref="StoredBlock.ChunkSize"/> is a multiple of every sample size, so a chunk
+    /// always holds whole samples.
+    /// </summary>
+    private static int SamplesPerChunk<T>() where T : unmanaged => StoredBlock.ChunkSize / Unsafe.SizeOf<T>();
+
     /// <summary>Fills a destination of the requested samples (all, or one channel), from memory or from the file.</summary>
     private void Fill<T>(Span<T> destination, XisfPixelStorage layout, int channel, CancellationToken cancellationToken) where T : unmanaged
     {
@@ -582,60 +597,98 @@ public sealed partial class XisfImage
         var map = new SampleMap(_dataLayout, layout, PixelCount, ChannelCount, channel);
         if (_memory is not null)
         {
-            Place(_memory, 0, destination, map);
+            Place(MemoryMarshal.Cast<byte, T>(_memory), 0, destination, map);
             return;
         }
         Stored.Resolve(cancellationToken);
         var (start, count, first) = Range(channel);
+        bool swap = Endian.MustSwap(DataByteOrder);
+        int componentSize = SampleFormats.ComponentSize(SampleFormat);
         using var cursor = Stored.OpenCursor(start, count, cancellationToken);
+        if (IsContiguous(map, count, destination.Length))
+        {
+            ReadInto(cursor, destination, swap, componentSize);
+            return;
+        }
         byte[] buffer = ArrayPool<byte>.Shared.Rent(StoredBlock.ChunkSize);
         try
         {
-            int size = Unsafe.SizeOf<T>();
             long sample = first;
             int n;
             while ((n = cursor.Read(buffer.AsSpan(0, StoredBlock.ChunkSize))) > 0)
             {
-                Place(buffer.AsSpan(0, n), sample, destination, map);
-                sample += n / size;
+                if (swap) Endian.SwapInPlace(buffer.AsSpan(0, n), componentSize);
+                Place(MemoryMarshal.Cast<byte, T>(buffer.AsSpan(0, n)), sample, destination, map);
+                sample += n / Unsafe.SizeOf<T>();
             }
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
-        if (Endian.MustSwap(DataByteOrder)) Endian.SwapInPlace(destination, SampleFormats.ComponentSize(SampleFormat));
     }
 
-    private async Task FillAsync<T>(Memory<T> destination, XisfPixelStorage layout, int channel, CancellationToken cancellationToken) where T : unmanaged
+    /// <summary>
+    /// Reads the rest of a cursor straight into the destination, without a copy through a buffer, when its bytes are the samples asked
+    /// for in their order. Each chunk has its byte order fixed while it is still in the processor cache. The destination is sliced in
+    /// samples, so that a channel of more than 2 GB of bytes is read too.
+    /// </summary>
+    private static void ReadInto<T>(StoredBlock.BlockCursor cursor, Span<T> destination, bool swap, int componentSize) where T : unmanaged
+    {
+        for (int i = 0; i < destination.Length; i += SamplesPerChunk<T>())
+        {
+            var bytes = MemoryMarshal.AsBytes(destination.Slice(i, Math.Min(SamplesPerChunk<T>(), destination.Length - i)));
+            cursor.ReadExactly(bytes);
+            if (swap) Endian.SwapInPlace(bytes, componentSize);
+        }
+    }
+
+    /// <summary>
+    /// Whether the bytes of the range read are exactly the samples asked for, in the requested order: all the samples when the stored
+    /// order is the one asked for (or there is one channel), or the plane of one channel.
+    /// </summary>
+    private bool IsContiguous(SampleMap map, long count, int destinationLength) =>
+        map.Direct || (map.Channel >= 0 && count == PixelCount * SampleFormats.Size(SampleFormat) && count == (long)destinationLength * SampleFormats.Size(SampleFormat));
+
+    private Task FillAsync<T>(Memory<T> destination, XisfPixelStorage layout, int channel, CancellationToken cancellationToken) where T : unmanaged
     {
         if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));
         if (_memory is not null)
         {
             Fill(destination.Span, layout, channel, cancellationToken);
-            return;
+            return Task.CompletedTask;
         }
+        return FillAsync(() => destination.Span, layout, channel, cancellationToken);
+    }
+
+    /// <summary>
+    /// The asynchronous version of <see cref="Fill{T}"/>, for pixels in a file. The file is read in chunks into a buffer, then placed: an
+    /// asynchronous read needs memory that it can pin, which a destination given as a span of another type cannot offer.
+    /// </summary>
+    private async Task FillAsync<T>(SpanSource<T> destination, XisfPixelStorage layout, int channel, CancellationToken cancellationToken) where T : unmanaged
+    {
         var map = new SampleMap(_dataLayout, layout, PixelCount, ChannelCount, channel);
         await Stored.ResolveAsync(cancellationToken).ConfigureAwait(false);
         var (start, count, first) = Range(channel);
+        bool swap = Endian.MustSwap(DataByteOrder);
+        int componentSize = SampleFormats.ComponentSize(SampleFormat);
         using var cursor = Stored.OpenCursor(start, count, cancellationToken);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(StoredBlock.ChunkSize);
         try
         {
-            int size = Unsafe.SizeOf<T>();
             long sample = first;
             int n;
             while ((n = await cursor.ReadAsync(buffer.AsMemory(0, StoredBlock.ChunkSize)).ConfigureAwait(false)) > 0)
             {
-                Place(buffer.AsSpan(0, n), sample, destination.Span, map);
-                sample += n / size;
+                if (swap) Endian.SwapInPlace(buffer.AsSpan(0, n), componentSize);
+                Place(MemoryMarshal.Cast<byte, T>(buffer.AsSpan(0, n)), sample, destination(), map);
+                sample += n / Unsafe.SizeOf<T>();
             }
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
-        if (Endian.MustSwap(DataByteOrder)) Endian.SwapInPlace(destination.Span, SampleFormats.ComponentSize(SampleFormat));
     }
 
     private StoredBlock Stored => _stored ?? throw new InvalidOperationException("The image has no pixels.");
@@ -646,10 +699,13 @@ public sealed partial class XisfImage
         public bool Direct => Channel < 0 && (Stored == Requested || Channels == 1);
     }
 
-    /// <summary>Places a chunk of stored samples, the first being sample <paramref name="first"/> of the stored order.</summary>
-    private static void Place<T>(ReadOnlySpan<byte> chunk, long first, Span<T> destination, SampleMap map) where T : unmanaged
+    /// <summary>
+    /// Places a chunk of stored samples, the first being sample <paramref name="first"/> of the stored order, in the requested order.
+    /// The conversions between the planar and normal orders walk the chunk with running indices instead of dividing every index by the
+    /// number of pixels or channels.
+    /// </summary>
+    private static void Place<T>(ReadOnlySpan<T> source, long first, Span<T> destination, SampleMap map) where T : unmanaged
     {
-        var source = MemoryMarshal.Cast<byte, T>(chunk);
         if (map.Direct)
         {
             source.CopyTo(destination[(int)first..]);
@@ -667,30 +723,45 @@ public sealed partial class XisfImage
             }
             else
             {
-                for (int k = 0; k < source.Length; k++)
-                {
-                    long j = first + k;
-                    if (j % c == map.Channel) destination[(int)(j / c)] = source[k];
-                }
+                PickChannel(source, first, c, map.Channel, destination, 0);
             }
             return;
         }
         if (map.Stored == XisfPixelStorage.Planar)
         {
-            for (int k = 0; k < source.Length; k++)
+            // Planar to normal: sample p of plane k goes to p * c + k. The chunk is walked plane by plane, each run written every c samples.
+            long plane = first / n, pixel = first % n;
+            for (int k = 0; k < source.Length; plane++, pixel = 0)
             {
-                long j = first + k;
-                destination[(int)(j % n * c + j / n)] = source[k];
+                int run = (int)Math.Min(source.Length - k, n - pixel);
+                long d = pixel * c + plane;
+                foreach (T sample in source.Slice(k, run))
+                {
+                    destination[(int)d] = sample;
+                    d += c;
+                }
+                k += run;
             }
         }
         else
         {
-            for (int k = 0; k < source.Length; k++)
-            {
-                long j = first + k;
-                destination[(int)(j % c * n + j / c)] = source[k];
-            }
+            // Normal to planar: each channel is every c-th sample of the chunk, written in a row into its plane.
+            for (int k = 0; k < c; k++)
+                PickChannel(source, first, c, k, destination.Slice((int)(k * n), (int)n), 0);
         }
+    }
+
+    /// <summary>
+    /// Copies the samples of one channel from a chunk of samples in the normal order (the first being sample <paramref name="first"/> of
+    /// the block, <paramref name="c"/> channels per pixel) to <paramref name="destination"/>, where pixel <c>p</c> goes to
+    /// <c>p - firstPixel</c>.
+    /// </summary>
+    private static void PickChannel<T>(ReadOnlySpan<T> source, long first, int c, int channel, Span<T> destination, long firstPixel) where T : unmanaged
+    {
+        // The first sample of the chunk that belongs to the channel, then every c-th one; their pixels follow each other.
+        long k = ((channel - first % c) % c + c) % c;
+        long pixel = (first + k) / c - firstPixel;
+        for (; k < source.Length; k += c) destination[(int)pixel++] = source[(int)k];
     }
 
     // ---- Used by the file and the writer ----
@@ -726,36 +797,28 @@ public sealed partial class XisfImage
     internal async Task<byte[]> GetBytesAsync(XisfPixelStorage layout, CancellationToken cancellationToken)
     {
         if (!IsLazy) return GetBytes(layout, cancellationToken);
-        // The samples are read as items of their size, then given back as bytes: reading into a typed array keeps one code path.
-        switch (SampleFormats.Size(SampleFormat))
+        if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));
+        // The samples are placed as items of their size straight into the array of bytes, seen as a span of items after each read: no
+        // typed copy of the image is made.
+        var result = AllocateBytes();
+        var task = SampleFormats.Size(SampleFormat) switch
         {
-            case 1:
-                var bytes = AllocateBytes();
-                await FillAsync<byte>(bytes, layout, -1, cancellationToken).ConfigureAwait(false);
-                return bytes;
-            case 2: return ToBytes(await FillNewAsync<ushort>(layout, cancellationToken).ConfigureAwait(false));
-            case 4: return ToBytes(await FillNewAsync<uint>(layout, cancellationToken).ConfigureAwait(false));
-            case 8: return ToBytes(await FillNewAsync<ulong>(layout, cancellationToken).ConfigureAwait(false));
-            default: return ToBytes(await FillNewAsync<System.Numerics.Complex>(layout, cancellationToken).ConfigureAwait(false));
-        }
+            1 => FillAsync<byte>(() => result, layout, -1, cancellationToken),
+            2 => FillAsync<ushort>(() => MemoryMarshal.Cast<byte, ushort>(result.AsSpan()), layout, -1, cancellationToken),
+            4 => FillAsync<uint>(() => MemoryMarshal.Cast<byte, uint>(result.AsSpan()), layout, -1, cancellationToken),
+            8 => FillAsync<ulong>(() => MemoryMarshal.Cast<byte, ulong>(result.AsSpan()), layout, -1, cancellationToken),
+            _ => FillAsync<System.Numerics.Complex>(() => MemoryMarshal.Cast<byte, System.Numerics.Complex>(result.AsSpan()), layout, -1, cancellationToken),
+        };
+        await task.ConfigureAwait(false);
+        return result;
     }
 
-    private async Task<T[]> FillNewAsync<T>(XisfPixelStorage layout, CancellationToken cancellationToken) where T : unmanaged
-    {
-        AllocateBytes(probeOnly: true);
-        var items = new T[SampleCount];
-        await FillAsync<T>(items, layout, -1, cancellationToken).ConfigureAwait(false);
-        return items;
-    }
-
-    private static byte[] ToBytes<T>(T[] items) where T : unmanaged => MemoryMarshal.AsBytes(items.AsSpan()).ToArray();
-
-    private byte[] AllocateBytes(bool probeOnly = false)
+    private byte[] AllocateBytes()
     {
         long size = SampleCount * SampleFormats.Size(SampleFormat);
         if (size > Array.MaxLength)
             throw new NotSupportedException($"The image holds {size} bytes of samples, more than an array can hold: open the file with XisfFile.Open and read it by rows (CopyRows, ReadRows).");
-        return probeOnly ? [] : new byte[size];
+        return new byte[size];
     }
 
     /// <summary>Takes from the budget of the file the samples held in memory once loaded, and what loading them holds on the way.</summary>
@@ -763,6 +826,17 @@ public sealed partial class XisfImage
     {
         _stored!.ChargeForLoad();
         if (_stored.IsAvailable && _stored.Compression is null) _stored.CheckSizeForMemory(_stored.DataSize);
+    }
+
+    /// <summary>
+    /// Keeps the decompressed bytes of the block as the pixels in memory, in their stored order, instead of copying them into another
+    /// array: a decompressed block is a new array that nothing else holds (see <see cref="StoredBlock.ReadAll"/>). Only their byte order
+    /// is changed, in place, when the block is not in the order of the machine.
+    /// </summary>
+    private byte[] Adopt(byte[] decompressed)
+    {
+        if (Endian.MustSwap(DataByteOrder)) Endian.SwapInPlace(decompressed.AsSpan(), SampleFormats.ComponentSize(SampleFormat));
+        return decompressed;
     }
 
     /// <summary>Moves the pixels of a file into memory, so that the image no longer needs the file.</summary>
@@ -778,7 +852,7 @@ public sealed partial class XisfImage
             return;
         }
         _stored.CheckSizeForMemory(_stored.DataSize);
-        _memory = GetBytes(_dataLayout, cancellationToken);
+        _memory = _stored.Compression is not null ? Adopt(_stored.ReadAll(cancellationToken)) : GetBytes(_dataLayout, cancellationToken);
         _stored = null;
     }
 
@@ -795,7 +869,9 @@ public sealed partial class XisfImage
             return;
         }
         _stored.CheckSizeForMemory(_stored.DataSize);
-        _memory = await GetBytesAsync(_dataLayout, cancellationToken).ConfigureAwait(false);
+        _memory = _stored.Compression is not null
+            ? Adopt(await _stored.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            : await GetBytesAsync(_dataLayout, cancellationToken).ConfigureAwait(false);
         _stored = null;
     }
 

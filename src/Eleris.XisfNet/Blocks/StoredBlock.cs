@@ -6,13 +6,17 @@ namespace Eleris.XisfNet.Blocks;
 /// <summary>A data block read from a file: where it is, how to decode it, and how to read it.</summary>
 internal sealed class StoredBlock
 {
-    /// <summary>The size of the chunks in which an attached block is read: a multiple of every item size.</summary>
+    /// <summary>
+    /// The size of the chunks in which an attached block is read: a multiple of every item size. Measured on a 140 MB image, 4 MiB
+    /// chunks read no faster than 1 MiB ones, which stay in the processor cache while their byte order is fixed or their checksum computed.
+    /// </summary>
     internal const int ChunkSize = 1 << 20;
 
     private readonly byte[]? _encoded;
     private readonly ByteSource? _source;
     private readonly XisfReadOptions _options;
     private bool _verified;
+    private bool _checksumVerified;
 
     private readonly ReadBudget? _budget;
     private readonly BlockResources? _resources;
@@ -61,6 +65,12 @@ internal sealed class StoredBlock
     /// </summary>
     public bool IsDirect =>
         _encoded is null && Source is not null && Compression is null && (Info.Location == XisfBlockLocation.Attachment || IsExternal);
+
+    /// <summary>
+    /// The digest of the <c>checksum</c> attribute once it has been verified against the stored bytes; null when it has not been (no
+    /// checksum, verification turned off, or not read through yet).
+    /// </summary>
+    public string? VerifiedChecksum => _checksumVerified ? Info.Checksum : null;
 
     /// <summary>Whether reading only a part of the block would skip the verification of its checksum.</summary>
     public bool MustReadWhole => Info.ChecksumAlgorithm != XisfChecksumAlgorithm.None && _options.VerifyChecksums && !_verified;
@@ -306,7 +316,10 @@ internal sealed class StoredBlock
             throw new XisfLimitExceededException($"{Context}: the block holds {size} bytes, more than an array can hold.", nameof(_options.MaxBlockSize));
     }
 
-    /// <summary>The stored bytes, checksum verified, then decompressed.</summary>
+    /// <summary>
+    /// The stored bytes, checksum verified, then decompressed. The array of a compressed block is a new one that the caller owns; that of
+    /// a block held in memory uncompressed is the block's own.
+    /// </summary>
     public byte[] ReadAll(CancellationToken cancellationToken)
     {
         EnsureReadable();
@@ -326,16 +339,26 @@ internal sealed class StoredBlock
         if (_encoded is not null) return Verified(_encoded);
         Resolve(cancellationToken);
         CheckSizeForMemory();
-        var stored = new byte[StoredSize];
+        var stored = AllocateStored();
+        // The checksum is computed chunk by chunk while each is still in the processor cache, not in a second pass over the block.
+        using var hasher = MustReadWhole ? new ChecksumHasher(Info.ChecksumAlgorithm) : null;
         for (int done = 0; done < stored.Length;)
         {
             cancellationToken.ThrowIfCancellationRequested();
             int n = Math.Min(ChunkSize, stored.Length - done);
             Source!.ReadExactly(Position + done, stored.AsSpan(done, n));
+            hasher?.Append(stored.AsSpan(done, n));
             done += n;
         }
-        return Verified(stored);
+        if (hasher is not null) Verify(hasher.GetHexDigest());
+        return stored;
     }
+
+    /// <summary>
+    /// The array the stored bytes are read into. Every byte of it is written by the reads, or a read fails and the array is dropped, so
+    /// it is not cleared first: clearing a block of hundreds of megabytes costs as much as copying it.
+    /// </summary>
+    private byte[] AllocateStored() => GC.AllocateUninitializedArray<byte>((int)StoredSize);
 
     /// <summary>The asynchronous version of <see cref="ReadStored"/>.</summary>
     public async Task<byte[]> ReadStoredAsync(CancellationToken cancellationToken)
@@ -343,15 +366,19 @@ internal sealed class StoredBlock
         if (_encoded is not null) return Verified(_encoded);
         await ResolveAsync(cancellationToken).ConfigureAwait(false);
         CheckSizeForMemory();
-        var stored = new byte[StoredSize];
+        var stored = AllocateStored();
+        // The checksum is computed chunk by chunk while each is still in the processor cache, not in a second pass over the block.
+        using var hasher = MustReadWhole ? new ChecksumHasher(Info.ChecksumAlgorithm) : null;
         for (int done = 0; done < stored.Length;)
         {
             cancellationToken.ThrowIfCancellationRequested();
             int n = Math.Min(ChunkSize, stored.Length - done);
             await Source!.ReadExactlyAsync(Position + done, stored.AsMemory(done, n), cancellationToken).ConfigureAwait(false);
+            hasher?.Append(stored.AsSpan(done, n));
             done += n;
         }
-        return Verified(stored);
+        if (hasher is not null) Verify(hasher.GetHexDigest());
+        return stored;
     }
 
     /// <summary>The same block, with its stored bytes held in memory instead of read from the file.</summary>
@@ -387,6 +414,7 @@ internal sealed class StoredBlock
                 $"{Context}: the {Checksums.Name(Info.ChecksumAlgorithm)} checksum of the data is {actual}, but the file says {Info.Checksum}: the data is damaged.",
                 Info.ChecksumAlgorithm, Info.Checksum!, actual);
         _verified = true;
+        _checksumVerified = true;
     }
 
     /// <summary>
@@ -442,6 +470,13 @@ internal sealed class StoredBlock
             }
             Advance(buffer[..n]);
             return n;
+        }
+
+        /// <summary>Fills the whole buffer, which must not be longer than what remains of the range.</summary>
+        public void ReadExactly(Span<byte> buffer)
+        {
+            if (buffer.Length > Remaining) throw new ArgumentOutOfRangeException(nameof(buffer), "The buffer is longer than what remains of the range.");
+            Read(buffer);
         }
 
         /// <summary>The asynchronous version of <see cref="Read"/>.</summary>
