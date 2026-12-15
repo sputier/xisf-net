@@ -276,6 +276,7 @@ internal static class XisfWriter
                 new XAttribute("name", keyword.Name), new XAttribute("value", keyword.Value), new XAttribute("comment", keyword.Comment)));
         foreach (var property in image.Properties)
             e.Add(PropertyCodec.ToElement(property, addBlock));
+        OptionalElements.Write(e, image, addBlock);
         foreach (var unknown in image.UnknownElements)
         {
             var clone = CloneUnknown(unknown, image.UnknownBlocks, blocks);
@@ -404,7 +405,7 @@ internal static class XisfWriter
         block.Image = null;
         block.Unknown = null;
         if (block.Data is null) return;
-        if (options.CompressionCodec is not null && block.Element.Name.LocalName == "Image" && block.StoredCompression is null)
+        if (options.CompressionCodec is not null && block.Element.Name.LocalName is "Image" or "Thumbnail" && block.StoredCompression is null)
         {
             var (compressed, compression) = BlockCompression.Compress(block.Data, options.CompressionCodec, options.CompressionLevel);
             block.Data = compressed;

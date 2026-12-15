@@ -113,15 +113,15 @@ public class StructureTests
     public void Unknown_elements_and_attributes_are_kept_and_written_back()
     {
         byte[] bytes = Raw.File(
-            "<Image geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\" future=\"yes\">2a<Resolution horizontal=\"72\" vertical=\"72\" unit=\"inch\"/></Image>"
+            "<Image geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\" future=\"yes\">2a<Fancy horizontal=\"72\" unit=\"inch\"/></Image>"
             + "<Reference ref=\"a\"/><Future><Inner x=\"1\"/></Future>");
         using var file = Raw.Read(bytes);
         Assert.Equal(["Reference", "Future"], file.UnknownElements.Select(e => e.Name.LocalName));
-        Assert.Equal("Resolution", Assert.Single(file.Images[0].UnknownElements).Name.LocalName);
+        Assert.Equal("Fancy", Assert.Single(file.Images[0].UnknownElements).Name.LocalName);
 
         string header = Raw.HeaderOf(Raw.Save(file));
         Assert.Contains("future=\"yes\"", header);
-        Assert.Contains("<Resolution horizontal=\"72\" vertical=\"72\" unit=\"inch\" />", header.Replace("\"/>", "\" />"));
+        Assert.Contains("<Fancy horizontal=\"72\" unit=\"inch\" />", header.Replace("\"/>", "\" />"));
         Assert.Contains("<Reference ref=\"a\" />", header.Replace("\"/>", "\" />"));
         Assert.Contains("<Inner x=\"1\" />", header.Replace("\"/>", "\" />"));
     }

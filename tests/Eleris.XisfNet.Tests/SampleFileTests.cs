@@ -103,4 +103,47 @@ public class SampleFileTests
         Assert.Equal(source.Images[1].ReadChannel<float>(2), image.ReadChannel<float>(2));
         Assert.Equal(source.Images[1].Properties.Get<string>("PixInsight:ProcessingHistory"), image.Properties.Get<string>("PixInsight:ProcessingHistory"));
     }
+
+    [SampleFact]
+    public void The_PixInsight_file_has_none_of_the_optional_elements_and_keeps_none_unknown()
+    {
+        using var file = XisfFile.Open(SampleFile.Path!);
+        foreach (var image in file.Images)
+        {
+            Assert.Null(image.ColorFilterArray);
+            Assert.Null(image.Resolution);
+            Assert.Null(image.DisplayFunction);
+            Assert.Null(image.RgbWorkingSpace);
+            Assert.Null(image.IccProfile);
+            Assert.Null(image.Thumbnail);
+            Assert.Empty(image.UnknownElements);
+        }
+    }
+
+    [SampleFact]
+    public void Optional_elements_added_to_an_image_of_the_file_are_written_and_read_back_with_its_pixels()
+    {
+        using var folder = new TempFolder();
+        using var source = XisfFile.Open(SampleFile.Path!);
+        var image = source.Images[1];
+        image.Resolution = new XisfResolution(72, 72);
+        image.ColorFilterArray = new XisfColorFilterArray("RGGB", 2, 2);
+        image.RgbWorkingSpace = XisfRgbWorkingSpace.Srgb;
+        image.DisplayFunction = XisfDisplayFunction.Identity;
+        image.IccProfile = new XisfIccProfile(new byte[] { 1, 2, 3, 4 });
+        image.Thumbnail = XisfThumbnail.Create<byte>(new byte[8 * 8 * 3], 8, 8, 3);
+        var copy = new XisfFile();
+        copy.Images.Add(image);
+        copy.Save(folder.File("copy.xisf"));
+
+        using var reread = XisfFile.Open(folder.File("copy.xisf"));
+        var back = Assert.Single(reread.Images);
+        Assert.Equal(new XisfResolution(72, 72), back.Resolution);
+        Assert.Equal(new XisfColorFilterArray("RGGB", 2, 2), back.ColorFilterArray);
+        Assert.Equal(XisfRgbWorkingSpace.Srgb, back.RgbWorkingSpace);
+        Assert.Equal(XisfDisplayFunction.Identity, back.DisplayFunction);
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, back.IccProfile!.ToArray());
+        Assert.Equal(8 * 8 * 3, back.Thumbnail!.SampleCount);
+        Assert.Equal(image.ReadChannel<float>(1), back.ReadChannel<float>(1));
+    }
 }
