@@ -59,7 +59,7 @@ Every block of the file is described by an `XisfDataBlock` (the `DataBlock` of a
 | `attachment:position:size` | After the header, at a position from the start of the file |
 | `url(...)`, `path(...)` | Another file: distributed XISF, recognized but not read by this version (`NotSupportedException` when the data is asked for) |
 
-Big-endian blocks (`byteOrder="big"`) are converted to the order of the machine. Checksums (`sha-1`, `sha-256`, `sha-512`, `sha3-256`, `sha3-512`, with or without the hyphen of SHA-1 and SHA-2) are verified when a block is read; a mismatch throws an `XisfChecksumException` that gives the expected and the actual digests. SHA-3 is computed by the system when it can, by the library otherwise (macOS, older systems). Blocks compressed with `zlib` are decompressed, with their sub-blocks (a sub-block whose compressed and uncompressed lengths are equal is stored uncompressed, as revision 2 of the specification says). The other codecs of XISF 1.0 (`lz4`, `lz4hc`, `zstd`, and the `+sh` byte shuffling variants) are recognized, and their data throws a `NotSupportedException` until the compression issue wires them (see [Compression](compression.md)); so does a codec that XISF does not define. Such a block makes its image unavailable, not the file: the rest is read, and a save copies the block as it is stored, with its compression. The `compression` attribute of the `Data` element of an embedded block takes precedence over the one of its parent; the checksum is the one of the parent. The alternate names of sample formats (`Byte`, `UShort`, `UInt`, `Float`, `Double`) are read.
+Big-endian blocks (`byteOrder="big"`) are converted to the order of the machine. Checksums (`sha-1`, `sha-256`, `sha-512`, `sha3-256`, `sha3-512`, with or without the hyphen of SHA-1 and SHA-2) are verified when a block is read; a mismatch throws an `XisfChecksumException` that gives the expected and the actual digests. SHA-3 is computed by the system when it can, by the library otherwise (macOS, older systems). Blocks compressed with any codec of XISF 1.0 (`zlib`, `lz4`, `lz4hc`, `zstd` and their `+sh` byte shuffling variants) are decompressed, with their sub-blocks (see [Compression](compression.md)). A codec that XISF does not define throws a `NotSupportedException` when the data is asked for. Such a block makes its image unavailable, not the file: the rest is read, and a save copies the block as it is stored, with its compression. The `compression` attribute of the `Data` element of an embedded block takes precedence over the one of its parent; the checksum is the one of the parent. The alternate names of sample formats (`Byte`, `UShort`, `UInt`, `Float`, `Double`) are read.
 
 ## Saving
 
@@ -70,7 +70,8 @@ var options = new XisfWriteOptions(
     Checksum: XisfChecksumAlgorithm.Sha256,   // a checksum for every block; None by default, as PixInsight
     BlockAlignment: 4096,                     // attached blocks start at multiples of 4096 bytes (the default)
     MaxInlineBlockSize: 3072,                 // smaller blocks are written in the header, in base64 (the default)
-    CreatorApplication: "My Stacker 2.1");    // XISF:CreatorApplication
+    CreatorApplication: "My Stacker 2.1",     // XISF:CreatorApplication
+    Compression: XisfCompression.Zstd);       // compress the pixels (none by default); see Compression
 
 file.Save("m42.xisf", options);
 ```
@@ -86,6 +87,7 @@ Each save sets these metadata properties, and keeps the others of `Metadata`:
 | `XISF:CreatorModule` | `Eleris.XisfNet` and its version |
 | `XISF:CreatorOS` | `Windows`, `Linux`, `macOS`... |
 | `XISF:BlockAlignmentSize`, `XISF:MaxInlineBlockSize` | The options, as `UInt16` |
+| `XISF:CompressionCodecs`, `XISF:CompressionLevel` | When blocks are compressed: the codecs used (such as `zstd+sh`) and their level on the scale of 1 to 100 (see [Compression](compression.md)) |
 
 The `Metadata` collection of the object is not changed by a save.
 
@@ -137,7 +139,7 @@ using var file = XisfFile.Open(path, careful);
 | A block whose checksum does not match | `XisfChecksumException` (an `XisfException`) |
 | Compressed data that does not decompress | `XisfCompressionException` (an `XisfException`) |
 | A size beyond a limit of the reading options | `XisfLimitExceededException` (an `XisfException`), with the name of the limit in `LimitName` |
-| A feature not supported yet: a codec other than zlib, a block in another file | `NotSupportedException` |
+| A feature not supported yet: a codec that XISF 1.0 does not define, a block in another file | `NotSupportedException` |
 | A mistake of the calling code: a wrong type of pixel, a channel out of range | `ArgumentException`, `InvalidOperationException` |
 | Something at the path of a `CreateNew` save | `XisfFileExistsException` (an `IOException`) |
 

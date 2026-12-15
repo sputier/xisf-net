@@ -97,17 +97,18 @@ internal sealed class BlockCompression
         Subblocks is null ? null : string.Join(':', Subblocks.Select(s => FormattableString.Invariant($"{s.Compressed},{s.Uncompressed}")));
 
     /// <summary>Whether this version of the library can decompress the block.</summary>
-    public bool IsAvailable => UncompressedSize >= 0 && !Shuffled && BlockCodecs.Find(Codec) is not null;
+    public bool IsAvailable => UncompressedSize >= 0 && BlockCodecs.Find(Codec) is not null;
 
     /// <summary>Throws the <see cref="NotSupportedException"/> that says why the block cannot be decompressed.</summary>
     public void ThrowUnavailable(string context)
     {
         if (UncompressedSize < 0)
             throw new NotSupportedException($"{context}: the compression codec '{Codec}' is not a codec of XISF 1.0.");
-        if (BlockCodecs.Find(Codec) is null)
-            throw new NotSupportedException($"{context}: the compression codec '{Codec}' is not supported by this version of the library.");
-        throw new NotSupportedException($"{context}: byte shuffling ('{Codec}+sh') is not supported by this version of the library.");
+        throw new NotSupportedException($"{context}: the compression codec '{Codec}' is not supported by this version of the library.");
     }
+
+    /// <summary>The size above which the writer splits a block into sub-blocks: 1 GiB, below the input limit of every codec.</summary>
+    public const int MaxSubblockSize = 1 << 30;
 
     /// <summary>Decompresses the stored bytes of a block.</summary>
     public byte[] Decompress(ReadOnlySpan<byte> stored, string context)
@@ -125,31 +126,38 @@ internal sealed class BlockCompression
         if (Subblocks is null)
         {
             codec.Decompress(stored, output);
-            return output;
         }
-        long inPosition = 0, outPosition = 0;
-        foreach (var (compressed, uncompressed) in Subblocks)
+        else
         {
-            if (compressed > stored.Length - inPosition)
-                throw new XisfException($"{context}: the sub-blocks hold more bytes than the block.");
-            DecompressSubblock(codec, stored.Slice((int)inPosition, (int)compressed), output.AsSpan((int)outPosition, (int)uncompressed));
-            inPosition += compressed;
-            outPosition += uncompressed;
+            long inPosition = 0, outPosition = 0;
+            foreach (var (compressed, uncompressed) in Subblocks)
+            {
+                if (compressed > stored.Length - inPosition)
+                    throw new XisfException($"{context}: the sub-blocks hold more bytes than the block.");
+                DecompressSubblock(codec, stored.Slice((int)inPosition, (int)compressed), output.AsSpan((int)outPosition, (int)uncompressed));
+                inPosition += compressed;
+                outPosition += uncompressed;
+            }
+            if (inPosition != stored.Length)
+                throw new XisfException($"{context}: the sub-blocks hold {inPosition} bytes, but the block has {stored.Length}.");
         }
-        if (inPosition != stored.Length)
-            throw new XisfException($"{context}: the sub-blocks hold {inPosition} bytes, but the block has {stored.Length}.");
-        return output;
+        if (!Shuffled || ItemSize == 1) return output;
+        // The shuffling is applied to the whole block before it is divided into sub-blocks.
+        var unshuffled = new byte[output.Length];
+        ByteShuffling.Unshuffle(output, unshuffled, ItemSize);
+        return unshuffled;
     }
 
     /// <summary>
     /// Decompresses a sub-block. One whose compressed and uncompressed lengths are equal is stored as it is (XISF 1.0 revision 2); older
-    /// writers could produce a compressed sub-block of that length, so zlib, whose streams are checked, is tried first.
+    /// writers could produce a compressed sub-block of that length, so zlib and Zstandard, whose data is checked, are tried first. The
+    /// LZ4 format has no check: such a sub-block is always copied, as PixInsight does.
     /// </summary>
     private static void DecompressSubblock(IBlockCodec codec, ReadOnlySpan<byte> source, Span<byte> destination)
     {
         if (source.Length == destination.Length)
         {
-            if (codec.Name == "zlib")
+            if (codec.Name is "zlib" or "zstd")
             {
                 try
                 {
@@ -158,7 +166,7 @@ internal sealed class BlockCompression
                 }
                 catch (XisfException)
                 {
-                    // Not a zlib stream of that length: the sub-block is stored uncompressed.
+                    // Not data of that codec for that length: the sub-block is stored uncompressed.
                 }
             }
             source.CopyTo(destination);
@@ -167,12 +175,65 @@ internal sealed class BlockCompression
         codec.Decompress(source, destination);
     }
 
-    /// <summary>Compresses a block in one piece with a codec. Used by the writer; byte shuffling is added by #13.</summary>
-    public static (byte[] Data, BlockCompression Compression) Compress(ReadOnlySpan<byte> data, string codecName, int level)
+    /// <summary>
+    /// Compresses a block, shuffled by <paramref name="itemSize"/> when <paramref name="shuffle"/> is set. A block larger than
+    /// <paramref name="maxSubblockSize"/> is divided into sub-blocks, and a sub-block that does not get smaller is stored as it is.
+    /// Returns null when the result is not smaller than the block: it is then better stored uncompressed.
+    /// </summary>
+    /// <param name="data">The block, in little-endian order.</param>
+    /// <param name="codecName">The codec, without <c>+sh</c>.</param>
+    /// <param name="level">The level of the codec, from its minimum to its maximum.</param>
+    /// <param name="shuffle">Whether to shuffle the bytes by item first.</param>
+    /// <param name="itemSize">The size of the items, for the shuffling.</param>
+    /// <param name="maxSubblockSize">The size above which the block is divided into sub-blocks.</param>
+    public static (byte[] Data, BlockCompression Compression)? Compress(
+        byte[] data, string codecName, int level, bool shuffle, int itemSize, int maxSubblockSize = MaxSubblockSize)
     {
         IBlockCodec codec = BlockCodecs.Find(codecName)
             ?? throw new NotSupportedException($"The compression codec '{codecName}' is not supported by this version of the library.");
-        byte[] compressed = codec.Compress(data, level);
-        return (compressed, new BlockCompression(codec.Name, false, data.Length, 1, null));
+        if (data.Length == 0) return null;
+        // Shuffling items of one byte changes nothing: the plain codec is written.
+        shuffle &= itemSize is > 1 and <= 1024;
+        byte[] input = data;
+        if (shuffle)
+        {
+            input = new byte[data.Length];
+            ByteShuffling.Shuffle(data, input, itemSize);
+        }
+        // Whole items in every sub-block, so that the sub-blocks are the same as for the whole block.
+        int chunk = shuffle && maxSubblockSize >= itemSize ? maxSubblockSize / itemSize * itemSize : maxSubblockSize;
+
+        var pieces = new List<byte[]>();
+        var subblocks = new List<(long, long)>();
+        long total = 0;
+        for (int offset = 0; offset < input.Length; offset += chunk)
+        {
+            int length = Math.Min(chunk, input.Length - offset);
+            var part = input.AsSpan(offset, length);
+            byte[] compressed = codec.Compress(part, level);
+            // A sub-block that does not shrink is stored as it is; its two sizes are then equal.
+            if (compressed.Length >= length) compressed = part.ToArray();
+            pieces.Add(compressed);
+            subblocks.Add((compressed.Length, length));
+            total += compressed.Length;
+        }
+        if (total >= data.Length) return null;
+
+        byte[] stored;
+        if (pieces.Count == 1)
+        {
+            stored = pieces[0];
+        }
+        else
+        {
+            stored = new byte[total];
+            int position = 0;
+            foreach (var piece in pieces)
+            {
+                piece.CopyTo(stored, position);
+                position += piece.Length;
+            }
+        }
+        return (stored, new BlockCompression(codec.Name, shuffle, data.Length, shuffle ? itemSize : 1, pieces.Count == 1 ? null : subblocks));
     }
 }

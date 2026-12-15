@@ -42,6 +42,12 @@ internal static class XisfWriter
         public long Size { get; set; }
         public string? Checksum { get; set; }
         public BlockCompression? Compression { get; set; }
+
+        /// <summary>How the block is to be compressed, or null when it is written as it is (blocks copied from a file).</summary>
+        public XisfCompression? Request { get; set; }
+
+        /// <summary>The level of the codec-independent scale that the compression used, or null.</summary>
+        public int? NeutralLevel { get; set; }
         public bool Inline { get; set; }
 
         /// <summary>The compression and sub-blocks attributes of bytes copied as they were stored, still compressed.</summary>
@@ -52,10 +58,11 @@ internal static class XisfWriter
         public long Position { get; set; }
     }
 
-    private sealed class Plan(XDocument document, List<Block> blocks)
+    private sealed class Plan(XDocument document, List<Block> blocks, XElement metadata)
     {
         public XDocument Document => document;
         public List<Block> Blocks => blocks;
+        public XElement Metadata => metadata;
     }
 
     public static void Write(XisfFile file, Stream output, XisfWriteOptions options, CancellationToken cancellationToken)
@@ -74,6 +81,7 @@ internal static class XisfWriter
                 block.Checksum = hasher.GetHexDigest();
             }
         }
+        AddCompressionMetadata(plan);
         byte[] header = Layout(plan, options);
         output.Write(Preamble(header.Length));
         output.Write(header);
@@ -106,6 +114,7 @@ internal static class XisfWriter
                 block.Checksum = hasher.GetHexDigest();
             }
         }
+        AddCompressionMetadata(plan);
         byte[] header = Layout(plan, options);
         await output.WriteAsync(Preamble(header.Length), cancellationToken).ConfigureAwait(false);
         await output.WriteAsync(header, cancellationToken).ConfigureAwait(false);
@@ -194,7 +203,9 @@ internal static class XisfWriter
     private static Plan Build(XisfFile file, XisfWriteOptions options)
     {
         var blocks = new List<Block>();
-        void AddBlock(XElement element, byte[] data, int itemSize) => blocks.Add(new Block(element) { Data = data, ItemSize = itemSize });
+        Action<XElement, byte[], int> BlockAdder(XisfCompression? request) =>
+            (element, data, itemSize) => blocks.Add(new Block(element) { Data = data, ItemSize = itemSize, Request = request });
+        var AddBlock = BlockAdder(options.Compression);
 
         XNamespace xsi = XisfNames.SchemaInstanceNamespace;
         var root = new XElement(XisfNames.Ns + "xisf",
@@ -206,9 +217,11 @@ internal static class XisfWriter
         foreach (var image in file.Images)
         {
             if (image is null) throw new InvalidOperationException("XisfFile.Images holds a null image.");
-            var element = ImageElement(image, blocks, AddBlock);
+            var request = image.Compression ?? options.Compression;
+            // The properties, the thumbnail and the profile of an image follow its compression.
+            var element = ImageElement(image, blocks, BlockAdder(request));
             root.Add(element);
-            blocks.Add(new Block(element) { Image = image });
+            blocks.Add(new Block(element) { Image = image, Request = request });
         }
         foreach (var property in file.Properties)
             root.Add(PropertyCodec.ToElement(property, AddBlock));
@@ -222,13 +235,16 @@ internal static class XisfWriter
         foreach (var property in Metadata(file.Metadata, options))
             metadata.Add(PropertyCodec.ToElement(property, AddBlock));
         root.Add(metadata);
-        return new Plan(document, blocks);
+        return new Plan(document, blocks, metadata);
     }
 
     private static IEnumerable<XisfProperty> Metadata(XisfPropertyCollection existing, XisfWriteOptions options)
     {
         var metadata = new XisfPropertyCollection();
         foreach (var property in existing) metadata.AddRaw(property);
+        // Those of the file that was read describe its blocks, not the ones written now; they are written again when blocks are compressed.
+        metadata.Remove(CompressionCodecsId);
+        metadata.Remove(CompressionLevelId);
         var now = DateTimeOffset.UtcNow;
         metadata.Set(new XisfProperty("XISF:CreationTime", XisfPropertyType.TimePoint, now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond))));
         metadata.Set(new XisfProperty("XISF:CreatorApplication", options.CreatorApplication ?? "Eleris.XisfNet"));
@@ -237,6 +253,24 @@ internal static class XisfWriter
         metadata.Set(new XisfProperty("XISF:BlockAlignmentSize", XisfPropertyType.UInt16, options.BlockAlignment));
         metadata.Set(new XisfProperty("XISF:MaxInlineBlockSize", XisfPropertyType.UInt16, options.MaxInlineBlockSize));
         return metadata;
+    }
+
+    private const string CompressionCodecsId = "XISF:CompressionCodecs";
+    private const string CompressionLevelId = "XISF:CompressionLevel";
+
+    /// <summary>
+    /// Describes the compression of the file in its metadata, as PixInsight does: the codecs used, and the level (on the scale of
+    /// 1 to 100) when the compressed blocks share one.
+    /// </summary>
+    private static void AddCompressionMetadata(Plan plan)
+    {
+        var used = plan.Blocks.Where(b => b.Compression is not null).ToList();
+        if (used.Count == 0) return;
+        string codecs = string.Join(',', used.Select(b => b.Compression!.Format().Split(':')[0]).Distinct(StringComparer.Ordinal));
+        plan.Metadata.Add(PropertyCodec.ToElement(new XisfProperty(CompressionCodecsId, codecs), (_, _, _) => { }));
+        var levels = used.Where(b => b.NeutralLevel is not null).Select(b => b.NeutralLevel!.Value).Distinct().ToList();
+        if (levels.Count == 1)
+            plan.Metadata.Add(PropertyCodec.ToElement(new XisfProperty(CompressionLevelId, XisfPropertyType.Int32, levels[0]), (_, _, _) => { }));
     }
 
     internal static string LibraryVersion
@@ -328,7 +362,7 @@ internal static class XisfWriter
             SetStored(block, image.StoredData!, image.StoredData!.ReadStored(cancellationToken));
             return;
         }
-        if (CanStream(image, options))
+        if (CanStream(image, block, options))
         {
             SetStream(block, image);
             return;
@@ -347,7 +381,7 @@ internal static class XisfWriter
             SetStored(block, image.StoredData!, await image.StoredData!.ReadStoredAsync(cancellationToken).ConfigureAwait(false));
             return;
         }
-        if (CanStream(image, options))
+        if (CanStream(image, block, options))
         {
             SetStream(block, image);
             return;
@@ -375,8 +409,8 @@ internal static class XisfWriter
     }
 
     /// <summary>Whether the pixels can be copied from their file in chunks: attached uncompressed, in the order to write, not inline.</summary>
-    private static bool CanStream(XisfImage image, XisfWriteOptions options) =>
-        image.StoredData is { IsDirect: true } stored && image.DataLayout == image.PixelStorage && options.CompressionCodec is null
+    private static bool CanStream(XisfImage image, Block block, XisfWriteOptions options) =>
+        image.StoredData is { IsDirect: true } stored && image.DataLayout == image.PixelStorage && block.Request is not { IsActive: true }
         && stored.DataSize > options.MaxInlineBlockSize;
 
     private static void SetStream(Block block, XisfImage image)
@@ -405,14 +439,21 @@ internal static class XisfWriter
         block.Image = null;
         block.Unknown = null;
         if (block.Data is null) return;
-        if (options.CompressionCodec is not null && block.Element.Name.LocalName is "Image" or "Thumbnail" && block.StoredCompression is null)
-        {
-            var (compressed, compression) = BlockCompression.Compress(block.Data, options.CompressionCodec, options.CompressionLevel);
-            block.Data = compressed;
-            block.Compression = compression;
-        }
+        if (block.Request is { IsActive: true } request && block.StoredCompression is null) Compress(block, request, options.MaxSubblockSize);
         block.Size = block.Data.Length;
         if (options.Checksum != XisfChecksumAlgorithm.None) block.Checksum = Checksums.Compute(options.Checksum, block.Data);
+    }
+
+    /// <summary>Compresses the bytes of a block, unless that does not make them smaller.</summary>
+    private static void Compress(Block block, XisfCompression request, int maxSubblockSize)
+    {
+        IBlockCodec codec = BlockCodecs.Find(request.CodecName!)!;
+        int level = BlockCodecs.NativeLevel(codec, request.Level);
+        var result = BlockCompression.Compress(block.Data!, codec.Name, level, request.Shuffle, block.ItemSize, maxSubblockSize);
+        if (result is not var (compressed, compression)) return;
+        block.Data = compressed;
+        block.Compression = compression;
+        block.NeutralLevel = BlockCodecs.NeutralLevel(codec, level);
     }
 
     // ---- The header ----

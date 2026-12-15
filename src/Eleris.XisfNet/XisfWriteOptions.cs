@@ -9,23 +9,20 @@ namespace Eleris.XisfNet;
 /// attached after it, from 0 (never inline) to 65535. The default, 3072, is the one of PixInsight.</param>
 /// <param name="CreatorApplication">The value of the <c>XISF:CreatorApplication</c> metadata property: the name of your program. When
 /// null, the library writes its own name.</param>
+/// <param name="Compression">How the pixels of the images and the blocks of the properties are compressed, or null (the default) for no
+/// compression. An image can override it with <see cref="XisfImage.Compression"/>. See <see cref="XisfCompression"/>.</param>
 public sealed record XisfWriteOptions(
     XisfChecksumAlgorithm Checksum = XisfChecksumAlgorithm.None,
     int BlockAlignment = 4096,
     int MaxInlineBlockSize = 3072,
-    string? CreatorApplication = null)
+    string? CreatorApplication = null,
+    XisfCompression? Compression = null)
 {
     /// <summary>The default options.</summary>
     public static XisfWriteOptions Default { get; } = new();
 
-    /// <summary>
-    /// The codec that compresses the pixels of the images, or null. Internal until the compression issue (#13) chooses the public API;
-    /// only the codecs registered in <c>BlockCodecs</c> can be used.
-    /// </summary>
-    internal string? CompressionCodec { get; init; }
-
-    /// <summary>The level of <see cref="CompressionCodec"/>; 0 for its default.</summary>
-    internal int CompressionLevel { get; init; }
+    /// <summary>The size above which a block is divided into compression sub-blocks; only the tests lower it.</summary>
+    internal int MaxSubblockSize { get; init; } = Blocks.BlockCompression.MaxSubblockSize;
 
     internal static XisfWriteOptions Validate(XisfWriteOptions? options)
     {
@@ -35,6 +32,7 @@ public sealed record XisfWriteOptions(
             throw new ArgumentOutOfRangeException(nameof(options), "BlockAlignment must be between 1 and 65535.");
         if (options.MaxInlineBlockSize is < 0 or > ushort.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(options), "MaxInlineBlockSize must be between 0 and 65535.");
+        XisfCompression.Validate(options.Compression, nameof(options));
         return options;
     }
 }

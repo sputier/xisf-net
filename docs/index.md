@@ -4,7 +4,7 @@ Eleris.XisfNet is a .NET library to read and write XISF files (Extensible Image 
 
 The goal is to cover the XISF 1.0 specification: monolithic (`.xisf`) and distributed (`.xish`) units, all the standard compression codecs, checksums, properties, FITS keywords and ICC profiles.
 
-Monolithic files are read and written: images of any geometry and sample format, properties of every type, FITS keywords, metadata, checksums and zlib compression, with the pixels read on demand from large files. Distributed units, the LZ4 and Zstandard codecs in data blocks, and the optional image elements (ICC profile, thumbnail...) come next; files that use them are read, and their unknown parts kept.
+Monolithic files are read and written: images of any geometry and sample format, properties of every type, FITS keywords, metadata, checksums and compression (zlib, LZ4, LZ4HC and Zstandard, with byte shuffling), with the pixels read on demand from large files. Distributed units and the optional image elements (ICC profile, thumbnail...) come next; files that use them are read, and their unknown parts kept.
 
 ## Installation
 

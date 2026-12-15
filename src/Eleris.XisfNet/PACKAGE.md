@@ -4,7 +4,7 @@ A pure managed .NET library (net10.0, no dependency) to read and write **XISF** 
 format of PixInsight, monolithic and distributed, with all standard codecs.
 
 Monolithic files are read and written: images of any geometry and sample format, properties of every type, FITS keywords,
-metadata, checksums and zlib compression, with the pixels of large files read on demand.
+metadata, checksums and compression (zlib, LZ4, LZ4HC and Zstandard, with byte shuffling), with the pixels of large files read on demand.
 
 ```csharp
 using Eleris.XisfNet;

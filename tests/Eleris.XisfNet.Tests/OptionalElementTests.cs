@@ -521,9 +521,9 @@ public class OptionalElementTests
         Assert.StartsWith("attachment:", (string)Child(HeaderOf(image), "Thumbnail").Attribute("location")!);
         Assert.Equal(big, Saved(image).Thumbnail!.ReadPixels<byte>());
 
-        var compressed = Child(HeaderOf(image, new XisfWriteOptions { CompressionCodec = "zlib" }), "Thumbnail");
+        var compressed = Child(HeaderOf(image, new XisfWriteOptions(Compression: XisfCompression.Zlib)), "Thumbnail");
         Assert.StartsWith("zlib:", (string)compressed.Attribute("compression")!);
-        Assert.Equal(big, Saved(image, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256) { CompressionCodec = "zlib" }).Thumbnail!.ReadPixels<byte>());
+        Assert.Equal(big, Saved(image, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256, Compression: XisfCompression.Zlib)).Thumbnail!.ReadPixels<byte>());
 
         image.Thumbnail = XisfThumbnail.Create<byte>([1, 2, 3, 4], 2, 2);
         Assert.StartsWith("inline:base64", (string)Child(HeaderOf(image), "Thumbnail").Attribute("location")!);
