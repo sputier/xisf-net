@@ -41,6 +41,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Eleris.XisfNet.Tests" />
+    <InternalsVisibleTo Include="Eleris.XisfNet.Benchmarks" />
   </ItemGroup>
 
 </Project>
