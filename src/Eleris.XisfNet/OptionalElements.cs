@@ -72,7 +72,7 @@ internal static class OptionalElements
 
     /// <summary>
     /// Whether an element has only the attributes this version knows, and no child that is not its data. A location in another file is not
-    /// understood either: distributed units are not read by this version, and the element must reach the unknown ones intact.
+    /// understood either: the element is not read with the header, and must reach the unknown ones intact.
     /// </summary>
     private static bool IsUnderstood(XElement element, string[] attributes, bool hasBlock)
     {
@@ -326,8 +326,11 @@ internal static class OptionalElements
         }
         if (image.RgbWorkingSpace is { } space)
         {
+            // Section 8.5.4.1: the luminance coefficients are not free parameters; an encoder derives them from the primaries and D50.
+            var luminance = XisfRgbWorkingSpace.DeriveLuminance(space.X, space.Y)
+                ?? throw new InvalidOperationException("The chromaticity coordinates of the RGB working space do not define a valid RGB working space (section 8.5.4.1).");
             var e = new XElement(XisfNames.Ns + "RGBWorkingSpace",
-                new XAttribute("x", Triple(space.X)), new XAttribute("y", Triple(space.Y)), new XAttribute("Y", Triple(space.Luminance)),
+                new XAttribute("x", Triple(space.X)), new XAttribute("y", Triple(space.Y)), new XAttribute("Y", Triple(luminance)),
                 new XAttribute("gamma", space.Gamma.ToString()));
             if (space.Name is not null) e.SetAttributeValue("name", space.Name);
             imageElement.Add(e);
@@ -336,7 +339,7 @@ internal static class OptionalElements
         {
             var e = new XElement(XisfNames.Ns + "ICCProfile");
             imageElement.Add(e);
-            addBlock(e, profile.Bytes, 1);
+            addBlock(e, EmbeddedProfile(profile.Bytes), 1);
         }
         if (image.Thumbnail is { } thumbnail)
         {
@@ -345,7 +348,7 @@ internal static class OptionalElements
                 new XAttribute("sampleFormat", thumbnail.SampleFormat.ToString()),
                 new XAttribute("colorSpace", SampleFormats.ColorSpaceName(thumbnail.ColorSpace)));
             if (thumbnail.PixelStorage == XisfPixelStorage.Normal) e.SetAttributeValue("pixelStorage", "Normal");
-            if (thumbnail.Bounds is { } b) e.SetAttributeValue("bounds", Number(b.Lower) + ":" + Number(b.Upper));
+            // Section 11.12: a thumbnail has no bounds attribute; its range is the whole range of its sample format.
             imageElement.Add(e);
             int size = SampleFormats.Size(thumbnail.SampleFormat);
             byte[] data = thumbnail.SampleBytes;
@@ -356,6 +359,20 @@ internal static class OptionalElements
             }
             addBlock(e, data, size);
         }
+    }
+
+    /// <summary>
+    /// The bytes of a profile with its embedded profile flag set: section 11.7 requires it, and allows no other change. The flags are the
+    /// big-endian 32-bit field at byte 44 of the 128-byte header of an ICC profile; the embedded profile flag is its lowest bit. A profile
+    /// too short to have that header is written as it is.
+    /// </summary>
+    internal static byte[] EmbeddedProfile(byte[] profile)
+    {
+        const int flags = 44, header = 128;
+        if (profile.Length < header || (profile[flags + 3] & 1) != 0) return profile;
+        byte[] copy = (byte[])profile.Clone();
+        copy[flags + 3] |= 1;
+        return copy;
     }
 
     private static string Int(int value) => value.ToString(CultureInfo.InvariantCulture);

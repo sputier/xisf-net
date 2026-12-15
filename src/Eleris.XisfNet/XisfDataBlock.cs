@@ -114,17 +114,20 @@ public sealed class XisfDataBlock
     public string? Reference { get; }
 
     /// <summary>
-    /// The unique id of the block in the block index of an XISF data blocks file (<c>.xisb</c>), written in hexadecimal after the
-    /// parentheses (<c>path(@header_dir/m42.xisb):1f</c>); null when the reference is the block itself, or for the other locations.
+    /// The unique id of the block in the block index of an XISF data blocks file (<c>.xisb</c>), written after the parentheses as an
+    /// unsigned integer, in hexadecimal with <c>0x</c> (<c>path(@header_dir/m42.xisb):0x1f</c>) or in decimal; null when the reference is the block itself, or for the other locations.
     /// </summary>
     public ulong? BlockIndexId { get; }
+
+    /// <summary>The id that earlier development versions of this library meant by a decimal-looking index id, which they wrote in hexadecimal without 0x.</summary>
+    internal ulong? LegacyBlockIndexId { get; set; }
 
     /// <inheritdoc />
     public override string ToString() => Location switch
     {
         XisfBlockLocation.Attachment => $"attachment at {Position}, {Size} bytes",
         XisfBlockLocation.Url or XisfBlockLocation.Path =>
-            $"{Location.ToString().ToLowerInvariant()}({Reference})" + (BlockIndexId is { } id ? ":" + id.ToString("x", System.Globalization.CultureInfo.InvariantCulture) : ""),
+            $"{Location.ToString().ToLowerInvariant()}({Reference})" + (BlockIndexId is { } id ? ":0x" + id.ToString("x", System.Globalization.CultureInfo.InvariantCulture) : ""),
         _ => $"{Location.ToString().ToLowerInvariant()} {Encoding}, {Size} bytes",
     };
 }

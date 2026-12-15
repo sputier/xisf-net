@@ -223,16 +223,17 @@ public class OptionalElementTests
 
     // ---- RGBWorkingSpace ----
 
-    private const string Srgb = "x=\"0.64:0.3:0.15\" y=\"0.33:0.6:0.06\" Y=\"0.222015:0.706655:0.07133\"";
+    // The sRGB example of section 11.8: primaries adapted to D50, luminance coefficients relative to D50.
+    private const string Srgb = "x=\"0.648431:0.321152:0.155886\" y=\"0.330856:0.597871:0.066044\" Y=\"0.222491:0.716888:0.060621\"";
 
     [Fact]
     public void A_working_space_with_the_srgb_gamma_is_read()
     {
         using var file = ReadWith($"<RGBWorkingSpace {Srgb} gamma=\"sRGB\" name=\"sRGB IEC61966-2.1\"/>");
         var space = file.Images[0].RgbWorkingSpace!;
-        Assert.Equal(new XisfRgbValues(0.64, 0.3, 0.15), space.X);
-        Assert.Equal(new XisfRgbValues(0.33, 0.6, 0.06), space.Y);
-        Assert.Equal(new XisfRgbValues(0.222015, 0.706655, 0.07133), space.Luminance);
+        Assert.Equal(new XisfRgbValues(0.648431, 0.321152, 0.155886), space.X);
+        Assert.Equal(new XisfRgbValues(0.330856, 0.597871, 0.066044), space.Y);
+        Assert.Equal(new XisfRgbValues(0.222491, 0.716888, 0.060621), space.Luminance);
         Assert.True(space.Gamma.IsSrgb);
         Assert.Null(space.Gamma.Exponent);
         Assert.Equal("sRGB IEC61966-2.1", space.Name);
@@ -258,15 +259,54 @@ public class OptionalElementTests
         image.RgbWorkingSpace = XisfRgbWorkingSpace.Srgb;
         var header = Child(HeaderOf(image), "RGBWorkingSpace");
         Assert.Equal("sRGB", (string)header.Attribute("gamma")!);
-        Assert.Equal("0.64:0.3:0.15", (string)header.Attribute("x")!);
-        Assert.Equal("0.222015:0.706655:0.07133", (string)header.Attribute("Y")!);
+        Assert.Equal("0.648431:0.321152:0.155886", (string)header.Attribute("x")!);
+        Assert.Equal("0.222491:0.716888:0.060621", (string)header.Attribute("Y")!);
         Assert.Equal(XisfRgbWorkingSpace.Srgb, Saved(image).RgbWorkingSpace);
 
-        image.RgbWorkingSpace = new XisfRgbWorkingSpace(new XisfRgbValues(0.7347, 0.1596, 0.0366), new XisfRgbValues(0.2653, 0.8404, 0.0001),
-            new XisfRgbValues(0.2881, 0.7119, 0), XisfGamma.FromExponent(1.8));
+        image.RgbWorkingSpace = XisfRgbWorkingSpace.FromPrimaries(new XisfRgbValues(0.7347, 0.1596, 0.0366), new XisfRgbValues(0.2653, 0.8404, 0.0001),
+            XisfGamma.FromExponent(1.8));
         Assert.Equal("1.8", (string)Child(HeaderOf(image), "RGBWorkingSpace").Attribute("gamma")!);
         Assert.Null(Child(HeaderOf(image), "RGBWorkingSpace").Attribute("name"));
         Assert.Equal(image.RgbWorkingSpace, Saved(image).RgbWorkingSpace);
+    }
+
+    [Fact]
+    public void The_luminance_coefficients_are_derived_from_the_primaries_and_d50()
+    {
+        // Section 8.5.4.1: Y is computed from the chromaticities and the D50 white; the Adobe RGB (1998) example of section 11.8.
+        var adobe = XisfRgbWorkingSpace.FromPrimaries(new XisfRgbValues(0.648431, 0.230154, 0.155886), new XisfRgbValues(0.330856, 0.701572, 0.066044),
+            XisfGamma.FromExponent(2.2), "Adobe RGB (1998)");
+        Assert.Equal(new XisfRgbValues(0.311114, 0.625662, 0.063224), adobe.Luminance);
+        var srgb = XisfRgbWorkingSpace.FromPrimaries(XisfRgbWorkingSpace.Srgb.X, XisfRgbWorkingSpace.Srgb.Y, XisfGamma.Srgb, "sRGB IEC61966-2.1");
+        Assert.Equal(XisfRgbWorkingSpace.Srgb, srgb);
+
+        // A space read with free coefficients (allowed before revision 1) is written with the derived ones.
+        var image = Gray();
+        image.RgbWorkingSpace = new XisfRgbWorkingSpace(XisfRgbWorkingSpace.Srgb.X, XisfRgbWorkingSpace.Srgb.Y, new XisfRgbValues(0.3, 0.6, 0.1), XisfGamma.Srgb);
+        Assert.Equal("0.222491:0.716888:0.060621", (string)Child(HeaderOf(image), "RGBWorkingSpace").Attribute("Y")!);
+
+        // Primaries in a line do not define a working space: refused on creation, and on save.
+        var line = new XisfRgbValues(0.2, 0.3, 0.4);
+        Assert.Throws<ArgumentException>(() => XisfRgbWorkingSpace.FromPrimaries(line, line, XisfGamma.Srgb));
+        image.RgbWorkingSpace = new XisfRgbWorkingSpace(line, line, new XisfRgbValues(0.3, 0.3, 0.4), XisfGamma.Srgb);
+        Assert.Throws<InvalidOperationException>(() => HeaderOf(image));
+    }
+
+    [Fact]
+    public void The_embedded_profile_flag_is_set_on_save()
+    {
+        // Section 11.7: the embedded profile flag (bit 0 of the flags at byte 44, big-endian) must be 1; nothing else changes.
+        byte[] profile = Enumerable.Range(0, 200).Select(i => (byte)(i * 2)).ToArray();
+        var image = Gray();
+        image.IccProfile = new XisfIccProfile(profile);
+        byte[] back = Saved(image).IccProfile!.ToArray();
+        Assert.Equal(1, back[47] & 1);
+        back[47] &= 0xFE;
+        Assert.Equal(profile, back);
+        Assert.Equal(0, image.IccProfile.ToArray()[47] & 1); // the profile of the image is not changed
+
+        image.IccProfile = new XisfIccProfile(profile.AsSpan(0, 100));
+        Assert.Equal(profile[..100], Saved(image).IccProfile!.ToArray()); // shorter than an ICC header: written as it is
     }
 
     [Theory]
@@ -308,7 +348,8 @@ public class OptionalElementTests
 
     // ---- ICCProfile ----
 
-    private static byte[] Profile(int length) => Enumerable.Range(0, length).Select(i => (byte)(i * 31 + 7)).ToArray();
+    /// <summary>Bytes of a profile, with the embedded profile flag (bit 0 of byte 47) set, as section 11.7 requires: a save keeps them as they are.</summary>
+    private static byte[] Profile(int length) => Enumerable.Range(0, length).Select(i => (byte)(i == 47 ? 1 : i * 31 + 7)).ToArray();
 
     [Fact]
     public void An_inline_profile_is_read()
@@ -508,7 +549,8 @@ public class OptionalElementTests
             image.Thumbnail.Bounds = new XisfBounds(0, 65535);
             var wordsBack = Saved(image).Thumbnail!;
             Assert.Equal(words, wordsBack.ReadPixels<ushort>());
-            Assert.Equal(new XisfBounds(0, 65535), wordsBack.Bounds);
+            // Section 11.12: a thumbnail has no bounds attribute; bounds read from a file are not written back.
+            Assert.Null(wordsBack.Bounds);
         }
     }
 
@@ -522,11 +564,13 @@ public class OptionalElementTests
         Assert.Equal(big, Saved(image).Thumbnail!.ReadPixels<byte>());
 
         var compressed = Child(HeaderOf(image, new XisfWriteOptions(Compression: XisfCompression.Zlib)), "Thumbnail");
-        Assert.StartsWith("zlib:", (string)compressed.Attribute("compression")!);
+        // Compressed small enough to be in the header: embedded (a thumbnail cannot be inline), the compression on its Data element.
+        Assert.Equal("embedded", (string)compressed.Attribute("location")!);
+        Assert.StartsWith("zlib:", (string)compressed.Elements().Single(e => e.Name.LocalName == "Data").Attribute("compression")!);
         Assert.Equal(big, Saved(image, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256, Compression: XisfCompression.Zlib)).Thumbnail!.ReadPixels<byte>());
 
         image.Thumbnail = XisfThumbnail.Create<byte>([1, 2, 3, 4], 2, 2);
-        Assert.StartsWith("inline:base64", (string)Child(HeaderOf(image), "Thumbnail").Attribute("location")!);
+        Assert.Equal("embedded", (string)Child(HeaderOf(image), "Thumbnail").Attribute("location")!);
     }
 
     [Fact]

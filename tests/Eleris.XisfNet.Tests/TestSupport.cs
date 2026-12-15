@@ -12,6 +12,10 @@ internal static class Raw
     public static byte[] File(string body, params (long Position, byte[] Data)[] blocks) =>
         Header($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><xisf version=\"1.0\" xmlns=\"{Ns}\">{body}</xisf>", blocks);
 
+    /// <summary>An XISF header file (.xish): the XML header, alone (section 9.3).</summary>
+    public static byte[] HeaderFile(string body) =>
+        Encoding.UTF8.GetBytes($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><xisf version=\"1.0\" xmlns=\"{Ns}\">{body}</xisf>");
+
     /// <summary>A file of a complete XML header and blocks at given positions.</summary>
     public static byte[] Header(string xml, params (long Position, byte[] Data)[] blocks)
     {
@@ -37,9 +41,10 @@ internal static class Raw
 
     public static XisfFile RoundTrip(XisfFile file, XisfWriteOptions? options = null) => Read(Save(file, options));
 
-    /// <summary>The XML header of a file.</summary>
+    /// <summary>The XML header of a monolithic file, or the whole of an XISF header file (.xish), which holds only its XML header.</summary>
     public static string HeaderOf(byte[] file)
     {
+        if (!file.AsSpan().StartsWith("XISF0100"u8)) return Encoding.UTF8.GetString(file);
         int length = (int)BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(8));
         return Encoding.UTF8.GetString(file, 16, length);
     }

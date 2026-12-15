@@ -154,7 +154,7 @@ internal sealed class BlockResources(string? headerDirectory, XisfReadOptions op
                     throw;
                 }
             }
-            var found = entry.Index.Find(id, bytes.Length, context, ExternalPaths.Shown(entry.Name));
+            var found = entry.Index.Find(id, info.LegacyBlockIndexId, bytes.Length, context, ExternalPaths.Shown(entry.Name));
             // Find checked both against the length of the file, a long: they fit.
             return new ResolvedBlock(bytes, (long)found.Position, (long)found.Length,
                 found.UncompressedLength > (ulong)long.MaxValue ? -1 : (long)found.UncompressedLength);

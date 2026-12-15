@@ -53,7 +53,10 @@ internal static class PropertyCodec
         switch (entry.Shape)
         {
             case PropertyTypes.Shape.String:
-                value = bytes is not null ? DecodeUtf8(bytes, context) : StoredBlock.Text(element);
+                // Section 11.1.6 gives a string no value attribute; some writers use one, read when the element has no text.
+                value = bytes is not null ? DecodeUtf8(bytes, context)
+                    : element.Attribute("value") is { } attribute && !element.Nodes().OfType<XText>().Any() ? attribute.Value
+                    : StoredBlock.Text(element);
                 break;
             case PropertyTypes.Shape.Scalar or PropertyTypes.Shape.TimePoint:
                 string text = (string?)element.Attribute("value") ?? StoredBlock.Text(element);
@@ -135,19 +138,18 @@ internal static class PropertyCodec
     public static object ParseScalar(string text, XisfPropertyType type, string context)
     {
         string t = text.Trim();
-        const NumberStyles integer = NumberStyles.AllowLeadingSign;
         var culture = CultureInfo.InvariantCulture;
         object? value = type switch
         {
             XisfPropertyType.Boolean => t.ToLowerInvariant() switch { "true" or "1" => true, "false" or "0" => false, _ => null },
-            XisfPropertyType.Int8 => sbyte.TryParse(t, integer, culture, out var v) ? v : null,
-            XisfPropertyType.UInt8 => byte.TryParse(t, integer, culture, out var v) ? v : null,
-            XisfPropertyType.Int16 => short.TryParse(t, integer, culture, out var v) ? v : null,
-            XisfPropertyType.UInt16 => ushort.TryParse(t, integer, culture, out var v) ? v : null,
-            XisfPropertyType.Int32 => int.TryParse(t, integer, culture, out var v) ? v : null,
-            XisfPropertyType.UInt32 => uint.TryParse(t, integer, culture, out var v) ? v : null,
-            XisfPropertyType.Int64 => long.TryParse(t, integer, culture, out var v) ? v : null,
-            XisfPropertyType.UInt64 => ulong.TryParse(t, integer, culture, out var v) ? v : null,
+            XisfPropertyType.Int8 => TryParseInteger(t, sbyte.MinValue, sbyte.MaxValue, out var v) ? (sbyte)v : null,
+            XisfPropertyType.UInt8 => TryParseInteger(t, 0, byte.MaxValue, out var v) ? (byte)v : null,
+            XisfPropertyType.Int16 => TryParseInteger(t, short.MinValue, short.MaxValue, out var v) ? (short)v : null,
+            XisfPropertyType.UInt16 => TryParseInteger(t, 0, ushort.MaxValue, out var v) ? (ushort)v : null,
+            XisfPropertyType.Int32 => TryParseInteger(t, int.MinValue, int.MaxValue, out var v) ? (int)v : null,
+            XisfPropertyType.UInt32 => TryParseInteger(t, 0, uint.MaxValue, out var v) ? (uint)v : null,
+            XisfPropertyType.Int64 => TryParseInteger(t, long.MinValue, long.MaxValue, out var v) ? (long)v : null,
+            XisfPropertyType.UInt64 => TryParseInteger(t, 0, ulong.MaxValue, out var v) ? (ulong)v : null,
             XisfPropertyType.Float32 => TryParseDouble(t, out double f) ? (float)f : null,
             XisfPropertyType.Float64 => TryParseDouble(t, out double d) ? d : null,
             XisfPropertyType.Complex32 => TryParseComplex(t, out double re, out double im) ? new XisfComplex32((float)re, (float)im) : null,
@@ -156,6 +158,29 @@ internal static class PropertyCodec
             _ => throw new ArgumentOutOfRangeException(nameof(type)),
         };
         return value ?? throw new XisfException($"{context}: '{text}' is not a valid {type} value.");
+    }
+
+    /// <summary>
+    /// An integer in one of the forms of sections 8.3.1 and 8.3.2: decimal with an optional sign, or binary (<c>0b</c>), octal (<c>0o</c>)
+    /// or hexadecimal (<c>0x</c>) without sign. The value must fit the type: <c>0xff</c> is 255, too large for an <c>Int8</c>.
+    /// </summary>
+    internal static bool TryParseInteger(string t, Int128 min, Int128 max, out Int128 value)
+    {
+        value = 0;
+        if (t.Length > 2 && t[0] == '0' && char.ToLowerInvariant(t[1]) is 'b' or 'o' or 'x')
+        {
+            int radix = char.ToLowerInvariant(t[1]) switch { 'b' => 2, 'o' => 8, _ => 16 };
+            foreach (char c in t.AsSpan(2))
+            {
+                int digit = char.IsAsciiDigit(c) ? c - '0' : char.IsAsciiHexDigitLower(c) ? c - 'a' + 10 : char.IsAsciiHexDigitUpper(c) ? c - 'A' + 10 : radix;
+                if (digit >= radix) return false;
+                value = value * radix + digit;
+                if (value > max) return false;
+            }
+            return true;
+        }
+        if (!Int128.TryParse(t, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value)) return false;
+        return value >= min && value <= max;
     }
 
     private static bool TryParseDouble(string t, out double value)
@@ -189,11 +214,12 @@ internal static class PropertyCodec
         _ => throw new ArgumentException($"{value.GetType().Name} is not a scalar.", nameof(value)),
     };
 
+    // Section 8.3.3: encoders should write the non-finite values as NaN, +Inf and -Inf.
     private static string FormatDouble(float value) =>
-        float.IsNaN(value) ? "nan" : float.IsInfinity(value) ? (value > 0 ? "inf" : "-inf") : value.ToString("R", CultureInfo.InvariantCulture);
+        float.IsNaN(value) ? "NaN" : float.IsInfinity(value) ? (value > 0 ? "+Inf" : "-Inf") : value.ToString("R", CultureInfo.InvariantCulture);
 
     private static string FormatDouble(double value) =>
-        double.IsNaN(value) ? "nan" : double.IsInfinity(value) ? (value > 0 ? "inf" : "-inf") : value.ToString("R", CultureInfo.InvariantCulture);
+        double.IsNaN(value) ? "NaN" : double.IsInfinity(value) ? (value > 0 ? "+Inf" : "-Inf") : value.ToString("R", CultureInfo.InvariantCulture);
 
     /// <summary>A time in ISO 8601, with the fraction of second it has and its offset (<c>Z</c> for UTC).</summary>
     public static string FormatTime(DateTimeOffset time)

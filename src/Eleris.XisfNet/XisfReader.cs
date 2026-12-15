@@ -40,11 +40,13 @@ internal static class XisfReader
         var resources = new BlockResources(headerDirectory, options);
         try
         {
-            Span<byte> preamble = stackalloc byte[XisfNames.PreambleSize];
-            uint length = ReadPreamble(source, preamble, options, (position, buffer) => source.ReadExactly(position, buffer));
+            Span<byte> start = stackalloc byte[XisfNames.PreambleSize];
+            int startLength = (int)Math.Min(source.Length, XisfNames.PreambleSize);
+            source.ReadExactly(0, start[..startLength]);
+            var (offset, length, headerFile) = Locate(source, start[..startLength], options);
             var header = new byte[length];
-            source.ReadExactly(XisfNames.PreambleSize, header);
-            var parsed = Parse(header, source, resources, options);
+            source.ReadExactly(offset, header);
+            var parsed = Parse(header, offset, headerFile, source, resources, options);
             foreach (var p in parsed.Pending)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -80,12 +82,12 @@ internal static class XisfReader
         var resources = new BlockResources(headerDirectory, options);
         try
         {
-            var preamble = new byte[XisfNames.PreambleSize];
-            if (source.Length >= XisfNames.PreambleSize) await source.ReadExactlyAsync(0, preamble, cancellationToken).ConfigureAwait(false);
-            uint length = ReadPreamble(source, preamble, options, null);
+            var start = new byte[(int)Math.Min(source.Length, XisfNames.PreambleSize)];
+            await source.ReadExactlyAsync(0, start, cancellationToken).ConfigureAwait(false);
+            var (offset, length, headerFile) = Locate(source, start, options);
             var header = new byte[length];
-            await source.ReadExactlyAsync(XisfNames.PreambleSize, header, cancellationToken).ConfigureAwait(false);
-            var parsed = Parse(header, source, resources, options);
+            await source.ReadExactlyAsync(offset, header, cancellationToken).ConfigureAwait(false);
+            var parsed = Parse(header, offset, headerFile, source, resources, options);
             foreach (var p in parsed.Pending)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -115,23 +117,46 @@ internal static class XisfReader
         }
     }
 
-    private delegate void ReadAt(long position, Span<byte> buffer);
-
-    /// <summary>Checks the signature and the header length; the preamble is read by <paramref name="read"/> unless already filled.</summary>
-    private static uint ReadPreamble(ByteSource source, Span<byte> preamble, XisfReadOptions options, ReadAt? read)
+    /// <summary>
+    /// Finds the XML header from the first bytes of the data (at most 16). A monolithic file (section 9.2) starts with the signature
+    /// <c>XISF0100</c>, the length of its header and a reserved field. An XISF header file (<c>.xish</c>, section 9.3) holds only the XML
+    /// header, from its first byte. Header files written by earlier development versions of this library had the preamble of a monolithic file:
+    /// they start with the signature, and are read as before.
+    /// </summary>
+    private static (long Offset, int Length, bool HeaderFile) Locate(ByteSource source, ReadOnlySpan<byte> start, XisfReadOptions options)
     {
+        // The smallest header is longer than the preamble of a monolithic file.
         if (source.Length < XisfNames.PreambleSize)
-            throw new XisfException($"The data holds {source.Length} bytes: too short to be an XISF file, which starts with 16 bytes of signature and header length.");
-        read?.Invoke(0, preamble);
-        if (!preamble[..8].SequenceEqual(XisfNames.Signature))
-            throw new XisfException("The data does not start with the signature XISF0100: it is not a monolithic XISF 1.0 file.");
-        uint length = BinaryPrimitives.ReadUInt32LittleEndian(preamble[8..]);
-        if (length == 0) throw new XisfException("The header length is 0: the file has no XML header.");
-        if (length > options.MaxHeaderSize)
-            throw new XisfLimitExceededException($"The XML header holds {length} bytes, more than MaxHeaderSize ({options.MaxHeaderSize}).", nameof(options.MaxHeaderSize));
-        if (length > source.Length - XisfNames.PreambleSize)
-            throw new XisfException($"The header length is {length} bytes, but the file ends after {source.Length - XisfNames.PreambleSize}: it is truncated.");
-        return length;
+            throw new XisfException($"The data holds {source.Length} bytes: too short to be an XISF file, which starts with 16 bytes of signature and header length, or with an XML header.");
+        if (start[..8].SequenceEqual(XisfNames.Signature))
+        {
+            uint length = BinaryPrimitives.ReadUInt32LittleEndian(start[8..]);
+            if (length == 0) throw new XisfException("The header length is 0: the file has no XML header.");
+            if (length > options.MaxHeaderSize)
+                throw new XisfLimitExceededException($"The XML header holds {length} bytes, more than MaxHeaderSize ({options.MaxHeaderSize}).", nameof(options.MaxHeaderSize));
+            if (length > source.Length - XisfNames.PreambleSize)
+                throw new XisfException($"The header length is {length} bytes, but the file ends after {source.Length - XisfNames.PreambleSize}: it is truncated.");
+            return (XisfNames.PreambleSize, (int)length, false);
+        }
+        if (!LooksLikeXml(start))
+            throw new XisfException(
+                "The data does not start with the signature XISF0100 nor with an XML declaration: it is neither a monolithic XISF 1.0 file nor an XISF header file.");
+        if (source.Length > options.MaxHeaderSize)
+            throw new XisfLimitExceededException($"The XISF header file holds {source.Length} bytes, more than MaxHeaderSize ({options.MaxHeaderSize}).",
+                nameof(options.MaxHeaderSize));
+        return (0, (int)source.Length, true);
+    }
+
+    /// <summary>Whether data starts as an XML document: a byte order mark or white space, then <c>&lt;</c>.</summary>
+    private static bool LooksLikeXml(ReadOnlySpan<byte> start)
+    {
+        if (start.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF])) start = start[3..];
+        foreach (byte b in start)
+        {
+            if (b == (byte)'<') return true;
+            if (b is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')) return false;
+        }
+        return false;
     }
 
     /// <summary>The header parsed: the document of the root element, and the top-level elements after it (a detached signature).</summary>
@@ -201,7 +226,7 @@ internal static class XisfReader
         }
     }
 
-    private static Parsed Parse(byte[] header, ByteSource source, BlockResources resources, XisfReadOptions options)
+    private static Parsed Parse(byte[] header, long offset, bool headerFile, ByteSource source, BlockResources resources, XisfReadOptions options)
     {
         var xml = ParseXml(header, options.MaxXmlDepth);
         var document = xml.Document;
@@ -262,7 +287,10 @@ internal static class XisfReader
                 CollectUnknownBlocks(element, source, options, budget, attachments, file.UnknownBlocks);
             }
         }
-        CheckAttachments(attachments, XisfNames.PreambleSize + (long)header.Length, allowShared: referenced);
+        // Section 10.1: attached blocks do not occur in a distributed unit; an XISF header file has nothing after its header to attach.
+        if (headerFile && attachments.Count > 0)
+            throw new XisfException($"{attachments[0].Context}: an XISF header file cannot have attached blocks (location 'attachment:...'); they belong to monolithic files.");
+        CheckAttachments(attachments, offset + header.Length, allowShared: referenced);
         return new Parsed(file, pending, blocks);
     }
 

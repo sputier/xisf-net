@@ -250,9 +250,66 @@ public sealed record XisfRgbWorkingSpace
         Name = name;
     }
 
-    /// <summary>The sRGB working space (primaries of Rec. 709, sRGB gamma).</summary>
-    public static XisfRgbWorkingSpace Srgb { get; } = new(new XisfRgbValues(0.64, 0.30, 0.15), new XisfRgbValues(0.33, 0.60, 0.06),
-        new XisfRgbValues(0.222015, 0.706655, 0.07133), XisfGamma.Srgb, "sRGB IEC61966-2.1");
+    /// <summary>
+    /// The sRGB working space, the default of XISF, with the values of the specification (section 11.8): the primaries of sRGB adapted
+    /// from D65 to the D50 reference white with the Bradford transform, the luminance coefficients relative to D50, and the sRGB gamma.
+    /// </summary>
+    public static XisfRgbWorkingSpace Srgb { get; } = new(new XisfRgbValues(0.648431, 0.321152, 0.155886), new XisfRgbValues(0.330856, 0.597871, 0.066044),
+        new XisfRgbValues(0.222491, 0.716888, 0.060621), XisfGamma.Srgb, "sRGB IEC61966-2.1");
+
+    /// <summary>
+    /// Creates a working space from the chromaticity coordinates of its primaries, relative to D50: the luminance coefficients are derived
+    /// from them, as section 8.5.4.1 requires of an encoder.
+    /// </summary>
+    /// <param name="x">The CIE x chromaticity coordinate of the red, green and blue primaries.</param>
+    /// <param name="y">The CIE y chromaticity coordinate of the red, green and blue primaries.</param>
+    /// <param name="gamma">The gamma.</param>
+    /// <param name="name">The name of the space, or null.</param>
+    /// <exception cref="ArgumentException">A coordinate is out of its range, or the primaries do not define a valid RGB working space.</exception>
+    public static XisfRgbWorkingSpace FromPrimaries(XisfRgbValues x, XisfRgbValues y, XisfGamma gamma, string? name = null)
+    {
+        string? problem = Check("x", x) ?? Check("y", y);
+        if (problem is not null) throw new ArgumentException(problem);
+        var luminance = DeriveLuminance(x, y) ?? throw new ArgumentException("The primaries do not define a valid RGB working space.");
+        return new XisfRgbWorkingSpace(x, y, luminance, gamma, name);
+    }
+
+    /// <summary>The D50 reference white of XISF, in CIE XYZ (the values with which the sRGB example of section 11.8 is computed).</summary>
+    private static readonly (double X, double Y, double Z) D50 = (0.96422, 1.0, 0.82521);
+
+    /// <summary>
+    /// The luminance coefficients of primaries relative to D50 (section 8.5.4.1): the Y of each primary such that the three add up to the
+    /// reference white. Null when the primaries do not define a valid working space (a y of 0, primaries in a line, a coefficient not
+    /// between 0 and 1).
+    /// </summary>
+    internal static XisfRgbValues? DeriveLuminance(XisfRgbValues x, XisfRgbValues y)
+    {
+        if (y.Red <= 0 || y.Green <= 0 || y.Blue <= 0) return null;
+        // The columns are the XYZ of each primary for Y = 1; the coefficients S solve M S = white.
+        double[,] m =
+        {
+            { x.Red / y.Red, x.Green / y.Green, x.Blue / y.Blue },
+            { 1, 1, 1 },
+            { (1 - x.Red - y.Red) / y.Red, (1 - x.Green - y.Green) / y.Green, (1 - x.Blue - y.Blue) / y.Blue },
+        };
+        double det = Det(m);
+        if (!double.IsFinite(det) || Math.Abs(det) < 1e-12) return null;
+        double[] w = [D50.X, D50.Y, D50.Z];
+        var s = new double[3];
+        for (int column = 0; column < 3; column++)
+        {
+            var replaced = (double[,])m.Clone();
+            for (int row = 0; row < 3; row++) replaced[row, column] = w[row];
+            s[column] = Det(replaced) / det;
+        }
+        if (s.Any(v => !double.IsFinite(v) || v <= 0 || v > 1)) return null;
+        // Six decimals, as the examples of the specification: a space given with those values is written back as it was.
+        return new XisfRgbValues(Math.Round(s[0], 6), Math.Round(s[1], 6), Math.Round(s[2], 6));
+
+        static double Det(double[,] a) =>
+            a[0, 0] * (a[1, 1] * a[2, 2] - a[1, 2] * a[2, 1]) - a[0, 1] * (a[1, 0] * a[2, 2] - a[1, 2] * a[2, 0])
+            + a[0, 2] * (a[1, 0] * a[2, 1] - a[1, 1] * a[2, 0]);
+    }
 
     /// <summary>The CIE x chromaticity coordinates of the red, green and blue primaries (<c>x</c>).</summary>
     public XisfRgbValues X { get; }
@@ -260,7 +317,10 @@ public sealed record XisfRgbWorkingSpace
     /// <summary>The CIE y chromaticity coordinates of the red, green and blue primaries (<c>y</c>).</summary>
     public XisfRgbValues Y { get; }
 
-    /// <summary>The luminance coefficients of the red, green and blue primaries (<c>Y</c>).</summary>
+    /// <summary>
+    /// The luminance coefficients of the red, green and blue primaries (<c>Y</c>), as given or read. A save writes the coefficients derived
+    /// from <see cref="X"/> and <see cref="Y"/> (section 8.5.4.1), which are the same for a consistent space.
+    /// </summary>
     public XisfRgbValues Luminance { get; }
 
     /// <summary>The gamma (<c>gamma</c>).</summary>
@@ -354,8 +414,12 @@ public sealed class XisfThumbnail
         if (!Enum.IsDefined(samplesLayout)) throw new ArgumentOutOfRangeException(nameof(samplesLayout));
         var space = colorSpace ?? (channelCount >= 3 ? XisfColorSpace.Rgb : XisfColorSpace.Gray);
         if (!Enum.IsDefined(space)) throw new ArgumentOutOfRangeException(nameof(colorSpace));
+        // Section 11.12: RGB or grayscale, with at most one alpha channel.
+        if (space == XisfColorSpace.CieLab) throw new ArgumentException("A thumbnail is RGB or grayscale, not CIE L*a*b*.", nameof(colorSpace));
         if (channelCount < SampleFormats.NominalChannels(space))
             throw new ArgumentException($"The color space {space} needs at least {SampleFormats.NominalChannels(space)} channels; the thumbnail has {channelCount}.", nameof(colorSpace));
+        if (channelCount > SampleFormats.NominalChannels(space) + 1)
+            throw new ArgumentException($"A {space} thumbnail has at most one alpha channel, {SampleFormats.NominalChannels(space) + 1} channels in all; it has {channelCount}.", nameof(channelCount));
         long count = (long)width * height * channelCount;
         if (count != samples.Length)
             throw new ArgumentException($"The geometry holds {count} samples, but {samples.Length} were given.", nameof(samples));
@@ -388,7 +452,10 @@ public sealed class XisfThumbnail
     /// <summary>The order of the samples, as <see cref="XisfImage.PixelStorage"/>.</summary>
     public XisfPixelStorage PixelStorage { get; }
 
-    /// <summary>The range of the sample values (the <c>bounds</c> attribute), or null for the whole range of the sample format.</summary>
+    /// <summary>
+    /// The range of the sample values read from a <c>bounds</c> attribute, or null for the whole range of the sample format. Section 11.12
+    /// gives a thumbnail no <c>bounds</c>: it is read from the files that have one, and never written.
+    /// </summary>
     public XisfBounds? Bounds
     {
         get => _bounds;

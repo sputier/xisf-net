@@ -1,0 +1,96 @@
+# Standard coverage
+
+This page lists, section by section, how Eleris.XisfNet follows the [XISF 1.0 specification](https://pixinsight.com/doc/docs/XISF-1.0-spec/XISF-1.0-spec.html), revision 2 (version 1.02, October 2026), and what it does not do. "Supported" means that the feature is implemented and tested. The notes under each section are the limits you should know about.
+
+The rule of the library is the one of section 7: what it writes satisfies every requirement of the specification that applies to it, and what it reads is accepted as widely as it safely can be. Where a file written by another program, or by an earlier development version of this library, breaks a rule in a way that can still be understood, it is read; a save then writes it as the specification wants, or refuses with a message that names the rule when the library cannot decide for you.
+
+## Overview
+
+| Section of the specification | Status |
+| --- | --- |
+| 7.1 Baseline encoder | Supported, and beyond |
+| 7.2 Baseline decoder | Supported, and beyond |
+| 8.1 Fundamental scalar types | Supported, except the optional 128-bit types (kept as they are) |
+| 8.2 Endianness | Supported |
+| 8.3 Plain text serialization of scalars | Supported |
+| 8.4 Properties, 8.4.4.1 to 8.4.4.6 scalar, complex, string, time point, vector and matrix types | Supported, except the optional 128-bit types |
+| 8.4.3 Property format specifiers | Kept as text, not applied |
+| 8.4.4.7 Table property type | Not interpreted: kept and written back |
+| 8.5 Images: geometry, storage models, color spaces, representable range | Supported |
+| 8.5.4.2 and Annex B Color space transformations | Not implemented: the library does not convert colors |
+| 8.5.6, 8.5.7 Display function and its adaptive algorithm | The `DisplayFunction` element is read and written; the function is not applied or computed |
+| 9.1, 9.2 Monolithic files | Supported |
+| 9.1.2, 9.3, 9.4 Distributed units: header files, data blocks files | Supported |
+| 9.5 Header, XML signature | Supported (see [Signatures](signatures.md)) |
+| 9.6 File name suffixes | Supported |
+| 10.1 to 10.4 Data blocks: attached, external, locations, byte order | Supported |
+| 10.5 Checksums | Supported: SHA-1, SHA-256, SHA-512, SHA3-256, SHA3-512 |
+| 10.6 Compression, sub-blocks, byte shuffling, every codec | Supported |
+| 11.1 Property | Supported |
+| 11.2 Structure, 11.3 Table | Not interpreted: kept and written back |
+| 11.4 Metadata | Supported |
+| 11.5 Image, 11.5.1 and 11.5.2 attributes | Supported |
+| 11.5.3.1 to 11.5.3.6 Astronomical image properties | Supported: the reserved identifiers get their types |
+| 11.5.3.7 AstrometricSolution namespace | Kept as ordinary properties; solutions are not evaluated |
+| 11.6 FITSKeyword | Supported |
+| 11.7 ICCProfile | Supported; the profile is not interpreted |
+| 11.8 RGBWorkingSpace | Supported |
+| 11.9 DisplayFunction | Supported |
+| 11.10 ColorFilterArray | Supported |
+| 11.11 Resolution | Supported |
+| 11.12 Thumbnail | Supported |
+| 11.13 Reference | Supported on read; a save writes the references expanded |
+
+## Scalars, text and properties (sections 8.1 to 8.4, 11.1)
+
+- Integers are read in every form of sections 8.3.1 and 8.3.2: decimal with a sign, binary (`0b`), octal (`0o`) and hexadecimal (`0x`). They are written in decimal. A value that does not fit its type is refused.
+- Floating point values are written with the shortest text that reads back the same value, and the non-finite values as `NaN`, `+Inf` and `-Inf` (section 8.3.3); `nan`, `-nan`, `inf` and `-inf` are read too.
+- Booleans are written `true` and `false`; `1`, `0` and any case of the words are read (section 8.3.4 does not say whether the words are case-sensitive).
+- Leading and trailing white space of a value is ignored (section 8.3.5).
+- Every type of section 8.4.4 is supported with its alternate names (`Byte`, `Short`, `UShort`, `Int`, `UInt`, `Float`, `Double`, `Complex`, `ByteArray`, `IVector`, `UIVector`, `Vector`, `ByteMatrix`, `IMatrix`, `UIMatrix`, `Matrix`), except the optional 128-bit ones (`Int128`, `UInt128`, `Float128`, `Complex128` and their vectors and matrices), whose properties are kept with their raw value and written back.
+- Strings are written as the text of the element, never in a `value` attribute (section 11.1.6); a string that XML 1.0 cannot hold is written in a data block in UTF-8. A `value` attribute, written by some programs, is read.
+- Time points are written in ISO 8601 extended format, with their fraction of second and their offset (`Z` for UTC). A time point without a zone is read as UTC (section 8.4.4.4).
+- Empty vectors and matrices are written as inline blocks with an empty content (revision 1).
+- The identifiers reserved by sections 11.4 and 11.5.3 get the type of the specification when the program creates them; see [Properties](properties.md#read-and-set-values).
+- The `format` attribute is kept as written; the library does not format values for display. The `comment` attribute, whose use section 11.1.2 discourages, is kept and written back.
+
+## Images (sections 8.5, 11.5)
+
+- Any number of dimensions and channels, the sample formats `UInt8`, `UInt16`, `UInt32`, `UInt64`, `Float32`, `Float64`, `Complex32` and `Complex64`, both pixel storage models, the color spaces `Gray`, `RGB` and `CIELab`.
+- `bounds` is written for every `Float32` and `Float64` image (0 to 1 when none is set), as section 11.5.1 requires; complex images, whose range is undefined, get none by default.
+- `id` (`[_a-zA-Z][_a-zA-Z0-9]*`, unique among the images of the unit), `uuid` (canonical text), `imageType` (the 15 values of section 11.5.2) and `offset` (at least 0) are checked when a file is saved; a value read from a file that breaks these rules is kept, and must be corrected before the file is saved.
+- The pixels of an image, and those of a thumbnail, are never written inline (section 11.5): a block small enough to be in the header is embedded.
+- `orientation` is read and written; the library does not rotate pixels.
+- The empty image cannot be created (section 8.5.1).
+
+## Structure (sections 9, 10)
+
+- A monolithic file is written as section 9.2 says: `XISF0100`, the header length, a zero reserved field, the header from byte 16, then the attached blocks at multiples of `XISF:BlockAlignmentSize`, the gaps filled with zeros.
+- The header starts with `<?xml version="1.0" encoding="UTF-8"?>` and an initial comment that names the format and the library; the root element is `xisf`, version `1.0`, with the XISF namespace and the schema location of section 9.5.
+- A header file (`.xish`) holds the XML header alone (section 9.3). Header files of earlier development versions of the library, which started with the preamble of a monolithic file, are still read. Attached blocks are refused in a header file (section 10.1).
+- A data blocks file (`.xisb`) is written and read as section 9.4 says; a free element is one whose position is 0. Ids are random 64-bit numbers, written after the location as `0x` and 16 hexadecimal digits; decimal, hexadecimal, octal and binary ids are read (section 10.3).
+- `path(...)` locations are written relative to the header, with `@header_dir/`. Absolute paths and relative paths without `@header_dir` are read within the directories allowed (see [Distributed units](distributed.md#paths-allowed)). A URL or path extends to the last closing parenthesis.
+- Checksums are written with the primary names (`sha-1`, `sha-256`...), the digest in lowercase hexadecimal; the alternate names and any case are read. A digest is computed on the stored bytes: decoded from base64 or hexadecimal, before decompression (section 10.6.2). A block whose checksum fails is never decompressed.
+- Compressed sub-blocks that do not get smaller are stored uncompressed (revision 2); a block that compression does not make smaller is written without `compression`. Every compressed sub-block must decompress to exactly its announced size.
+- For an embedded block, `compression` and `subblocks` are on the `Data` element (section 10.6). The specification does not say where the `checksum` and `byteOrder` of an embedded block go: the library writes them on the element of the block, and reads them from either.
+- External blocks in a monolithic file (section 10.2 does not allow them) are read for tolerance. The `path(...)` and `url(...)` locations inside elements that the library does not interpret are copied as they are, even into a monolithic file.
+- A signed file gets a checksum on every block outside the header (sections 9.5 and 10.5).
+
+## Optional elements (sections 11.6 to 11.13)
+
+- `FITSKeyword`: names are written without padding and in upper case, and the value of `COMMENT` and `HISTORY` keywords empty, their text in the comment (section 11.6). Values are kept as written.
+- `ICCProfile`: written without `byteOrder`, its embedded profile flag set (section 11.7).
+- `RGBWorkingSpace`: the luminance coefficients are derived from the chromaticities and the D50 reference white on save (section 8.5.4.1). `XisfRgbWorkingSpace.Srgb` holds the values of the example of section 11.8. The gamma `sRGB` is read in any case.
+- `DisplayFunction`: four values per parameter, in the order red (or gray), green, blue, lightness.
+- `ColorFilterArray`: the letters `0`, `R`, `G`, `B`, `W`, `C`, `M`, `Y`, row by row. The library cannot know whether an image is mosaiced: setting a color filter array on an image that is not is up to the program (section 11.10).
+- `Resolution`: `unit` is `inch` (the default) or `cm`.
+- `Thumbnail`: two dimensions, `UInt8` or `UInt16`, gray or RGB with at most one alpha channel, no `bounds` (section 11.12). The size limit of 1024 pixels, a recommendation, is not enforced.
+- `Reference`: resolved on read, wherever it appears; a reference to a reference, which section 11.13 does not allow, is followed. A save writes each referenced element in full in place of its references.
+- These elements are typed on images. At the root of the header, they are read through the references that point to them, and kept as unknown elements.
+
+## Not supported
+
+- The 128-bit scalar types and the `Complex128` type, optional in section 8.1: their properties are kept with their raw value.
+- Table properties (`Structure`, `Table`, sections 8.4.4.7, 11.2 and 11.3): kept as unknown elements, with their attached blocks, and written back.
+- The color space transformations of Annex B, the display function algorithm of sections 8.5.6 and 8.5.7, the evaluation of astrometric solutions (section 11.5.3.7) and the interpretation of ICC profiles: the library stores these objects; applying them is left to the program.
+- Property format specifiers (section 8.4.3) are kept, not applied.
