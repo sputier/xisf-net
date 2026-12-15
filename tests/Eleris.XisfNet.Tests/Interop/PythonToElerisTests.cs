@@ -15,9 +15,17 @@ public sealed class PythonFiles : IDisposable
     private static (Workspace, JsonArray) Make()
     {
         var workspace = new Workspace();
-        Python.RunChecked("produce", workspace.Path);
-        var manifest = JsonNode.Parse(File.ReadAllText(workspace.File("manifest.json")))!.AsObject();
-        return (workspace, manifest["files"]!.AsArray());
+        try
+        {
+            Python.RunChecked("produce", workspace.Path);
+            var manifest = JsonNode.Parse(File.ReadAllText(workspace.File("manifest.json")))!.AsObject();
+            return (workspace, manifest["files"]!.AsArray());
+        }
+        catch
+        {
+            workspace.Dispose();
+            throw;
+        }
     }
 
     public void Dispose()

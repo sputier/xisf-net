@@ -75,23 +75,24 @@ internal static class Python
         };
         // Isolated mode: the scripts of the current folder and the PYTHON* variables are not used.
         info.ArgumentList.Add("-I");
+        info.ArgumentList.Add("-X");
+        info.ArgumentList.Add("utf8");
         info.ArgumentList.Add(Script);
         info.ArgumentList.Add(command);
         if (folder.Length > 0) info.ArgumentList.Add(folder);
-        info.Environment["PYTHONIOENCODING"] = "utf-8";
         info.StandardOutputEncoding = System.Text.Encoding.UTF8;
         info.StandardErrorEncoding = System.Text.Encoding.UTF8;
         try
         {
             using var process = Process.Start(info)!;
             var error = process.StandardError.ReadToEndAsync();
-            string output = process.StandardOutput.ReadToEnd();
-            if (!process.WaitForExit(TimeSpan.FromMinutes(5)))
+            var output = process.StandardOutput.ReadToEndAsync();
+            if (!Task.WhenAll(output, error).Wait(TimeSpan.FromMinutes(5)) || !process.WaitForExit(TimeSpan.FromSeconds(30)))
             {
                 process.Kill(entireProcessTree: true);
                 return (-2, "The Python helper did not finish in 5 minutes.");
             }
-            return (process.ExitCode, output + error.GetAwaiter().GetResult());
+            return (process.ExitCode, output.Result + error.Result);
         }
         catch (System.ComponentModel.Win32Exception e)
         {

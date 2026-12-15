@@ -133,6 +133,8 @@ def check_file(folder, entry, problems):
         except Exception as error:  # noqa: BLE001 - every error is a difference, whatever its type
             if not entry.get("must_fail"):
                 problems.append(f"{name}: {type(error).__name__}: {error}")
+            elif not (isinstance(error, xisf_module.XISFError) and "checksum" in str(error).lower()):
+                problems.append(f"{name}: the damaged file was refused, but not for its checksum: {type(error).__name__}: {error}")
     if not entry.get("must_fail"):
         for warning in caught:
             if issubclass(warning.category, xisf_module.XISFWarning):
@@ -458,6 +460,8 @@ def command_lz4_check(folder):
 def command_versions(_):
     import importlib.metadata as metadata
 
+    if sys.version_info < (3, 12):
+        raise SystemExit("Python 3.12 or later is needed")
     print(json.dumps({"python": sys.version.split()[0], **{name: metadata.version(name) for name in ("xisf", "numpy", "lz4", "zstandard")}}))
     return []
 

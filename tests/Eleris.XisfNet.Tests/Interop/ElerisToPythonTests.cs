@@ -306,7 +306,7 @@ public class ElerisToPythonTests
     }
 
     [InteropFact]
-    public void FITS_keywords_ids_and_image_attributes_are_read()
+    public void FITS_keywords_and_ids_are_read_and_the_image_attributes_do_not_disturb_Python()
     {
         using var workspace = new Workspace();
         var cases = new Cases(workspace);

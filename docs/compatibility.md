@@ -25,14 +25,14 @@ Every file is read by the Python package, which verifies the checksums, and ever
 | Pixel storage | Planar and Normal, for gray, RGB, four-channel and two-channel images |
 | Geometry | One, two, three and four dimensions, one pixel, tiny and larger images |
 | Block locations | Inline (base64) and attached blocks |
-| Codecs | `zlib`, `lz4`, `lz4hc`, `zstd`, each with and without byte shuffling (`+sh`), at levels 1, 50, 100 and the default |
-| Sub-blocks | Every codec, with and without shuffling; sub-blocks that do not shrink stored uncompressed |
+| Codecs | `zlib`, `lz4`, `lz4hc`, `zstd`, each with and without byte shuffling (`+sh`), at levels 1, 50, 100 and the default (`lz4` has no 50), byte shuffling having no effect on `UInt8` |
+| Sub-blocks | Every codec, with and without shuffling, and a mix of noise and compressible data |
 | Blocks that do not shrink | Stored uncompressed, as the specification says |
 | Checksums | `sha-1`, `sha-256`, `sha-512`, `sha3-256`, `sha3-512`, on uncompressed and compressed blocks, and on property blocks; a damaged block is refused by Python |
 | Several images | One file with images of different formats, storage and codecs, read in order |
 | Properties | Every scalar type, `Boolean`, `String` (Unicode, XML special characters, line breaks, empty), `TimePoint`, vectors and matrices of all twelve element types, inline and attached, compressed or not; on the images and in the metadata |
 | FITS keywords | Names, quoted and numeric values, comments with special characters, repeated keywords, `HISTORY` and `COMMENT` |
-| Image attributes | Identifier, color space, geometry, sample format, codec |
+| Image attributes | Identifier, RGB color space, geometry, sample format, codec |
 
 ### Files written by Python, read by Eleris.XisfNet
 

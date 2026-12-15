@@ -91,4 +91,4 @@ jobs:
       - name: Test against the Python implementation (nothing may be skipped)
         run: |
           dotnet test tests/Eleris.XisfNet.Tests -c Release --no-build --filter "FullyQualifiedName~Eleris.XisfNet.Tests.Interop" | tee interop.log
-          grep -E "Failed: 0, Passed: [1-9][0-9]*, Skipped: 0," interop.log
+          grep -E "Failed: +0, Passed: +[1-9][0-9]*, Skipped: +0," interop.log
