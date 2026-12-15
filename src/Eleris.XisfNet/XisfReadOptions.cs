@@ -73,6 +73,17 @@ public sealed record XisfReadOptions(
     /// </summary>
     public long MaxReferenceExpansion { get; init; } = 64L * 1024 * 1024;
 
+    /// <summary>
+    /// Whether the read fails with an <see cref="XisfSignatureException"/> unless the header is signed and its signature is
+    /// <see cref="XisfSignatureStatus.Valid"/>, checked with <see cref="SignatureVerification"/>, before any data block is read. Since
+    /// valid needs a trusted key, set <see cref="XisfSignatureVerificationOptions.PublicKey"/> or
+    /// <see cref="XisfSignatureVerificationOptions.TrustValidator"/> there. It needs <see cref="VerifyChecksums"/>. False by default.
+    /// </summary>
+    public bool RequireValidSignature { get; init; }
+
+    /// <summary>The key, trust validator and algorithms of the check of <see cref="RequireValidSignature"/>; null for the defaults.</summary>
+    public XisfSignatureVerificationOptions? SignatureVerification { get; init; }
+
     /// <summary>The largest <see cref="MaxPixelCount"/>: sizes in bytes of images up to it never overflow.</summary>
     internal const long MaxPixelCountLimit = long.MaxValue / 64;
 
@@ -86,6 +97,8 @@ public sealed record XisfReadOptions(
             throw new ArgumentOutOfRangeException(nameof(options), $"MaxPixelCount must be between 1 and {MaxPixelCountLimit}.");
         if (options.MaxTotalDecodedBytes < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxTotalDecodedBytes cannot be negative.");
         if (options.MaxXmlDepth < 2) throw new ArgumentOutOfRangeException(nameof(options), "MaxXmlDepth must be at least 2.");
+        if (options.RequireValidSignature && !options.VerifyChecksums)
+            throw new ArgumentException("RequireValidSignature needs VerifyChecksums: a signature protects the data blocks through their checksums.", nameof(options));
         if (options.MaxInputBytes < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxInputBytes cannot be negative.");
         if (options.MaxBlockIndexElements < 1) throw new ArgumentOutOfRangeException(nameof(options), "MaxBlockIndexElements must be at least 1.");
         if (options.MaxReferenceExpansion < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxReferenceExpansion cannot be negative.");

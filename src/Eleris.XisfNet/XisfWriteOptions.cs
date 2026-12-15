@@ -21,6 +21,12 @@ public sealed record XisfWriteOptions(
     /// <summary>The default options.</summary>
     public static XisfWriteOptions Default { get; } = new();
 
+    /// <summary>
+    /// Signs the header with an XML signature, or null (the default) for none. A signed file needs a checksum on each block outside the
+    /// header: when <see cref="Checksum"/> is <see cref="XisfChecksumAlgorithm.None"/>, SHA-256 is used; SHA-1 is refused.
+    /// </summary>
+    public XisfSigningOptions? Signing { get; init; }
+
     /// <summary>The size above which a block is divided into compression sub-blocks; only the tests lower it.</summary>
     internal int MaxSubblockSize { get; init; } = Blocks.BlockCompression.MaxSubblockSize;
 
@@ -28,6 +34,13 @@ public sealed record XisfWriteOptions(
     {
         if (options is null) return Default;
         if (!Enum.IsDefined(options.Checksum)) throw new ArgumentOutOfRangeException(nameof(options), "Checksum is not a known algorithm.");
+        if (options.Signing is not null)
+        {
+            Signatures.SignatureWriter.Validate(options.Signing);
+            if (options.Checksum == XisfChecksumAlgorithm.Sha1)
+                throw new ArgumentException("A signed file cannot use SHA-1 checksums: use SHA-256 or stronger.", nameof(options));
+            if (options.Checksum == XisfChecksumAlgorithm.None) options = options with { Checksum = XisfChecksumAlgorithm.Sha256 };
+        }
         if (options.BlockAlignment is < 1 or > ushort.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(options), "BlockAlignment must be between 1 and 65535.");
         if (options.MaxInlineBlockSize is < 0 or > ushort.MaxValue)

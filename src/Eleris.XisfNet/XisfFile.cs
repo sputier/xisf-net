@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Eleris.XisfNet.Blocks;
+using Eleris.XisfNet.Signatures;
 
 namespace Eleris.XisfNet;
 
@@ -57,6 +58,62 @@ public sealed class XisfFile : IDisposable
     /// nothing, the header written by a save is built from the objects of the file.
     /// </summary>
     public XDocument? HeaderDocument { get; private set; }
+
+    /// <summary>
+    /// The XML signature of the header read, or null when it has none (or for a file created in memory). Reading never checks it: see
+    /// <see cref="VerifySignature(XisfSignatureVerificationOptions?)"/>. A save does not write it back, since it signs the header read;
+    /// set <see cref="XisfWriteOptions.Signing"/> to sign the header written.
+    /// </summary>
+    public XisfSignature? Signature { get; private set; }
+
+    /// <summary>The exact tree of the header read, kept for the verification of its signature; null when it has none.</summary>
+    private SigDocument? _signedHeader;
+
+    /// <summary>Whether the blocks are read with their checksums verified, which the signature relies on to protect them.</summary>
+    private bool _checksumsVerified;
+
+    /// <summary>Records the signature of the header read, and the exact tree it is verified on.</summary>
+    /// <param name="header">The bytes of the XML header, without padding.</param>
+    /// <param name="options">The options of the reading: its depth limit and whether it verifies checksums.</param>
+    /// <param name="signatures">The Signature elements of the header as XML, detached ones first, each part in document order.</param>
+    internal void SetSignature(ReadOnlyMemory<byte> header, XisfReadOptions options, List<XElement> signatures)
+    {
+        var document = SigDocument.Parse(header, options.MaxXmlDepth);
+        // The same elements in the exact tree, in the same order: the detached ones after the root, then the children of the root.
+        var candidates = document.After.OfType<SigElement>().Select(e => (Element: e, Enveloped: false))
+            .Concat(document.Root.Elements().Select(e => (Element: e, Enveloped: true)))
+            .Where(c => c.Element.Is(SignatureAlgorithms.DsigNamespace, "Signature"))
+            .ToList();
+        if (candidates.Count != signatures.Count)
+            throw new InvalidOperationException("The two parses of the header do not find the same signatures.");
+        var first = candidates[0];
+        var model = candidates.Count == 1
+            ? SignatureModel.Read(first.Element, first.Enveloped)
+            : SignatureModel.Malformed(first.Element, first.Enveloped, $"The header has {candidates.Count} Signature elements; XISF allows one.");
+        Signature = new XisfSignature(model, new XElement(signatures[0]));
+        _signedHeader = document;
+        _checksumsVerified = options.VerifyChecksums;
+    }
+
+    /// <summary>
+    /// Verifies the XML signature of the header read: its structure, that its reference covers the root element with allowed transforms
+    /// only, the digest, the signature value, that every data block outside the header has a checksum, then trust. The checksums
+    /// themselves are verified when the blocks are read (<see cref="XisfReadOptions.VerifyChecksums"/>, on by default): a valid signature
+    /// vouches for the pixels only through them.
+    /// <para>
+    /// Trust is the caller's: give the expected key in <see cref="XisfSignatureVerificationOptions.PublicKey"/>, or decide about the key of
+    /// the file in <see cref="XisfSignatureVerificationOptions.TrustValidator"/>. Without either, a correct signature is
+    /// <see cref="XisfSignatureStatus.Untrusted"/>, never <see cref="XisfSignatureStatus.Valid"/>. The library builds no certificate chain.
+    /// </para>
+    /// </summary>
+    /// <param name="options">The key, the trust validator and the algorithms accepted, or null for the defaults.</param>
+    /// <returns>The outcome; <see cref="XisfSignatureStatus.NotSigned"/> when the header has no signature.</returns>
+    public XisfSignatureVerificationResult VerifySignature(XisfSignatureVerificationOptions? options = null)
+    {
+        if (Signature is null || _signedHeader is null)
+            return new XisfSignatureVerificationResult(XisfSignatureStatus.NotSigned, XisfSignatureFailure.NotSigned, "The XML header has no signature.");
+        return SignatureVerifier.Verify(_signedHeader, Signature.Model, _checksumsVerified, options ?? XisfSignatureVerificationOptions.Default);
+    }
 
     /// <summary>The data blocks of the unknown elements, by element.</summary>
     internal Dictionary<XElement, StoredBlock> UnknownBlocks { get; } = new(ReferenceEqualityComparer.Instance);
