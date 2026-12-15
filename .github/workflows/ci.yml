@@ -17,10 +17,16 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
+      # Node.js 24 has libzstd built in: the Zstandard interoperability tests run against it.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - name: Build
         run: dotnet build -c Release
       - name: Test
         run: dotnet test tests/Eleris.XisfNet.Tests -c Release --no-build
+        env:
+          XISFNET_REQUIRE_LIBZSTD: "1"
 
   docs:
     runs-on: ubuntu-latest

@@ -6,5 +6,6 @@
 *.xisf binary
 *.png binary
 *.gz binary
+*.zst binary
 *.nupkg binary
 *.snupkg binary
