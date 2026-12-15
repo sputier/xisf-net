@@ -130,9 +130,9 @@ Every value is validated when it is created and when it is read, so a value you 
 | `ICCProfile` | a data block of at least one byte, within `MaxBlockSize` (and the budget `MaxTotalDecodedBytes`) |
 | `Thumbnail` | `geometry` of the form `width:height:channels` (two dimensions), `sampleFormat` `UInt8` or `UInt16`, a color space that the channels allow, a data block of exactly the size of the geometry; within `MaxPixelCount` and `MaxBlockSize` |
 
-An image with two elements of the same kind is refused. The data of the profile and of the thumbnail is read, with its checksum verified and decompressed, when the header is read, and counts against the limits of `XisfReadOptions`. A thumbnail is written like the pixels: attached, or inline when small, with the checksum and the compression of the save options.
+The data of the profile and of the thumbnail is read, with its checksum verified and decompressed, when the header is read, and counts against the limits of `XisfReadOptions`. A thumbnail is written like the pixels: attached, or inline when small, with the checksum and the compression of the save options.
 
-An optional element that this version cannot interpret is not interpreted: it stays in `UnknownElements`, the matching property is null, and the element is written back exactly as it was. That is the case of an element that has an attribute or a child element the specification does not give it, or whose data is in another file (`location="path(...)"` or `url(...)`, a distributed unit, not read by this version).
+An optional element that this version cannot interpret is not interpreted: it stays in `UnknownElements`, the matching property is null, and the element is written back exactly as it was. That is the case of an element that has an attribute or a child element the specification does not give it, or whose data is in another file (`location="path(...)"` or `url(...)`, a distributed unit, not read by this version), or compressed with a codec this version cannot decode. A second element of the same kind is kept the same way: the first is typed. The profile is written uncompressed; a thumbnail follows the compression of the save options. The bounds of a thumbnail must have the lower below the upper.
 
 ## FITS keywords
 

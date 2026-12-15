@@ -315,6 +315,7 @@ public sealed class XisfIccProfile
 public sealed class XisfThumbnail
 {
     private readonly byte[] _samples;
+    private XisfBounds? _bounds;
 
     private XisfThumbnail(byte[] samples, int width, int height, int channelCount, XisfSampleFormat format, XisfColorSpace colorSpace,
         XisfPixelStorage storage, XisfBounds? bounds)
@@ -326,7 +327,7 @@ public sealed class XisfThumbnail
         SampleFormat = format;
         ColorSpace = colorSpace;
         PixelStorage = storage;
-        Bounds = bounds;
+        _bounds = bounds;
     }
 
     /// <summary>Creates a thumbnail from samples, which are copied.</summary>
@@ -388,7 +389,13 @@ public sealed class XisfThumbnail
     public XisfPixelStorage PixelStorage { get; }
 
     /// <summary>The range of the sample values (the <c>bounds</c> attribute), or null for the whole range of the sample format.</summary>
-    public XisfBounds? Bounds { get; set; }
+    public XisfBounds? Bounds
+    {
+        get => _bounds;
+        set => _bounds = value is { } b && !(double.IsFinite(b.Lower) && double.IsFinite(b.Upper) && b.Lower < b.Upper)
+            ? throw new ArgumentException("The bounds must be finite, the lower below the upper.", nameof(value))
+            : value;
+    }
 
     /// <summary>Copies the samples, in the order of <see cref="PixelStorage"/>.</summary>
     /// <typeparam name="T"><see cref="byte"/> for <see cref="XisfSampleFormat.UInt8"/>, <see cref="ushort"/> for <see cref="XisfSampleFormat.UInt16"/>.</typeparam>

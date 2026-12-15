@@ -656,11 +656,41 @@ public class OptionalElementTests
     }
 
     [Fact]
-    public void Two_elements_of_the_same_kind_are_refused()
+    public void A_second_element_of_the_same_kind_is_kept_as_an_unknown_element()
     {
-        var e = Refused("<Resolution horizontal=\"72\" vertical=\"72\"/><Resolution horizontal=\"96\" vertical=\"96\"/>");
-        Assert.Contains("more than one Resolution", e.Message);
-        Assert.Contains("more than one ICCProfile", Refused("<ICCProfile location=\"inline:hex\">0a</ICCProfile><ICCProfile location=\"inline:hex\">0b</ICCProfile>").Message);
+        using var file = ReadWith("<Resolution horizontal=\"72\" vertical=\"72\"/><Resolution horizontal=\"96\" vertical=\"96\"/>");
+        Assert.Equal(72, file.Images[0].Resolution!.Horizontal);
+        Assert.Equal("96", (string)Assert.Single(file.Images[0].UnknownElements).Attribute("horizontal")!);
+        var back = Raw.RoundTrip(file).Images[0];
+        Assert.Equal(72, back.Resolution!.Horizontal);
+        Assert.Single(back.UnknownElements);
+    }
+
+    [Fact]
+    public void A_profile_or_thumbnail_with_a_codec_that_is_not_available_stays_unknown_with_its_block()
+    {
+        byte[] data = Profile(5000);
+        using var file = ReadWith(
+            "<ICCProfile location=\"attachment:4096:5000\" compression=\"lz4:9000\"/>"
+            + "<Thumbnail geometry=\"2:2:1\" sampleFormat=\"UInt8\" location=\"attachment:12288:10\" compression=\"foo:4\"/>",
+            null, (4096, data), (12288, new byte[10]));
+        var image = file.Images[0];
+        Assert.Null(image.IccProfile);
+        Assert.Null(image.Thumbnail);
+        Assert.Equal(2, image.UnknownElements.Count);
+        var saved = Raw.Save(file);
+        var root = XDocument.Parse(Raw.HeaderOf(saved)).Root!.Elements().Single(e => e.Name.LocalName == "Image");
+        string[] parts = ((string)Child(root, "ICCProfile").Attribute("location")!).Split(':');
+        Assert.Equal(data, saved.AsSpan(int.Parse(parts[1]), int.Parse(parts[2])).ToArray());
+    }
+
+    [Fact]
+    public void Inverted_thumbnail_bounds_are_refused_and_long_values_are_cut_in_messages()
+    {
+        Assert.Contains("below", Refused("<Thumbnail geometry=\"1:1:1\" sampleFormat=\"UInt8\" bounds=\"5:1\" location=\"inline:hex\">0a</Thumbnail>").Message);
+        Assert.Throws<ArgumentException>(() => XisfThumbnail.Create<byte>([1], 1, 1).Bounds = new XisfBounds(2, 1));
+        var e = Refused($"<Resolution horizontal=\"{new string('9', 100000)}x\" vertical=\"1\"/>");
+        Assert.True(e.Message.Length < 500);
     }
 
     // ---- What this version does not interpret stays as it was ----
