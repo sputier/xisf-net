@@ -1,0 +1,90 @@
+name: Release
+
+# Publishes Eleris.XisfNet to nuget.org when a version tag is pushed (git tag v0.1.0 && git push origin v0.1.0).
+# The tag must match <Version> in src/Eleris.XisfNet/Eleris.XisfNet.csproj, and CHANGELOG.md must have a section for it.
+# Run by hand from the Actions tab (workflow_dispatch), it does everything except the publication: a dry run of the pipeline.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: The tag matches the version of the project
+        id: version
+        run: |
+          version=$(dotnet msbuild src/Eleris.XisfNet -getProperty:Version -p:TargetFramework=net10.0)
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::The tag ${GITHUB_REF_NAME} does not match the project version v$version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: The changelog has notes for this version
+        run: python tools/changelog_notes.py ${{ steps.version.outputs.version }}
+      - name: Build
+        run: dotnet build -c Release
+      - name: Test
+        run: dotnet test tests/Eleris.XisfNet.Tests -c Release --no-build
+      - name: Pack
+        run: dotnet pack src/Eleris.XisfNet -c Release --no-build -o artifacts
+      - name: Check the package and use it from a new project
+        run: python tools/verify_package.py artifacts ${{ steps.version.outputs.version }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nuget-package
+          path: artifacts/
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    # A manual run stops after the checks of the pack job: nothing is published without a tag.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    # Add required reviewers to this environment in the repository settings to approve each publication by hand.
+    environment: nuget
+    permissions:
+      contents: write
+      id-token: write   # GitHub's OIDC token, exchanged by NuGet/login for a short-lived nuget.org API key (trusted publishing)
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: nuget-package
+          path: artifacts
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: "NuGet login (trusted publishing, a temporary API key valid one hour)"
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}   # the profile name on nuget.org, not the e-mail address
+      - name: Push to nuget.org (the .snupkg symbols follow the .nupkg)
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+      - name: GitHub release (the notes are the section of CHANGELOG.md)
+        run: |
+          python tools/changelog_notes.py ${{ needs.pack.outputs.version }} > release-notes.md
+          gh release create "$GITHUB_REF_NAME" artifacts/* --title "$GITHUB_REF_NAME" --notes-file release-notes.md ${{ contains(needs.pack.outputs.version, '-') && '--prerelease' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

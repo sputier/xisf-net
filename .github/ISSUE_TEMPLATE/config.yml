@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/sputier/xisf-net/security/advisories/new
+    about: A crash or a runaway use of memory on a damaged file is a security problem. Report it privately, not in a public issue.

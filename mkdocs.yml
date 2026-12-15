@@ -1,0 +1,26 @@
+site_name: Eleris.XisfNet
+site_description: A .NET library to read and write XISF files.
+repo_url: https://github.com/sputier/xisf-net
+docs_dir: docs
+site_dir: site
+strict: true
+
+theme:
+  name: readthedocs
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+markdown_extensions:
+  - toc:
+      permalink: false
+
+exclude_docs: |
+  requirements.txt
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md

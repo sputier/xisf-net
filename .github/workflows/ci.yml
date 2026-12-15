@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build -c Release
+      - name: Test
+        run: dotnet test tests/Eleris.XisfNet.Tests -c Release --no-build
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r docs/requirements.txt
+      - name: Text files use LF (see .gitattributes)
+        run: |
+          if git ls-files --eol | grep -E "(i|w)/(crlf|mixed)"; then
+            echo "::error::Some text files have CRLF or mixed line endings"
+            exit 1
+          fi
+      - name: Check the Markdown (format, links, anchors)
+        run: python tools/check_docs.py
+      - name: Build the site
+        run: mkdocs build --strict
+      - uses: actions/upload-artifact@v7
+        with:
+          name: documentation-site
+          path: site/
+          if-no-files-found: error
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Pack
+        run: dotnet pack src/Eleris.XisfNet -c Release -o artifacts
+      - name: Check the package and use it from a new project (net10.0)
+        run: python tools/verify_package.py artifacts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nuget-package
+          path: artifacts/
+          if-no-files-found: error

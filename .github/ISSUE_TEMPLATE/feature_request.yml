@@ -1,0 +1,27 @@
+name: Feature request
+description: Something the library does not do yet
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Look at the [documentation](https://github.com/sputier/xisf-net/blob/main/docs/index.md) first, to see what the library does
+        so far.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you want to do
+      description: The task, not the solution. A file or a use case helps.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How you imagine it
+      description: Optional. A sketch of the code you would like to write.
+      render: csharp
+  - type: textarea
+    id: other
+    attributes:
+      label: What does it elsewhere
+      description: Optional. How PixInsight or another XISF library does it.

@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Eleris.XisfNet/Eleris.XisfNet.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Eleris.XisfNet.Tests/Eleris.XisfNet.Tests.csproj" />
+  </Folder>
+</Solution>

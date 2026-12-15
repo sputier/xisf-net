@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Pure managed .NET library to read and write XISF (Extensible Image Serialization Format) files, monolithic and distributed, with all standard codecs.</Description>
+  </PropertyGroup>
+
+  <!-- NuGet package. The version is the single source of the release: the release workflow checks that the tag matches it. -->
+  <PropertyGroup>
+    <PackageId>Eleris.XisfNet</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Sébastien Putier</Authors>
+    <Copyright>Copyright (c) 2026 Sébastien Putier</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>PACKAGE.md</PackageReadmeFile>
+    <PackageTags>xisf;pixinsight;astronomy;image;astrophotography;science</PackageTags>
+    <PackageProjectUrl>https://github.com/sputier/xisf-net</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/sputier/xisf-net.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <!-- Paths of the build machine must not end up in the binaries of a package built by the CI. -->
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="PACKAGE.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Eleris.XisfNet.Tests" />
+  </ItemGroup>
+
+</Project>
