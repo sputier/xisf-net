@@ -120,8 +120,7 @@ internal static class XisfReader
     /// <summary>
     /// Finds the XML header from the first bytes of the data (at most 16). A monolithic file (section 9.2) starts with the signature
     /// <c>XISF0100</c>, the length of its header and a reserved field. An XISF header file (<c>.xish</c>, section 9.3) holds only the XML
-    /// header, from its first byte. Header files written by earlier development versions of this library had the preamble of a monolithic file:
-    /// they start with the signature, and are read as before.
+    /// header, from its first byte. The two are told apart by their first bytes, whatever the name of the file.
     /// </summary>
     private static (long Offset, int Length, bool HeaderFile) Locate(ByteSource source, ReadOnlySpan<byte> start, XisfReadOptions options)
     {
@@ -258,11 +257,7 @@ internal static class XisfReader
         bool referenced = ReferenceResolver.HasReferences(root);
         var content = referenced ? ReferenceResolver.Resolve(root, options.MaxReferenceExpansion, options.MaxXmlDepth) : root;
 
-        // A decimal-looking index id is read as hexadecimal too only in units this library wrote: its earlier development versions wrote
-        // ids in hexadecimal without 0x. For any other writer, section 10.3 makes such an id decimal, and no other reading is tried.
-        resources.LegacyIndexIds = content.Elements().Where(e => XisfNames.Is(e, "Metadata")).SelectMany(e => e.Elements())
-            .Any(e => XisfNames.Is(e, "Property") && (string?)e.Attribute("id") == "XISF:CreatorModule"
-                && ((string?)e.Attribute("value") ?? e.Value).StartsWith("Eleris.XisfNet", StringComparison.Ordinal));
+        resources.Monolithic = !headerFile;
 
         var pending = new List<PropertyCodec.Pending>();
         var blocks = new List<OptionalElements.PendingBlock>();

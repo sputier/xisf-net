@@ -170,9 +170,10 @@ internal sealed class StoredBlock
             int open = location.IndexOf('('), close = location.LastIndexOf(')');
             if (close < open) throw new XisfException($"{context}: the location '{ExternalPaths.Shown(location)}' has no closing parenthesis.");
             var kind = location[0] == 'u' ? XisfBlockLocation.Url : XisfBlockLocation.Path;
-            ulong? id = ParseIndexId(location[(close + 1)..], location, context, out ulong? legacy);
-            var info = Info(kind, 0, -1, null, location[(open + 1)..close], id);
-            if (resources?.LegacyIndexIds == true) info.LegacyBlockIndexId = legacy;
+            // Section 10.2: external blocks do not occur in a monolithic file.
+            if (resources?.Monolithic == true)
+                throw new XisfException($"{context}: the location '{ExternalPaths.Shown(location)}' is an external block, which a monolithic file cannot have (section 10.2).");
+            var info = Info(kind, 0, -1, null, location[(open + 1)..close], ParseIndexId(location[(close + 1)..], location, context));
             resources?.Register(info);
             return new StoredBlock(info, compression, null, null, context, options, budget, resources);
         }
@@ -208,28 +209,15 @@ internal sealed class StoredBlock
 
     /// <summary>
     /// The index id that may follow the parentheses of an external location (<c>path(...):id</c>): an unsigned integer in a form of
-    /// sections 8.3.1 and 8.3.2 (section 10.3), hexadecimal with <c>0x</c> as the specification recommends, or decimal. Null when nothing
-    /// follows. Earlier development versions of this library wrote the id in hexadecimal without <c>0x</c>: an id without prefix that is not a
-    /// decimal number is read as hexadecimal, and one made of decimal digits also gives its hexadecimal reading as
-    /// <paramref name="legacy"/>, looked up when the decimal one is not in the block index and the header was written by this library
-    /// (<see cref="BlockResources.LegacyIndexIds"/>).
+    /// sections 8.3.1 and 8.3.2 (section 10.3): hexadecimal with <c>0x</c> as the specification recommends, decimal, octal or binary. A
+    /// number without prefix is decimal. Null when nothing follows.
     /// </summary>
-    private static ulong? ParseIndexId(string suffix, string location, string context, out ulong? legacy)
+    private static ulong? ParseIndexId(string suffix, string location, string context)
     {
-        legacy = null;
         suffix = suffix.Trim();
         if (suffix.Length == 0) return null;
         string digits = suffix[0] == ':' ? suffix[1..].Trim() : throw new XisfException($"{context}: the location '{ExternalPaths.Shown(location)}' has text after its parenthesis that is not ':index-id'.");
-        if (PropertyCodec.TryParseInteger(digits, 0, ulong.MaxValue, out Int128 id))
-        {
-            bool prefixed = digits.Length > 2 && char.IsAsciiLetter(digits[1]);
-            if (!prefixed && digits.Length <= 16 && ulong.TryParse(digits, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong hex) && hex != (ulong)id)
-                legacy = hex;
-            return (ulong)id;
-        }
-        bool prefixedForm = digits.Length >= 2 && digits[0] == '0' && char.ToLowerInvariant(digits[1]) is 'b' or 'o' or 'x';
-        if (!prefixedForm && digits.Length is > 0 and <= 16 && ulong.TryParse(digits, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong old))
-            return old;
+        if (PropertyCodec.TryParseInteger(digits, 0, ulong.MaxValue, out Int128 id)) return (ulong)id;
         throw new XisfException($"{context}: the index id of the location '{ExternalPaths.Shown(location)}' is not a 64-bit unsigned integer (such as 0x1f or 31).");
     }
 

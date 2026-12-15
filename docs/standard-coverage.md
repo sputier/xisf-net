@@ -2,7 +2,7 @@
 
 This page lists, section by section, how Eleris.XisfNet follows the [XISF 1.0 specification](https://pixinsight.com/doc/docs/XISF-1.0-spec/XISF-1.0-spec.html), revision 2 (version 1.02, October 2026), and what it does not do. "Supported" means that the feature is implemented and tested. The notes under each section are the limits you should know about.
 
-The rule of the library is the one of section 7: what it writes satisfies every requirement of the specification that applies to it, and what it reads is accepted as widely as it safely can be. Where a file written by another program, or by an earlier development version of this library, breaks a rule in a way that can still be understood, it is read; a save then writes it as the specification wants, or refuses with a message that names the rule when the library cannot decide for you.
+The rule of the library is the one of section 7: what it writes satisfies every requirement of the specification that applies to it, and what it reads is accepted as widely as it safely can be. Where a file written by another program breaks a rule in a way that can still be understood, it is read; a save then writes it as the specification wants, or refuses with a message that names the rule when the library cannot decide for you.
 
 ## Overview
 
@@ -67,13 +67,13 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 
 - A monolithic file is written as section 9.2 says: `XISF0100`, the header length, a zero reserved field, the header from byte 16, then the attached blocks at multiples of `XISF:BlockAlignmentSize`, the gaps filled with zeros.
 - The header starts with `<?xml version="1.0" encoding="UTF-8"?>` and an initial comment that names the format and the library; the root element is `xisf`, version `1.0`, with the XISF namespace and the schema location of section 9.5.
-- A header file (`.xish`) holds the XML header alone (section 9.3). Header files of earlier development versions of the library, which started with the preamble of a monolithic file, are still read. Attached blocks are refused in a header file (section 10.1).
-- A data blocks file (`.xisb`) is written and read as section 9.4 says; a free element is one whose position is 0. Ids are random 64-bit numbers, written after the location as `0x` and 16 hexadecimal digits; decimal, hexadecimal, octal and binary ids are read (section 10.3).
+- A header file (`.xish`) holds the XML header alone (section 9.3). Data that starts with `XISF0100` is a monolithic file, whatever its name. Attached blocks are refused in a header file (section 10.1), and external blocks in a monolithic file (section 10.2).
+- A data blocks file (`.xisb`) is written and read as section 9.4 says; a free element is one whose position is 0. Ids are random 64-bit numbers, written after the location as `0x` and 16 hexadecimal digits; decimal, hexadecimal, octal and binary ids are read (section 10.3); an id without prefix is decimal.
 - `path(...)` locations are written relative to the header, with `@header_dir/`. Absolute paths and relative paths without `@header_dir` are read within the directories allowed (see [Distributed units](distributed.md#paths-allowed)). A URL or path extends to the last closing parenthesis.
 - Checksums are written with the primary names (`sha-1`, `sha-256`...), the digest in lowercase hexadecimal; the alternate names and any case are read. A digest is computed on the stored bytes: decoded from base64 or hexadecimal, before decompression (section 10.6.2). A block whose checksum fails is never decompressed.
 - Compressed sub-blocks that do not get smaller are stored uncompressed (revision 2); a block that compression does not make smaller is written without `compression`. Every compressed sub-block must decompress to exactly its announced size.
 - For an embedded block, `compression` and `subblocks` are on the `Data` element (section 10.6). The specification does not say where the `checksum` and `byteOrder` of an embedded block go: the library writes them on the element of the block, and reads them from either.
-- External blocks in a monolithic file (section 10.2 does not allow them) are read for tolerance. The `path(...)` and `url(...)` locations inside elements that the library does not interpret are copied as they are, even into a monolithic file.
+- The `path(...)` and `url(...)` locations inside elements that the library does not interpret are not read: they are copied as they are, even into a monolithic file.
 - A signed file gets a checksum on every block outside the header (sections 9.5 and 10.5).
 
 ## Optional elements (sections 11.6 to 11.13)

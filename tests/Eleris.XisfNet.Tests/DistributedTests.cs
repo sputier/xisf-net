@@ -277,7 +277,7 @@ public class DistributedTests
         File.WriteAllBytes(folder.File("u.xish"), Header(
             Image("path(@header_dir/raw.bin)") + Image("path(raw.bin)") + Image("path(sub/raw.bin)") + Image(@"path(@header_dir\sub\raw.bin)")
             + Image($"path({absolute})") + Image("path(@header_dir/data.xisb):0x1f") + Image("path(@header_dir/data.xisb):31")
-            + Image("path(data.xisb):ABCDEF0123")));
+            + Image("path(data.xisb):0xABCDEF0123")));
 
         using var file = XisfFile.Open(folder.File("u.xish"));
         Assert.Equal(8, file.Images.Count);
@@ -290,29 +290,20 @@ public class DistributedTests
     }
 
     [Fact]
-    public void An_index_id_without_prefix_written_by_earlier_versions_is_still_found()
+    public void An_index_id_without_prefix_is_decimal()
     {
-        // Earlier versions of the library wrote the id in hexadecimal without 0x. Section 10.3 reads such an id as a decimal number: the
-        // decimal id is looked up first, the hexadecimal reading when it is not in the index.
+        // Section 10.3: the id is an unsigned integer in a form of section 8.3; without prefix, a decimal number.
         using var folder = new TempFolder();
-        byte[] other = [9, 0, 9, 0, 9, 0, 9, 0];
-        File.WriteAllBytes(folder.File("old.xisb"), Xisb((0x10, Small), (0xab12, Small)));
-        File.WriteAllBytes(folder.File("both.xisb"), Xisb((10, other), (0x10, Small)));
-        string images = Image("path(@header_dir/old.xisb):10") + Image("path(@header_dir/old.xisb):ab12") + Image("path(@header_dir/both.xisb):10");
-        const string ours = "<Metadata><Property id=\"XISF:CreatorModule\" type=\"String\">Eleris.XisfNet 0.1.0</Property></Metadata>";
-        File.WriteAllBytes(folder.File("u.xish"), Header(images + ours));
+        File.WriteAllBytes(folder.File("d.xisb"), Xisb((0x10, Small), (10, [9, 0, 9, 0, 9, 0, 9, 0])));
+        File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(@header_dir/d.xisb):10") + Image("path(@header_dir/d.xisb):0x10")));
         var file = XisfFile.Read(folder.File("u.xish"));
-        Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[0].ReadPixels<ushort>());
+        Assert.Equal(new ushort[] { 9, 9, 9, 9 }, file.Images[0].ReadPixels<ushort>());
         Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[1].ReadPixels<ushort>());
-        Assert.Equal(new ushort[] { 9, 9, 9, 9 }, file.Images[2].ReadPixels<ushort>());
-
-        // Written by another program: 10 is the decimal id of section 10.3, and nothing else; absent from the index, it is an error.
-        File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(@header_dir/old.xisb):10")));
-        using var foreign = XisfFile.Open(folder.File("u.xish"));
-        Assert.Contains("no element with the id a", Assert.Throws<XisfException>(() => foreign.Images[0].ReadPixels<ushort>()).Message);
     }
 
     [Theory]
+    [InlineData("1f")]
+    [InlineData("ABCDEF0123")]
     [InlineData("0x")]
     [InlineData("0b1f")]
     [InlineData("0o9")]
@@ -359,13 +350,14 @@ public class DistributedTests
     }
 
     [Fact]
-    public void A_header_file_with_the_preamble_of_earlier_versions_is_read()
+    public void A_monolithic_file_cannot_have_external_blocks()
     {
-        // Earlier versions of the library wrote a header file with the 16 bytes of a monolithic file before the XML (section 9.3 has none).
+        // Sections 9.2 and 10.2: data that starts with XISF0100 is a monolithic file, whatever its name, and has no external blocks.
         using var folder = new TempFolder();
         File.WriteAllBytes(folder.File("d.xisb"), Xisb((0x1f, Small)));
-        File.WriteAllBytes(folder.File("u.xish"), Raw.File(Image("path(@header_dir/d.xisb):1f")));
-        Assert.Equal(new ushort[] { 1, 2, 3, 4 }, XisfFile.Read(folder.File("u.xish")).Images[0].ReadPixels<ushort>());
+        File.WriteAllBytes(folder.File("u.xish"), Raw.File(Image("path(@header_dir/d.xisb):0x1f")));
+        var e = Assert.Throws<XisfException>(() => XisfFile.Read(folder.File("u.xish")));
+        Assert.Contains("section 10.2", e.Message);
     }
 
     [Fact]

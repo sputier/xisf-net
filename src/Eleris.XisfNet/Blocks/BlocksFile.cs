@@ -38,13 +38,9 @@ internal static class BlocksFile
     {
         public int Count => entries.Count;
 
-        /// <summary>
-        /// The block of an id, checked against the size of the file. <paramref name="legacy"/>, when given, is looked up when <paramref name="id"/>
-        /// is not in the index (an id written by an earlier version of this library, see <see cref="XisfDataBlock.LegacyBlockIndexId"/>).
-        /// </summary>
-        public Entry Find(ulong id, ulong? legacy, long fileLength, string context, string name)
+        /// <summary>The block of an id, checked against the size of the file.</summary>
+        public Entry Find(ulong id, long fileLength, string context, string name)
         {
-            if (legacy is { } old && !entries.ContainsKey(id) && !duplicates.Contains(id) && (entries.ContainsKey(old) || duplicates.Contains(old))) id = old;
             if (duplicates.Contains(id))
                 throw new XisfException($"{context}: the block index of '{name}' has several elements with the id {id:x}: the block is ambiguous.");
             if (!entries.TryGetValue(id, out var entry))

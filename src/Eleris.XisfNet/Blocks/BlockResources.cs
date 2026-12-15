@@ -13,11 +13,8 @@ internal sealed record ResolvedBlock(ByteSource Source, long Position, long Size
 /// </summary>
 internal sealed class BlockResources(string? headerDirectory, XisfReadOptions options) : IDisposable
 {
-    /// <summary>
-    /// Whether the header was written by this library (its <c>XISF:CreatorModule</c>): only then is a decimal-looking index id without
-    /// prefix also looked up in hexadecimal, as earlier development versions wrote it.
-    /// </summary>
-    public bool LegacyIndexIds { get; set; }
+    /// <summary>Whether the header is the one of a monolithic file, where external blocks do not occur (section 10.2).</summary>
+    public bool Monolithic { get; set; }
 
     /// <summary>A resource, by key: opened at most once at a time, under its gate.</summary>
     private sealed class Entry(string name)
@@ -160,7 +157,7 @@ internal sealed class BlockResources(string? headerDirectory, XisfReadOptions op
                     throw;
                 }
             }
-            var found = entry.Index.Find(id, info.LegacyBlockIndexId, bytes.Length, context, ExternalPaths.Shown(entry.Name));
+            var found = entry.Index.Find(id, bytes.Length, context, ExternalPaths.Shown(entry.Name));
             // Find checked both against the length of the file, a long: they fit.
             return new ResolvedBlock(bytes, (long)found.Position, (long)found.Length,
                 found.UncompressedLength > (ulong)long.MaxValue ? -1 : (long)found.UncompressedLength);
