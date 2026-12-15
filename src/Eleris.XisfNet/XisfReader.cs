@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 using Eleris.XisfNet.Blocks;
+using Eleris.XisfNet.Signatures;
 
 namespace Eleris.XisfNet;
 
@@ -133,7 +134,14 @@ internal static class XisfReader
         return length;
     }
 
-    private static XDocument ParseXml(byte[] header, int maxDepth)
+    /// <summary>The header parsed: the document of the root element, and the top-level elements after it (a detached signature).</summary>
+    private sealed record Xml(XDocument Document, List<XElement> After, int End);
+
+    /// <summary>
+    /// Parses the header. XISF puts a detached signature after the root element (section 9.5), so a signed header has two top-level
+    /// elements: it is read as a fragment, and anything but whitespace, comments and processing instructions around the elements refused.
+    /// </summary>
+    private static Xml ParseXml(byte[] header, int maxDepth)
     {
         // Some writers pad the header with zeros; they are not XML.
         int end = header.Length;
@@ -143,6 +151,7 @@ internal static class XisfReader
             DtdProcessing = DtdProcessing.Prohibit,
             XmlResolver = null,
             MaxCharactersInDocument = header.Length,
+            ConformanceLevel = ConformanceLevel.Fragment,
             CloseInput = true,
         };
         try
@@ -154,7 +163,37 @@ internal static class XisfReader
                         throw new XisfLimitExceededException($"The elements of the XML header are nested deeper than MaxXmlDepth ({maxDepth}) levels.",
                             nameof(XisfReadOptions.MaxXmlDepth));
             using var reader = XmlReader.Create(new MemoryStream(header, 0, end, writable: false), settings);
-            return XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+            var document = new XDocument();
+            var after = new List<XElement>();
+            reader.Read();
+            while (!reader.EOF)
+            {
+                switch (reader.NodeType)
+                {
+                    case XmlNodeType.XmlDeclaration:
+                        document.Declaration = new XDeclaration(reader.GetAttribute("version"), reader.GetAttribute("encoding"), reader.GetAttribute("standalone"));
+                        reader.Read();
+                        break;
+                    case XmlNodeType.Whitespace:
+                        reader.Read();
+                        break;
+                    case XmlNodeType.Comment:
+                    case XmlNodeType.ProcessingInstruction:
+                        var node = XNode.ReadFrom(reader);
+                        if (after.Count == 0) document.Add(node);
+                        break;
+                    case XmlNodeType.Element:
+                        var element = (XElement)XNode.ReadFrom(reader);
+                        if (document.Root is null) document.Add(element);
+                        else if (Signatures.SignatureAlgorithms.IsSignature(element)) after.Add(element);
+                        else throw new XisfException($"The XML header has a second top-level element, '{element.Name}', after its root element.");
+                        break;
+                    default:
+                        throw new XisfException($"The XML header holds {reader.NodeType} outside its root element.");
+                }
+            }
+            if (document.Root is null) throw new XisfException("The XML header has no root element.");
+            return new Xml(document, after, end);
         }
         catch (XmlException e)
         {
@@ -164,17 +203,14 @@ internal static class XisfReader
 
     private static Parsed Parse(byte[] header, ByteSource source, BlockResources resources, XisfReadOptions options)
     {
-        var document = ParseXml(header, options.MaxXmlDepth);
+        var xml = ParseXml(header, options.MaxXmlDepth);
+        var document = xml.Document;
         var root = document.Root!;
         if (root.Name.LocalName != "xisf" || !XisfNames.IsXisf(root.Name))
             throw new XisfException($"The root element of the XML header is '{root.Name}', not 'xisf'.");
         string? version = (string?)root.Attribute("version");
         if (version is null) throw new XisfException("The xisf element has no version attribute.");
         if (version.Trim() != XisfNames.Version) throw new XisfException($"The XISF version '{version}' is not supported: this library reads version 1.0.");
-
-        // The References are resolved on a copy: the document of the file stays as read, and the elements below come from the copy.
-        bool referenced = ReferenceResolver.HasReferences(root);
-        var content = referenced ? ReferenceResolver.Resolve(root, options.MaxReferenceExpansion, options.MaxXmlDepth) : root;
 
         var budget = new ReadBudget(options.MaxTotalDecodedBytes);
         var file = new XisfFile();
@@ -183,6 +219,19 @@ internal static class XisfReader
             root.Attributes().Where(a => a.IsNamespaceDeclaration)
                 .ToDictionary(a => a.Name.NamespaceName == "" ? "" : a.Name.LocalName, a => a.Value, StringComparer.Ordinal),
             document);
+
+        // The signature, before anything of the header is interpreted: a file that must be signed is refused before its blocks are read.
+        var signatures = xml.After.Concat(root.Elements().Where(SignatureAlgorithms.IsSignature)).ToList();
+        if (signatures.Count > 0) file.SetSignature(header.AsMemory(0, xml.End), options, signatures);
+        if (options.RequireValidSignature)
+        {
+            var result = file.VerifySignature(options.SignatureVerification);
+            if (!result.IsValid) throw new XisfSignatureException(result);
+        }
+
+        // The References are resolved on a copy: the document of the file stays as read, and the elements below come from the copy.
+        bool referenced = ReferenceResolver.HasReferences(root);
+        var content = referenced ? ReferenceResolver.Resolve(root, options.MaxReferenceExpansion, options.MaxXmlDepth) : root;
 
         var pending = new List<PropertyCodec.Pending>();
         var blocks = new List<OptionalElements.PendingBlock>();
@@ -202,6 +251,10 @@ internal static class XisfReader
             {
                 foreach (var child in element.Elements().Where(e => XisfNames.Is(e, "Property")))
                     pending.Add(PropertyCodec.Parse(child, "Metadata", source, resources, options, budget, attachments, file.Metadata.AddRaw));
+            }
+            else if (SignatureAlgorithms.IsSignature(element))
+            {
+                // An enveloped signature: it signs this header only, and is not written back.
             }
             else
             {

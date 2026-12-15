@@ -38,6 +38,7 @@ After `Dispose`, the images of a file opened with `Open` cannot read their pixel
 | `Metadata` | The properties of the `Metadata` element: `XISF:CreationTime`, `XISF:CreatorApplication`... |
 | `UnknownElements` | The children of the root that this version does not interpret. They are written back as they were, with their data blocks. A `Reference` is not one of them: see [References](#references). |
 | `HeaderSize`, `HeaderComments`, `Namespaces`, `HeaderDocument` | The XML header as read: its size in bytes, its comments, its namespace declarations, and the whole document. |
+| `Signature` | The XML signature of the header, or null; `VerifySignature()` checks it. See [Signatures](signatures.md). |
 
 ```csharp
 using var file = XisfFile.Open("masterLight.xisf");
@@ -170,6 +171,7 @@ using var file = XisfFile.Open(path, careful);
 | A feature not supported yet: a codec that XISF 1.0 does not define | `NotSupportedException` |
 | A mistake of the calling code: a wrong type of pixel, a channel out of range | `ArgumentException`, `InvalidOperationException` |
 | Something at the path of a `CreateNew` save | `XisfFileExistsException` (an `IOException`) |
+| A read with `RequireValidSignature` of a file whose signature is not valid | `XisfSignatureException` (an `XisfException`), with the verification in `Result` |
 
 A damaged or hostile file fails with an `XisfException` or a `NotSupportedException`, never with an index, overflow or out-of-memory error. The XML header is parsed with DTDs prohibited and no external resolution, so entity expansion and external entities are refused, and elements nested deeper than `MaxXmlDepth` are refused before a tree is built. Positions and sizes, 64-bit unsigned in the specification, are checked against the length of the file before any read. A compressed block that announces more bytes than its codec can produce from its data (about 1032 times for zlib) is refused before its output is allocated.
 

@@ -22,4 +22,5 @@ dotnet add package Eleris.XisfNet
 * [Properties](properties.md): every property type, and the metadata
 * [Compression](compression.md)
 * [Distributed units](distributed.md): header files (`.xish`), data blocks files (`.xisb`), safe paths and URLs
+* [Signatures](signatures.md): detect, verify and write XML signatures of the header
 * [Compatibility](compatibility.md): what is checked against other implementations

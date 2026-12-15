@@ -30,4 +30,5 @@ nav:
     - Properties: properties.md
     - Compression: compression.md
     - Distributed units: distributed.md
+    - Signatures: signatures.md
   - Compatibility: compatibility.md

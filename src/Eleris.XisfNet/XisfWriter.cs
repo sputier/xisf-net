@@ -6,6 +6,7 @@ using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using Eleris.XisfNet.Blocks;
+using Eleris.XisfNet.Signatures;
 
 namespace Eleris.XisfNet;
 
@@ -273,6 +274,7 @@ internal static class XisfWriter
             new XAttribute("version", XisfNames.Version),
             new XAttribute(XNamespace.Xmlns + "xsi", XisfNames.SchemaInstanceNamespace),
             new XAttribute(xsi + "schemaLocation", XisfNames.SchemaLocation));
+        if (options.Signing is not null) root.SetAttributeValue("id", options.Signing.RootId);
         var document = new XDocument(new XComment(Comment), root);
 
         foreach (var image in file.Images)
@@ -539,7 +541,7 @@ internal static class XisfWriter
                 offset = checked(block.Position + block.Size);
                 block.Element.SetAttributeValue("location", FormattableString.Invariant($"attachment:{block.Position}:{block.Size}"));
             }
-            byte[] header = Serialize(plan.Document);
+            byte[] header = SignedHeader(plan, options);
             if (header.Length <= headerLength) return header;
             headerLength = header.Length;
         }
@@ -573,7 +575,14 @@ internal static class XisfWriter
             block.Element.SetAttributeValue("location", FormattableString.Invariant($"path({ExternalPaths.HeaderDirectory}/{blocksFileName}):{id:x}"));
             entries.Add((id, block.Position, block.Size, block.UncompressedSize));
         }
-        return (Serialize(plan.Document), BlocksFile.Header(entries));
+        return (SignedHeader(plan, options), BlocksFile.Header(entries));
+    }
+
+    /// <summary>The header, followed by its signature when the options ask for one.</summary>
+    private static byte[] SignedHeader(Plan plan, XisfWriteOptions options)
+    {
+        byte[] header = Serialize(plan.Document);
+        return options.Signing is null ? header : [.. header, .. SignatureWriter.Sign(header, options.Signing)];
     }
 
     private static long Align(long offset, XisfWriteOptions options) =>
