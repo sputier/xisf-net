@@ -671,7 +671,7 @@ public class OptionalElementTests
     {
         byte[] data = Profile(5000);
         using var file = ReadWith(
-            "<ICCProfile location=\"attachment:4096:5000\" compression=\"lz4:9000\"/>"
+            "<ICCProfile location=\"attachment:4096:5000\" compression=\"lzma:9000\"/>"
             + "<Thumbnail geometry=\"2:2:1\" sampleFormat=\"UInt8\" location=\"attachment:12288:10\" compression=\"foo:4\"/>",
             null, (4096, data), (12288, new byte[10]));
         var image = file.Images[0];
