@@ -169,7 +169,8 @@ public class DistributedTests
         var file = Sample();
         // The second image overrides the compression of the file: stored as it is.
         file.Images[1].Compression = XisfCompression.None;
-        var options = new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1, Compression: new XisfCompression(codec, Shuffle: shuffle));
+        // Nothing inline: well compressed, the pixels would fit in the header.
+        var options = new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1, MaxInlineBlockSize: 0, Compression: new XisfCompression(codec, Shuffle: shuffle));
         await file.SaveDistributedAsync(folder.File("z.xish"), options);
 
         var root = XDocument.Parse(Raw.HeaderOf(File.ReadAllBytes(folder.File("z.xish")))).Root!;
@@ -182,7 +183,8 @@ public class DistributedTests
         Assert.StartsWith("path(@header_dir/z.xisb):", (string?)images[1].Attribute("location"));
 
         byte[] xisb = File.ReadAllBytes(folder.File("z.xisb"));
-        var uncompressed = Enumerable.Range(0, 3).Select(i => (long)BinaryPrimitives.ReadUInt64LittleEndian(xisb.AsSpan(32 + 40 * i + 24))).ToList();
+        int count = (int)BinaryPrimitives.ReadUInt32LittleEndian(xisb.AsSpan(16));
+        var uncompressed = Enumerable.Range(0, count).Select(i => (long)BinaryPrimitives.ReadUInt64LittleEndian(xisb.AsSpan(32 + 40 * i + 24))).ToList();
         Assert.Contains(12000L, uncompressed);
         Assert.Contains(0L, uncompressed);
 
