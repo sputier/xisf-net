@@ -35,6 +35,20 @@ XISFNET_PYTHON=.venv/bin/python dotnet test tests/Eleris.XisfNet.Tests -c Releas
 * The Python side is `Interop/xisf_interop.py`. When the packages are updated (dependabot proposes it), change the versions in
   `Interop/requirements.txt` and in [docs/compatibility.md](docs/compatibility.md) together.
 
+### Fuzzing
+
+`tests/Eleris.XisfNet.Fuzzing` is the fuzzer of the reader. A short, deterministic campaign of it runs with the tests (`FuzzingTests`);
+`XISFNET_FUZZ_INPUTS=20000` makes it longer. A change of the reader is worth a long campaign on all the cores:
+
+```shell
+dotnet build tests/Eleris.XisfNet.Fuzzing -c Release
+tests/Eleris.XisfNet.Fuzzing/bin/Release/net10.0/Eleris.XisfNet.Fuzzing campaign --out fuzz --minutes 120
+```
+
+Each distinct finding lands in `fuzz/findings/<kind>-<hash>`, with its input. `minimize <folder>` shrinks the input and `repro <folder>`
+runs it again. A fixed finding adds its minimised input to `Corpus/regressions` and a test that names the bug. The seeds of the Python
+implementation are written by `python_seeds.py`. See [Reliability and limits](docs/reliability.md#fuzzing).
+
 ## What a pull request needs
 
 * **Tests.** A change is finished when automated tests for it pass. A bug fix comes with a test that fails without it. For a

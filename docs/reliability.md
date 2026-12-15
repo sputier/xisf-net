@@ -1,0 +1,89 @@
+# Reliability and limits
+
+This page says what the library guarantees when it reads a file it does not control, which limits protect the program that reads it, and how the reader is tested against damaged and hostile files.
+
+## Errors
+
+A damaged or hostile file fails with an `XisfException` or one of its subclasses, and with nothing else:
+
+| Situation | Exception |
+| --- | --- |
+| A file that is not valid XISF: bad signature, truncated file, invalid XML, a block outside the file or overlapping another, inconsistent attributes | `XisfException` |
+| A block whose checksum does not match | `XisfChecksumException` |
+| Compressed data that does not decompress | `XisfCompressionException` |
+| A size beyond a limit of the reading options | `XisfLimitExceededException`, with the name of the limit in `LimitName` |
+| A block of a distributed unit that cannot be reached: a path refused, a missing file, a URL without resolver | `XisfExternalBlockException`, with the path or URL in `Reference` |
+
+Two other exceptions come from what a file holds without it being damaged:
+
+- `NotSupportedException` when the pixels of a block compressed with a codec that XISF 1.0 does not define are read. The file is read; only that block is unavailable.
+- `NotSupportedException` when an image of more than 2 GB is read whole with `ReadPixels` or loaded by `Read`: read it by rows, from a file opened with `Open`. With the default `MaxPixelCount`, an image holds at most 2 147 483 591 samples, which is more than an array holds when the samples are larger than a byte.
+
+The other exceptions are mistakes of the calling code or real problems of the system: `ArgumentException` (a channel or rows outside the image, a destination too small, a stream that cannot seek given to `Open`), `InvalidOperationException` (pixels read as the wrong type), `ObjectDisposedException` (pixels read after `Dispose`), `OperationCanceledException` (a cancelled token), and `IOException` (a file that cannot be opened by `Open`, `Read` or a save; a stream that fails). An `IndexOutOfRangeException`, an `OverflowException`, a `NullReferenceException`, an `OutOfMemoryException` or a hang caused by a file is a bug: please report it as [SECURITY.md](https://github.com/sputier/xisf-net/blob/main/SECURITY.md) explains.
+
+The messages quote the file: an attribute value, a name, a digest. A message is at most 1024 characters, shortened in the middle, and its control characters are written as `\uXXXX`, so that a file cannot flood a log or forge lines in it. The `NotSupportedException` of an unknown codec is shortened the same way. The whole value of a refused path or URL stays in `XisfExternalBlockException.Reference`.
+
+## Limits for untrusted files
+
+The defaults of `XisfReadOptions` suit files that you trust. For files you do not control, lower the limits to what your application needs, as in [Reading options](files.md#reading-options). Every size that a file announces is checked against them before anything is allocated for it.
+
+| Limit | Default | Protects against | Value used by the fuzzer |
+| --- | --- | --- | --- |
+| `MaxHeaderSize` | 16 MiB | A huge XML header | 1 MiB |
+| `MaxXmlDepth` | 256 | Deep nesting, refused before a tree is built | 64 |
+| `MaxReferenceExpansion` | 64 Mi characters | `Reference` elements that copy a large element many times | 1 Mi |
+| `MaxBlockSize` | 2 147 483 591 bytes | A block, compressed or not, held in memory at once; a decompression bomb | 4 MiB |
+| `MaxPixelCount` | 2 147 483 591 samples | An image that declares more samples than wanted | 1 Mi |
+| `MaxTotalDecodedBytes` | 4 GiB | Many blocks, each within the limits, loaded together | 16 MiB |
+| `MaxInputBytes` | 2 147 483 591 bytes | A stream that cannot seek, copied into memory by `Read` | 8 MiB |
+| `MaxBlockIndexElements` | 65536 | A block index of a data blocks file with millions of nodes or elements | 1024 |
+| `MaxExternalResources` | 256 | A header that points to thousands of files: the handles of the process | 8 |
+
+## Memory and time
+
+- `Open` reads the header, resolves its references and loads the values of the properties. It allocates about 10 to 20 times the size of the header for the XML tree, plus the property values, which count against `MaxTotalDecodedBytes`. The pixels are read when asked for.
+- Each read of pixels (`ReadPixels`, `ReadChannel`, `ReadRows`...) allocates its result, and a compressed block is decompressed whole first, within `MaxBlockSize`. A compressed block that announces more bytes than its codec can produce from its data is refused before its output is allocated: a few bytes cannot ask for gigabytes. Within `MaxBlockSize`, a small block can still decompress to that much, which the format allows: lower `MaxBlockSize` for files you do not control.
+- `Read` loads every block, all counted against `MaxTotalDecodedBytes`.
+- The work is linear in the size of the header and of the blocks: there is no step whose cost grows faster with what a file announces. The block index of a data blocks file is read once per file; a node list that loops is refused.
+
+With the limits of the fuzzer above, no input made the library allocate more than DEPTH_MAX_ALLOC MiB in total, through every reading API, the save and the second reading; the slowest input took DEPTH_MAX_MS ms.
+
+## Distributed units
+
+A distributed unit is a header file (`.xish`) whose blocks are in other files (`path(...)`) or resources (`url(...)`). The header is untrusted:
+
+- A `path(...)` location is read only when, written out in full and with its links followed, it is inside the directory of the header or one of `AllowedBlockDirectories`. A path that goes up (`..`), an absolute path elsewhere, a network path, a device path (`\\.\`, `\\?\`), a reserved name of Windows (`CON`, `NUL`...), an alternate data stream or a link (symbolic link, junction) that leads out is refused with an `XisfExternalBlockException`, before the file is opened. A header read from a stream has no directory: its paths are refused unless `AllowedBlockDirectories` allows them.
+- A `url(...)` location is fetched only through `UrlResolver`, which never receives a `file:` URI; without a resolver, the block is unavailable. The URI comes from the file: check its scheme and host before fetching it.
+- External files are opened lazily, read-only, at most `MaxExternalResources` at a time, and closed with the file. Reading never creates, changes or deletes a file; only the saves write, through a temporary file next to the target.
+
+See [Distributed units](distributed.md) for the details.
+
+## Fuzzing
+
+The reader is fuzzed by a structure-aware fuzzer, in `tests/Eleris.XisfNet.Fuzzing`:
+
+- **Seeds**: valid units that cover the format, written by the library (every sample format and storage, every codec with and without byte shuffling, every checksum, properties of every type inline and attached, every optional element, distributed units with one or several index nodes), written by hand where the writer does not produce a construct (embedded blocks, sub-blocks, big-endian data, references, unknown elements), written by the reference Python implementation (`python_seeds.py`), and the minimised inputs of past findings (`Corpus/regressions`).
+- **Mutations**: at the level of the XML header (attribute values chosen for each attribute: huge, negative, NaN and overflowing numbers, geometries, sample formats, locations with paths and URLs that try to leave the unit, compression and sub-block lists, checksums, `uid`/`ref` graphs with cycles, duplicates and expansion bombs, deep nesting, DTDs and entities, other encodings, byte order marks, invalid UTF-8), at the level of the binary layout (header length, reserved field, the bytes of the attached blocks and compressed streams, the nodes and elements of the block index of data blocks files, the files of a unit), and at the level of bytes (flips, insertions, deletions, truncations, splices).
+- **Every API**: each input is opened (`Open`, `OpenAsync`, from a path and from a stream) and read whole (`Read`, `ReadAsync`, from a stream that cannot seek too), and every image goes through `ReadPixels` in both storages, `ReadChannel`, `ReadRows`, their asynchronous versions, its properties, FITS keywords, optional elements, thumbnail and ICC profile; what was read is saved, monolithic and distributed, and read again.
+- **Oracle**: only the exceptions above may escape, with bounded messages; each input finishes within 30 s; the bytes it allocates stay within a budget derived from the limits; the files outside the unit are locked, so that an attempt to open one shows up, and no file is created, changed or deleted; `ReadPixels`, `ReadChannel`, `ReadRows` and both storages agree; a file that was read and saved reads back with the same pixels and properties.
+
+A short campaign with fixed seeds runs with the tests (`FuzzingTests`, under a minute; `XISFNET_FUZZ_INPUTS` makes it longer). A long one runs on all the cores:
+
+```shell
+dotnet build tests/Eleris.XisfNet.Fuzzing -c Release
+tests/Eleris.XisfNet.Fuzzing/bin/Release/net10.0/Eleris.XisfNet.Fuzzing campaign --out fuzz --minutes 240
+tests/Eleris.XisfNet.Fuzzing/bin/Release/net10.0/Eleris.XisfNet.Fuzzing minimize fuzz/findings/<finding>
+tests/Eleris.XisfNet.Fuzzing/bin/Release/net10.0/Eleris.XisfNet.Fuzzing repro fuzz/findings/<finding>/minimized
+```
+
+Each worker process has a seed of its own, and the input `i` of a seed depends on nothing else: a finding, a hang or a crash is reproduced from its two numbers. A worker that hangs or dies is restarted after the input that stopped it, which is recorded.
+
+FUZZ_RESULTS
+
+## Known limits
+
+- An array holds at most about 2 GB: an image larger than that is read by rows, from a file opened with `Open`; `Read` cannot load it.
+- The XML header is held in memory as a tree; `MaxHeaderSize` bounds it.
+- A file that respects the limits can still take as much memory as they allow: with the defaults, a compressed block of a few megabytes can decompress to 2 GB. Choose the limits for the files you read.
+- The library does not check what the `UrlResolver` returns beyond reading it as a stream; the URLs it is given come from the file.
+- The writer is tested by the round trip of the fuzzer, not fuzzed itself: it writes what the program gives it.

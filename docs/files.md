@@ -47,7 +47,7 @@ Console.WriteLine(file.HeaderComments[0]);                                   // 
 Console.WriteLine(file.Metadata.Get<string>("XISF:CreatorApplication"));    // PixInsight 1.9.3
 ```
 
-Elements and attributes that the library does not know never make it fail: they are kept, in `UnknownElements` of the file and of each image, and written back. An attached block of an unknown element is copied to its new place; one whose location cannot be read is dropped with its element when the file is saved.
+Elements and attributes that the library does not know never make it fail: they are kept, in `UnknownElements` of the file and of each image, and written back. An attached block of an unknown element is copied to its new place; one whose location cannot be read is dropped when the file is saved, with the whole unknown element that holds it: what would be left of the element could be read as something else.
 
 ## References
 
@@ -176,4 +176,4 @@ using var file = XisfFile.Open(path, careful);
 
 A damaged or hostile file fails with an `XisfException` or a `NotSupportedException`, never with an index, overflow or out-of-memory error. The XML header is parsed with DTDs prohibited and no external resolution, so entity expansion and external entities are refused, and elements nested deeper than `MaxXmlDepth` are refused as soon as the parser reaches them, before anything walks the tree. Positions and sizes, 64-bit unsigned in the specification, are checked against the length of the file before any read. A compressed block that announces more bytes than its codec can produce from its data (about 1032 times for zlib) is refused before its output is allocated.
 
-All the blocks that a reading holds in memory count against `MaxTotalDecodedBytes`, so a small file cannot make `Read` allocate more than that, whatever it announces. For files you do not control, lower it with `MaxBlockSize` and `MaxPixelCount`.
+All the blocks that a reading holds in memory count against `MaxTotalDecodedBytes`, so a small file cannot make `Read` allocate more than that, whatever it announces. For files you do not control, lower it with `MaxBlockSize` and `MaxPixelCount`. [Reliability and limits](reliability.md) gives the guarantees in full, and how the reader is fuzzed.

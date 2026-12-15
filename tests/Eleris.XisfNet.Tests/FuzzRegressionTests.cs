@@ -1,0 +1,115 @@
+using System.Text;
+
+namespace Eleris.XisfNet.Tests;
+
+/// <summary>
+/// Issue #29: the bugs found by the fuzzer, each with the smallest file that showed it. The minimised inputs themselves are in
+/// tests/Eleris.XisfNet.Fuzzing/Corpus/regressions and run with FuzzingTests.
+/// </summary>
+public class FuzzRegressionTests
+{
+    [Fact]
+    public void A_message_that_quotes_a_huge_value_is_shortened_in_the_middle()
+    {
+        string format = "A" + new string('x', 100_000) + "Z";
+        var e = Assert.Throws<XisfException>(() => Raw.Read(Raw.File($"<Image geometry=\"1:1\" sampleFormat=\"{format}\" location=\"inline:hex\">00</Image>")));
+        Assert.True(e.Message.Length <= XisfException.MaxMessageLength, $"{e.Message.Length} characters");
+        Assert.StartsWith("Image 0: the sample format 'Axxx", e.Message);
+        Assert.EndsWith("xxZ' is not a format of XISF 1.0.", e.Message);
+        Assert.Contains("characters ...]", e.Message);
+    }
+
+    [Fact]
+    public void A_message_cannot_forge_lines_in_a_log()
+    {
+        var e = Assert.Throws<XisfException>(() => Raw.Read(Raw.File(
+            "<Image geometry=\"1:1\" sampleFormat=\"UInt8&#xA;ERROR forged line&#xD;\" location=\"inline:hex\">00</Image>")));
+        Assert.DoesNotContain('\n', e.Message);
+        Assert.DoesNotContain('\r', e.Message);
+        Assert.Contains("UInt8\\u000aERROR forged line\\u000d", e.Message);
+    }
+
+    [Fact]
+    public void The_subclasses_bound_their_messages_too()
+    {
+        var limit = new XisfLimitExceededException(new string('m', 5000), "MaxHeaderSize");
+        Assert.True(limit.Message.Length <= XisfException.MaxMessageLength);
+        Assert.Equal("MaxHeaderSize", limit.LimitName);
+        var external = new XisfExternalBlockException("a\nb", "path(x)");
+        Assert.Equal("a\\u000ab", external.Message);
+        Assert.Equal("short message", new XisfException("short message").Message);
+    }
+
+    [Fact]
+    public void A_stray_Data_element_does_not_hide_the_block_written_for_an_embedded_image()
+    {
+        // The pixels are attached; the Data child means nothing there and is kept as an unknown element. Saved with the pixels small enough
+        // to be embedded, the writer adds the Data element of the block: the stray one must not be read in its place.
+        byte[] pixels = Enumerable.Range(0, 25).Select(i => (byte)i).ToArray();
+        byte[] bytes = Raw.File("<Image geometry=\"5:5:1\" sampleFormat=\"UInt8\" location=\"attachment:4096:25\"><Data encoding=\"Base64\"/></Image>", (4096, pixels));
+        using var file = Raw.Read(bytes);
+        Assert.Single(file.Images[0].UnknownElements);
+
+        byte[] saved = Raw.Save(file, new XisfWriteOptions(MaxInlineBlockSize: 256));
+        Assert.Contains("location=\"embedded\"", Raw.HeaderOf(saved));
+        using var again = Raw.Read(saved);
+        Assert.Equal(pixels, again.Images[0].ReadPixels<byte>());
+    }
+
+    [Fact]
+    public void An_unknown_element_whose_block_cannot_be_read_is_left_out_whole()
+    {
+        // The Thumbnail is unknown because of its child, whose block is beyond the end of the file. Leaving out only the child would write
+        // a Thumbnail that the reader then validates, and refuses (its sample format is not one of a thumbnail).
+        byte[] bytes = Raw.File(
+            "<Image geometry=\"2:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">0102"
+            + "<Thumbnail geometry=\"2:1:1\" sampleFormat=\"Int16\"><ICCProfile location=\"attachment:4096:1000000\"/></Thumbnail></Image>");
+        using var file = Raw.Read(bytes);
+        Assert.Equal("Thumbnail", Assert.Single(file.Images[0].UnknownElements).Name.LocalName);
+
+        using var again = Raw.RoundTrip(file);
+        Assert.Empty(again.Images[0].UnknownElements);
+        Assert.Null(again.Images[0].Thumbnail);
+        Assert.Equal(new byte[] { 1, 2 }, again.Images[0].ReadPixels<byte>());
+    }
+
+    [Fact]
+    public void A_second_optional_element_is_not_typed_when_the_first_cannot_be()
+    {
+        // Saved as a distributed unit, the typed profile goes to the data blocks file, and is not interpreted when read back: the second
+        // profile, which the first reading kept unknown, must not take its place (here it would be refused, its encoding is wrong).
+        using var folder = new TempFolder();
+        byte[] bytes = Raw.File(
+            "<Image geometry=\"1:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">07"
+            + "<ICCProfile location=\"inline:base64\">AAECAwQFBgc=</ICCProfile><ICCProfile location=\"inline:base6\">AAECAw==</ICCProfile></Image>");
+        using var file = Raw.Read(bytes);
+        Assert.Equal(8, file.Images[0].IccProfile!.Length);
+        Assert.Single(file.Images[0].UnknownElements);
+
+        file.SaveDistributed(folder.File("unit.xish"), new XisfWriteOptions(MaxInlineBlockSize: 0));
+        using var again = XisfFile.Read(folder.File("unit.xish"));
+        Assert.Null(again.Images[0].IccProfile);
+        Assert.Equal(2, again.Images[0].UnknownElements.Count);
+
+        // The same rule in a single file: a first profile with a codec this version cannot decode keeps the second one unknown too.
+        using var unknownCodec = Raw.Read(Raw.File(
+            "<Image geometry=\"1:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">07"
+            + "<ICCProfile location=\"attachment:4096:4\" compression=\"lzma:9\"/><ICCProfile location=\"inline:base64\">AAECAw==</ICCProfile></Image>",
+            (4096, new byte[4])));
+        Assert.Null(unknownCodec.Images[0].IccProfile);
+        Assert.Equal(2, unknownCodec.Images[0].UnknownElements.Count);
+    }
+
+    [Fact]
+    public void An_unknown_element_whose_blocks_can_be_read_is_written_back_with_them()
+    {
+        byte[] block = Encoding.ASCII.GetBytes("unknown block");
+        byte[] bytes = Raw.File(
+            "<Image geometry=\"1:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">07"
+            + $"<x:Extra xmlns:x=\"urn:x\"><x:Part location=\"attachment:4096:{block.Length}\"/></x:Extra></Image>", (4096, block));
+        using var again = Raw.RoundTrip(Raw.Read(bytes), new XisfWriteOptions(MaxInlineBlockSize: 0));
+        var part = Assert.Single(again.Images[0].UnknownElements).Elements().Single();
+        string[] location = ((string)part.Attribute("location")!).Split(':');
+        Assert.Equal("attachment", location[0]);
+    }
+}

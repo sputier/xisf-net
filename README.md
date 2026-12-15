@@ -50,6 +50,7 @@ mkdocs build --strict           # the site, in site/
 |---|---|
 | `src/Eleris.XisfNet` | the library |
 | `tests/Eleris.XisfNet.Tests` | xUnit tests |
+| `tests/Eleris.XisfNet.Fuzzing` | the fuzzer of the reader, its seeds and the minimised inputs of past findings (see [Reliability](docs/reliability.md#fuzzing)) |
 | `docs/` | the documentation |
 | `tools/` | Python scripts: `check_docs.py` (Markdown checks), `changelog_notes.py` and `verify_package.py` (release) |
 

@@ -4,6 +4,9 @@
 
 # Binary files: never converted.
 *.xisf binary
+*.xish binary
+*.xisb binary
+*.raw binary
 *.png binary
 *.gz binary
 *.zst binary

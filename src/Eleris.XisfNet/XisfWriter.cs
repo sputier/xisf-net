@@ -459,32 +459,26 @@ internal static class XisfWriter
 
     /// <summary>
     /// Copies an element that the library does not interpret. Its attached blocks, and those of its descendants, are written again at
-    /// their new place; an attached block that could not be read from the file cannot be: its element is left out.
+    /// their new place; an attached block that could not be read from the file cannot be: the whole element is left out, since what would
+    /// be left of it could be read as something else (a Thumbnail without the child that made it unknown is then validated as one).
     /// </summary>
     private static XElement? CloneUnknown(XElement original, Dictionary<XElement, StoredBlock> stored, List<Block> blocks)
     {
         var clone = new XElement(original);
         var originals = original.DescendantsAndSelf().ToList();
         var clones = clone.DescendantsAndSelf().ToList();
-        var removed = new List<XElement>();
         var planned = new List<Block>();
         for (int i = 0; i < originals.Count; i++)
         {
             string? location = (string?)originals[i].Attribute("location");
             if (location is null || !location.TrimStart().StartsWith("attachment", StringComparison.Ordinal)) continue;
-            if (!stored.TryGetValue(originals[i], out var block))
-            {
-                removed.Add(clones[i]);
-                continue;
-            }
+            if (!stored.TryGetValue(originals[i], out var block)) return null;
             // The bytes are copied as they are stored: compressed or not, in their byte order. Their attributes are written again.
             foreach (string name in PropertyCodec.BlockAttributes)
                 clones[i].Attribute(name)?.Remove();
             planned.Add(new Block(clones[i]) { Unknown = block });
         }
-        if (removed.Contains(clone)) return null;
-        foreach (var e in removed) e.Remove();
-        blocks.AddRange(planned.Where(b => b.Element == clone || b.Element.Ancestors().Contains(clone)));
+        blocks.AddRange(planned);
         return clone;
     }
 
@@ -681,6 +675,8 @@ internal static class XisfWriter
                 string text = Convert.ToBase64String(block.Data);
                 if (e.HasElements || XisfNames.Is(e, "Image") || XisfNames.Is(e, "Thumbnail"))
                 {
+                    // A Data element read with the element, where it meant nothing (its block was not embedded), would be taken for this one.
+                    e.Elements(XisfNames.Ns + "Data").Remove();
                     e.SetAttributeValue("location", "embedded");
                     var data = new XElement(XisfNames.Ns + "Data", new XAttribute("encoding", "base64"));
                     if (compression is { } c)

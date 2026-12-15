@@ -7,13 +7,36 @@ namespace Eleris.XisfNet;
 public class XisfException : Exception
 {
     /// <summary>Creates the exception with a message.</summary>
-    /// <param name="message">The message that describes the error.</param>
-    public XisfException(string message) : base(message) { }
+    /// <param name="message">The message that describes the error. A message longer than 1024 characters is shortened in the middle,
+    /// and its control characters are escaped.</param>
+    public XisfException(string message) : base(Bounded(message)) { }
 
     /// <summary>Creates the exception with a message and the exception that caused it.</summary>
-    /// <param name="message">The message that describes the error.</param>
+    /// <param name="message">The message that describes the error, shortened and escaped as by <see cref="XisfException(string)"/>.</param>
     /// <param name="innerException">The exception that caused this one.</param>
-    public XisfException(string message, Exception innerException) : base(message, innerException) { }
+    public XisfException(string message, Exception innerException) : base(Bounded(message), innerException) { }
+
+    /// <summary>The longest message, in characters.</summary>
+    internal const int MaxMessageLength = 1024;
+
+    /// <summary>
+    /// The messages quote the file (an attribute value, an element name, a digest): a hostile file must not flood a log through them, nor
+    /// forge lines in it. A long message keeps its start and its end, where what went wrong is said; control characters are written as
+    /// <c>\uXXXX</c>.
+    /// </summary>
+    internal static string Bounded(string message)
+    {
+        if (message is null || (message.Length <= MaxMessageLength && !message.Any(char.IsControl))) return message!;
+        var text = new System.Text.StringBuilder(message.Length);
+        foreach (char c in message)
+        {
+            if (char.IsControl(c)) text.Append($"\\u{(int)c:x4}");
+            else text.Append(c);
+        }
+        if (text.Length <= MaxMessageLength) return text.ToString();
+        const int head = 640, tail = 320;
+        return $"{text.ToString(0, head)} [... {text.Length - head - tail} characters ...] {text.ToString(text.Length - tail, tail)}";
+    }
 }
 
 /// <summary>Thrown when the checksum of a data block does not match its content: the file is damaged.</summary>

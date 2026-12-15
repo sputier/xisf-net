@@ -102,9 +102,10 @@ internal sealed class BlockCompression
     /// <summary>Throws the <see cref="NotSupportedException"/> that says why the block cannot be decompressed.</summary>
     public void ThrowUnavailable(string context)
     {
+        // The codec comes from the file: its name is shortened and escaped as in the messages of XisfException.
         if (UncompressedSize < 0)
-            throw new NotSupportedException($"{context}: the compression codec '{Codec}' is not a codec of XISF 1.0.");
-        throw new NotSupportedException($"{context}: the compression codec '{Codec}' is not supported by this version of the library.");
+            throw new NotSupportedException(XisfException.Bounded($"{context}: the compression codec '{Codec}' is not a codec of XISF 1.0."));
+        throw new NotSupportedException(XisfException.Bounded($"{context}: the compression codec '{Codec}' is not supported by this version of the library."));
     }
 
     /// <summary>The size above which the writer splits a block into sub-blocks: 1 GiB, below the input limit of every codec.</summary>
