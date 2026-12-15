@@ -177,4 +177,29 @@ public class ReferenceTests
         Assert.Equal(2, file.Properties.Count);
         Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Read(Raw.File(""), new XisfReadOptions { MaxReferenceExpansion = -1 }));
     }
+
+    [Fact]
+    public void A_property_referenced_twice_in_one_image_does_not_crash_the_reader()
+    {
+        byte[] bytes = Raw.File(Image("<Property id=\"P\" type=\"String\" value=\"x\" uid=\"p\"/><Reference ref=\"p\"/><Reference ref=\"p\"/>"));
+        try
+        {
+            using var file = Raw.Read(bytes);
+            Assert.NotEmpty(file.Images[0].Properties);
+        }
+        catch (XisfException)
+        {
+            // A refusal that names the problem is acceptable; anything else is not.
+        }
+    }
+
+    [Fact]
+    public void Unrelated_blocks_at_the_same_place_stay_refused_even_with_references()
+    {
+        byte[] bytes = Raw.File(
+            "<Property id=\"A\" type=\"UI8Vector\" length=\"4\" location=\"attachment:2048:4\" uid=\"a\"/><Reference ref=\"a\"/>"
+            + "<Property id=\"B\" type=\"UI8Vector\" length=\"4\" location=\"attachment:2048:4\" checksum=\"sha-1:da39a3ee5e6b4b0d3255bfef95601890afd80709\"/>",
+            (2048, new byte[8]));
+        Assert.Throws<XisfException>(() => Raw.Read(bytes));
+    }
 }

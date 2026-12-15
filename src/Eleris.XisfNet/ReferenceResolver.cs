@@ -77,11 +77,19 @@ internal static class ReferenceResolver
             }
         }
 
+        /// <summary>The weight of the attributes of an element: a fixed part each (an attribute object is not free), and their text.</summary>
+        private static long AttributeWeight(XElement element)
+        {
+            long weight = 0;
+            foreach (var a in element.Attributes()) weight += 32 + a.Name.LocalName.Length + a.Value.Length;
+            return weight;
+        }
+
         private XElement CopyElement(XElement original, List<string> chain, int depth, bool inCopy)
         {
             if (depth > maxDepth)
                 throw new XisfLimitExceededException($"Resolving the References nests elements deeper than MaxXmlDepth ({maxDepth}) levels.", nameof(XisfReadOptions.MaxXmlDepth));
-            if (inCopy) Charge(ElementWeight + original.Attributes().Sum(a => a.Name.LocalName.Length + a.Value.Length));
+            if (inCopy) Charge(ElementWeight + AttributeWeight(original));
             var copy = new XElement(original.Name, original.Attributes().Where(a => !inCopy || !IsUid(a)).Select(a => new XAttribute(a)));
             Fill(copy, original, chain, depth, inCopy);
             return copy;

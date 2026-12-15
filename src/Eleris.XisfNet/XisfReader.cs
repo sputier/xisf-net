@@ -375,7 +375,8 @@ internal static class XisfReader
         for (int i = 1; i < sorted.Count; i++)
         {
             var previous = sorted[i - 1].Info;
-            if (allowShared && sorted[i].Info.Position == previous.Position && sorted[i].Info.Size == previous.Size) continue;
+            if (allowShared && sorted[i].Info.Position == previous.Position && sorted[i].Info.Size == previous.Size
+                && sorted[i].Info.Compression == previous.Compression && sorted[i].Info.Checksum == previous.Checksum) continue;
             if (sorted[i].Info.Position < previous.Position + previous.Size)
                 throw new XisfException($"{sorted[i].Context}: the attached block at {sorted[i].Info.Position} overlaps the block of {sorted[i - 1].Context} ({previous.Position} to {previous.Position + previous.Size}).");
         }
