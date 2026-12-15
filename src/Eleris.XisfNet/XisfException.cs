@@ -60,6 +60,35 @@ public sealed class XisfLimitExceededException : XisfException
 }
 
 /// <summary>
+/// Thrown when the data block of a distributed unit, in another file (<c>location="path(...)"</c>) or another resource
+/// (<c>location="url(...)"</c>), cannot be reached: a path that leads outside the directories allowed by
+/// <see cref="XisfReadOptions.AllowedBlockDirectories"/>, a URL without <see cref="XisfReadOptions.UrlResolver"/>, a file that does not
+/// exist or cannot be opened. The header of the unit was read; only the blocks that need the resource are unavailable.
+/// </summary>
+public sealed class XisfExternalBlockException : XisfException
+{
+    /// <summary>Creates the exception for a reference.</summary>
+    /// <param name="message">The message that describes the error.</param>
+    /// <param name="reference">The path or URL of the <c>location</c> attribute, as written.</param>
+    public XisfExternalBlockException(string message, string reference) : base(message)
+    {
+        Reference = reference;
+    }
+
+    /// <summary>Creates the exception for a reference, with the exception that caused it.</summary>
+    /// <param name="message">The message that describes the error.</param>
+    /// <param name="reference">The path or URL of the <c>location</c> attribute, as written.</param>
+    /// <param name="innerException">The exception that caused this one.</param>
+    public XisfExternalBlockException(string message, string reference, Exception innerException) : base(message, innerException)
+    {
+        Reference = reference;
+    }
+
+    /// <summary>The path or URL of the <c>location</c> attribute, as written in the header.</summary>
+    public string Reference { get; }
+}
+
+/// <summary>
 /// Thrown by a save in <see cref="XisfSaveMode.CreateNew"/> mode when something already exists at the target path. Nothing was replaced
 /// and no temporary file is left behind. It is an <see cref="IOException"/>; catch it by its type.
 /// </summary>

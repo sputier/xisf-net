@@ -25,67 +25,93 @@ internal static class XisfReader
         public List<OptionalElements.PendingBlock> Blocks => blocks;
     }
 
-    public static XisfFile Read(ByteSource source, XisfReadOptions options, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads the header of a monolithic file or of the header file (<c>.xish</c>) of a distributed unit, and the values of its properties.
+    /// The file returned owns the external resources of the unit (<see cref="XisfFile.Resources"/>), opened when a block needs them.
+    /// </summary>
+    /// <param name="source">The bytes of the file.</param>
+    /// <param name="headerDirectory">The full path of the directory of the header, against which <c>path(...)</c> locations are
+    /// resolved; null when the header comes from a stream.</param>
+    /// <param name="options">The limits and checks of the reading.</param>
+    /// <param name="cancellationToken">Stops the reading.</param>
+    public static XisfFile Read(ByteSource source, string? headerDirectory, XisfReadOptions options, CancellationToken cancellationToken)
     {
-        Span<byte> preamble = stackalloc byte[XisfNames.PreambleSize];
-        uint length = ReadPreamble(source, preamble, options, (position, buffer) => source.ReadExactly(position, buffer));
-        var header = new byte[length];
-        source.ReadExactly(XisfNames.PreambleSize, header);
-        var parsed = Parse(header, source, options);
-        foreach (var p in parsed.Pending)
+        var resources = new BlockResources(headerDirectory, options);
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            p.Complete(p.Block is null ? null : ReadPropertyBlock(p.Block, b => b.ReadAll(cancellationToken)));
-        }
-        foreach (var p in parsed.Blocks)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            p.Complete(ReadPropertyBlock(p.Block, b => b.ReadAll(cancellationToken)));
-        }
-        return parsed.File;
-    }
-
-    public static async Task<XisfFile> ReadAsync(ByteSource source, XisfReadOptions options, CancellationToken cancellationToken)
-    {
-        var preamble = new byte[XisfNames.PreambleSize];
-        await source.ReadExactlyAsync(0, preamble, cancellationToken).ConfigureAwait(false);
-        uint length = ReadPreamble(source, preamble, options, null);
-        var header = new byte[length];
-        await source.ReadExactlyAsync(XisfNames.PreambleSize, header, cancellationToken).ConfigureAwait(false);
-        var parsed = Parse(header, source, options);
-        foreach (var p in parsed.Pending)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            byte[]? bytes = null;
-            if (p.Block is not null)
+            Span<byte> preamble = stackalloc byte[XisfNames.PreambleSize];
+            uint length = ReadPreamble(source, preamble, options, (position, buffer) => source.ReadExactly(position, buffer));
+            var header = new byte[length];
+            source.ReadExactly(XisfNames.PreambleSize, header);
+            var parsed = Parse(header, source, resources, options);
+            foreach (var p in parsed.Pending)
             {
-                CheckPropertyBlock(p.Block);
-                p.Block.ChargeForLoad();
-                bytes = await p.Block.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                byte[]? bytes = null;
+                if (p.Block is not null)
+                {
+                    p.Block.Resolve(cancellationToken);
+                    p.Block.ChargeForLoad();
+                    bytes = p.Block.ReadAll(cancellationToken);
+                    // The value is in memory: a file that holds only it is not kept open (MaxExternalResources).
+                    resources.ReleaseWholeFiles();
+                }
+                p.Complete(bytes);
             }
-            p.Complete(bytes);
+            foreach (var p in parsed.Blocks)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                p.Block.ChargeForLoad();
+                p.Complete(p.Block.ReadAll(cancellationToken));
+            }
+            parsed.File.Resources = resources;
+            return parsed.File;
         }
-        foreach (var p in parsed.Blocks)
+        catch
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            CheckPropertyBlock(p.Block);
-            p.Block.ChargeForLoad();
-            p.Complete(await p.Block.ReadAllAsync(cancellationToken).ConfigureAwait(false));
+            resources.Dispose();
+            throw;
         }
-        return parsed.File;
     }
 
-    private static byte[] ReadPropertyBlock(StoredBlock block, Func<StoredBlock, byte[]> read)
+    public static async Task<XisfFile> ReadAsync(ByteSource source, string? headerDirectory, XisfReadOptions options, CancellationToken cancellationToken)
     {
-        CheckPropertyBlock(block);
-        block.ChargeForLoad();
-        return read(block);
-    }
-
-    private static void CheckPropertyBlock(StoredBlock block)
-    {
-        if (block.Info.Location is XisfBlockLocation.Url or XisfBlockLocation.Path)
-            throw new NotSupportedException($"{block.Context}: the value is in an external resource ({block.Info}); distributed XISF units are not supported by this version of the library.");
+        var resources = new BlockResources(headerDirectory, options);
+        try
+        {
+            var preamble = new byte[XisfNames.PreambleSize];
+            if (source.Length >= XisfNames.PreambleSize) await source.ReadExactlyAsync(0, preamble, cancellationToken).ConfigureAwait(false);
+            uint length = ReadPreamble(source, preamble, options, null);
+            var header = new byte[length];
+            await source.ReadExactlyAsync(XisfNames.PreambleSize, header, cancellationToken).ConfigureAwait(false);
+            var parsed = Parse(header, source, resources, options);
+            foreach (var p in parsed.Pending)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                byte[]? bytes = null;
+                if (p.Block is not null)
+                {
+                    await p.Block.ResolveAsync(cancellationToken).ConfigureAwait(false);
+                    p.Block.ChargeForLoad();
+                    bytes = await p.Block.ReadAllAsync(cancellationToken).ConfigureAwait(false);
+                    resources.ReleaseWholeFiles();
+                }
+                p.Complete(bytes);
+            }
+            foreach (var p in parsed.Blocks)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                p.Block.ChargeForLoad();
+                p.Complete(await p.Block.ReadAllAsync(cancellationToken).ConfigureAwait(false));
+            }
+            parsed.File.Resources = resources;
+            return parsed.File;
+        }
+        catch
+        {
+            resources.Dispose();
+            throw;
+        }
     }
 
     private delegate void ReadAt(long position, Span<byte> buffer);
@@ -136,7 +162,7 @@ internal static class XisfReader
         }
     }
 
-    private static Parsed Parse(byte[] header, ByteSource source, XisfReadOptions options)
+    private static Parsed Parse(byte[] header, ByteSource source, BlockResources resources, XisfReadOptions options)
     {
         var document = ParseXml(header, options.MaxXmlDepth);
         var root = document.Root!;
@@ -162,16 +188,16 @@ internal static class XisfReader
         {
             if (XisfNames.Is(element, "Image"))
             {
-                file.Images.Add(ParseImage(element, imageIndex++, source, options, budget, attachments, pending, blocks));
+                file.Images.Add(ParseImage(element, imageIndex++, source, resources, options, budget, attachments, pending, blocks));
             }
             else if (XisfNames.Is(element, "Property"))
             {
-                pending.Add(PropertyCodec.Parse(element, "Standalone properties", source, options, budget, attachments, file.Properties.AddRaw));
+                pending.Add(PropertyCodec.Parse(element, "Standalone properties", source, resources, options, budget, attachments, file.Properties.AddRaw));
             }
             else if (XisfNames.Is(element, "Metadata"))
             {
                 foreach (var child in element.Elements().Where(e => XisfNames.Is(e, "Property")))
-                    pending.Add(PropertyCodec.Parse(child, "Metadata", source, options, budget, attachments, file.Metadata.AddRaw));
+                    pending.Add(PropertyCodec.Parse(child, "Metadata", source, resources, options, budget, attachments, file.Metadata.AddRaw));
             }
             else
             {
@@ -183,8 +209,8 @@ internal static class XisfReader
         return new Parsed(file, pending, blocks);
     }
 
-    private static XisfImage ParseImage(XElement element, int index, ByteSource source, XisfReadOptions options, ReadBudget budget, List<StoredBlock> attachments,
-        List<PropertyCodec.Pending> pending, List<OptionalElements.PendingBlock> blocks)
+    private static XisfImage ParseImage(XElement element, int index, ByteSource source, BlockResources resources, XisfReadOptions options, ReadBudget budget,
+        List<StoredBlock> attachments, List<PropertyCodec.Pending> pending, List<OptionalElements.PendingBlock> blocks)
     {
         string? id = (string?)element.Attribute("id");
         string context = id is null ? $"Image {index}" : $"Image {index} ('{id}')";
@@ -222,11 +248,13 @@ internal static class XisfReader
             };
         }
 
-        var block = StoredBlock.Parse(element, context, source, options, budget)
+        var block = StoredBlock.Parse(element, context, source, options, budget, resources)
             ?? throw new XisfException($"{context}: the image has no location attribute: where its pixels are is not said.");
         if (block.Info.Location == XisfBlockLocation.Attachment) attachments.Add(block);
         long bytes = samples * SampleFormats.Size(format);
-        if (block.Info.Size >= 0 && block.DataSize >= 0 && block.DataSize != bytes)
+        // The size of an uncompressed block in another file is known when the block is resolved: it is checked then.
+        block.ExpectedDataSize = bytes;
+        if (block.DataSize >= 0 && block.DataSize != bytes)
             throw new XisfException($"{context}: the geometry '{geometry}' of {format} samples needs {bytes} bytes, but the data block holds {block.DataSize}.");
 
         var image = XisfImage.FromFile(dimensions, channels, format, storage, block);
@@ -284,7 +312,7 @@ internal static class XisfReader
             }
             else if (XisfNames.Is(child, "Property"))
             {
-                pending.Add(PropertyCodec.Parse(child, context, source, options, budget, attachments, image.Properties.AddRaw));
+                pending.Add(PropertyCodec.Parse(child, context, source, resources, options, budget, attachments, image.Properties.AddRaw));
             }
             else if (XisfNames.Is(child, "Data") && block.Info.Location == XisfBlockLocation.Embedded)
             {

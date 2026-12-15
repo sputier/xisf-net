@@ -56,6 +56,12 @@ internal static class XisfWriter
         /// <summary>The byte order of bytes copied as they were stored.</summary>
         public XisfByteOrder StoredByteOrder { get; set; }
         public long Position { get; set; }
+
+        /// <summary>The size of the data once decompressed, for the block index of a distributed unit; 0 when not compressed.</summary>
+        public long UncompressedSize { get; set; }
+
+        /// <summary>The unique id of the block in the block index of a distributed unit.</summary>
+        public ulong Id { get; set; }
     }
 
     private sealed class Plan(XDocument document, List<Block> blocks, XElement metadata)
@@ -68,6 +74,65 @@ internal static class XisfWriter
     public static void Write(XisfFile file, Stream output, XisfWriteOptions options, CancellationToken cancellationToken)
     {
         var plan = Build(file, options);
+        Prepare(plan, options, cancellationToken);
+        AddCompressionMetadata(plan);
+        byte[] header = Layout(plan, options);
+        output.Write(Preamble(header.Length));
+        output.Write(header);
+        WriteAttached(output, plan, XisfNames.PreambleSize + header.LongLength, cancellationToken);
+        output.Flush();
+    }
+
+    public static async Task WriteAsync(XisfFile file, Stream output, XisfWriteOptions options, CancellationToken cancellationToken)
+    {
+        var plan = Build(file, options);
+        await PrepareAsync(plan, options, cancellationToken).ConfigureAwait(false);
+        AddCompressionMetadata(plan);
+        byte[] header = Layout(plan, options);
+        await output.WriteAsync(Preamble(header.Length), cancellationToken).ConfigureAwait(false);
+        await output.WriteAsync(header, cancellationToken).ConfigureAwait(false);
+        await WriteAttachedAsync(output, plan, XisfNames.PreambleSize + header.LongLength, cancellationToken).ConfigureAwait(false);
+        await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Writes a distributed unit: the header file (<c>.xish</c>), whose blocks too large to be inline are written in a data blocks file
+    /// (<c>.xisb</c>) named <paramref name="blocksFileName"/>, next to the header, and referenced as <c>path(@header_dir/name):id</c>.
+    /// </summary>
+    public static void WriteDistributed(XisfFile file, Stream headerOutput, Stream blocksOutput, string blocksFileName, XisfWriteOptions options,
+        CancellationToken cancellationToken)
+    {
+        var plan = Build(file, options);
+        Prepare(plan, options, cancellationToken);
+        AddCompressionMetadata(plan);
+        var (header, index) = LayoutDistributed(plan, options, blocksFileName);
+        headerOutput.Write(Preamble(header.Length));
+        headerOutput.Write(header);
+        headerOutput.Flush();
+        blocksOutput.Write(index);
+        WriteAttached(blocksOutput, plan, index.LongLength, cancellationToken);
+        blocksOutput.Flush();
+    }
+
+    /// <summary>The asynchronous version of <see cref="WriteDistributed"/>.</summary>
+    public static async Task WriteDistributedAsync(XisfFile file, Stream headerOutput, Stream blocksOutput, string blocksFileName, XisfWriteOptions options,
+        CancellationToken cancellationToken)
+    {
+        var plan = Build(file, options);
+        await PrepareAsync(plan, options, cancellationToken).ConfigureAwait(false);
+        AddCompressionMetadata(plan);
+        var (header, index) = LayoutDistributed(plan, options, blocksFileName);
+        await headerOutput.WriteAsync(Preamble(header.Length), cancellationToken).ConfigureAwait(false);
+        await headerOutput.WriteAsync(header, cancellationToken).ConfigureAwait(false);
+        await headerOutput.FlushAsync(cancellationToken).ConfigureAwait(false);
+        await blocksOutput.WriteAsync(index, cancellationToken).ConfigureAwait(false);
+        await WriteAttachedAsync(blocksOutput, plan, index.LongLength, cancellationToken).ConfigureAwait(false);
+        await blocksOutput.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Gets the bytes of every block, compressed when asked, with their checksums.</summary>
+    private static void Prepare(Plan plan, XisfWriteOptions options, CancellationToken cancellationToken)
+    {
         foreach (var block in plan.Blocks)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -81,25 +146,10 @@ internal static class XisfWriter
                 block.Checksum = hasher.GetHexDigest();
             }
         }
-        AddCompressionMetadata(plan);
-        byte[] header = Layout(plan, options);
-        output.Write(Preamble(header.Length));
-        output.Write(header);
-        long position = XisfNames.PreambleSize + header.LongLength;
-        foreach (var block in plan.Blocks.Where(b => !b.Inline))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            WriteZeros(output, block.Position - position);
-            if (block.Data is not null) output.Write(block.Data);
-            else Stream(block, chunk => output.Write(chunk), cancellationToken);
-            position = block.Position + block.Size;
-        }
-        output.Flush();
     }
 
-    public static async Task WriteAsync(XisfFile file, Stream output, XisfWriteOptions options, CancellationToken cancellationToken)
+    private static async Task PrepareAsync(Plan plan, XisfWriteOptions options, CancellationToken cancellationToken)
     {
-        var plan = Build(file, options);
         foreach (var block in plan.Blocks)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -114,11 +164,23 @@ internal static class XisfWriter
                 block.Checksum = hasher.GetHexDigest();
             }
         }
-        AddCompressionMetadata(plan);
-        byte[] header = Layout(plan, options);
-        await output.WriteAsync(Preamble(header.Length), cancellationToken).ConfigureAwait(false);
-        await output.WriteAsync(header, cancellationToken).ConfigureAwait(false);
-        long position = XisfNames.PreambleSize + header.LongLength;
+    }
+
+    /// <summary>Writes the blocks that are not inline at their positions, the output being at <paramref name="position"/>.</summary>
+    private static void WriteAttached(Stream output, Plan plan, long position, CancellationToken cancellationToken)
+    {
+        foreach (var block in plan.Blocks.Where(b => !b.Inline))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            WriteZeros(output, block.Position - position);
+            if (block.Data is not null) output.Write(block.Data);
+            else Stream(block, chunk => output.Write(chunk), cancellationToken);
+            position = block.Position + block.Size;
+        }
+    }
+
+    private static async Task WriteAttachedAsync(Stream output, Plan plan, long position, CancellationToken cancellationToken)
+    {
         foreach (var block in plan.Blocks.Where(b => !b.Inline))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -127,7 +189,6 @@ internal static class XisfWriter
             else await StreamAsync(block, (buffer, n) => output.WriteAsync(buffer.AsMemory(0, n), cancellationToken), cancellationToken).ConfigureAwait(false);
             position = block.Position + block.Size;
         }
-        await output.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static byte[] Preamble(int headerLength)
@@ -358,6 +419,7 @@ internal static class XisfWriter
     private static void ResolveImage(Block block, XisfWriteOptions options, CancellationToken cancellationToken)
     {
         var image = block.Image!;
+        image.StoredData?.Resolve(cancellationToken);
         if (CanCopyStored(image))
         {
             SetStored(block, image.StoredData!, image.StoredData!.ReadStored(cancellationToken));
@@ -377,6 +439,7 @@ internal static class XisfWriter
     private static async Task ResolveImageAsync(Block block, XisfWriteOptions options, CancellationToken cancellationToken)
     {
         var image = block.Image!;
+        if (image.StoredData is { } stored) await stored.ResolveAsync(cancellationToken).ConfigureAwait(false);
         if (CanCopyStored(image))
         {
             SetStored(block, image.StoredData!, await image.StoredData!.ReadStoredAsync(cancellationToken).ConfigureAwait(false));
@@ -398,8 +461,7 @@ internal static class XisfWriter
     /// are stored, with their compression.
     /// </summary>
     private static bool CanCopyStored(XisfImage image) =>
-        image.StoredData is { IsAvailable: false, Compression: not null } stored
-        && stored.Info.Location is not (XisfBlockLocation.Url or XisfBlockLocation.Path) && image.DataLayout == image.PixelStorage;
+        image.StoredData is { IsAvailable: false, Compression: not null } && image.DataLayout == image.PixelStorage;
 
     /// <summary>Takes the bytes of a block as they were stored, with their compression and byte order.</summary>
     private static void SetStored(Block block, StoredBlock source, byte[] stored)
@@ -407,6 +469,7 @@ internal static class XisfWriter
         block.Data = stored;
         block.StoredByteOrder = source.Info.ByteOrder;
         if (source.Info.Compression is { } compression) block.StoredCompression = (compression, source.Info.Subblocks);
+        block.UncompressedSize = Math.Max(0, source.Compression?.UncompressedSize ?? 0);
     }
 
     /// <summary>Whether the pixels can be copied from their file in chunks: attached uncompressed, in the order to write, not inline.</summary>
@@ -441,6 +504,7 @@ internal static class XisfWriter
         block.Unknown = null;
         if (block.Data is null) return;
         if (block.Request is { IsActive: true } request && block.StoredCompression is null) Compress(block, request, options.MaxSubblockSize);
+        if (block.Compression is not null) block.UncompressedSize = block.Compression.UncompressedSize;
         block.Size = block.Data.Length;
         if (options.Checksum != XisfChecksumAlgorithm.None) block.Checksum = Checksums.Compute(options.Checksum, block.Data);
     }
@@ -461,6 +525,62 @@ internal static class XisfWriter
 
     /// <summary>Writes the attributes of the blocks in the header, and places the attached blocks after it.</summary>
     private static byte[] Layout(Plan plan, XisfWriteOptions options)
+    {
+        SetBlockAttributes(plan, options);
+        var attached = plan.Blocks.Where(b => !b.Inline).ToList();
+        long headerLength = 0;
+        for (int round = 0; ; round++)
+        {
+            if (round == 32) throw new InvalidOperationException("The positions of the blocks do not settle.");
+            long offset = XisfNames.PreambleSize + headerLength;
+            foreach (var block in attached)
+            {
+                block.Position = Align(offset, options);
+                offset = checked(block.Position + block.Size);
+                block.Element.SetAttributeValue("location", FormattableString.Invariant($"attachment:{block.Position}:{block.Size}"));
+            }
+            byte[] header = Serialize(plan.Document);
+            if (header.Length <= headerLength) return header;
+            headerLength = header.Length;
+        }
+    }
+
+    /// <summary>
+    /// Writes the attributes of the blocks in the header, and places the blocks that are not inline in a data blocks file, after its
+    /// block index. Each gets a random unique id: a header that does not go with its data blocks file finds no block, rather than wrong
+    /// ones.
+    /// </summary>
+    private static (byte[] Header, byte[] Index) LayoutDistributed(Plan plan, XisfWriteOptions options, string blocksFileName)
+    {
+        SetBlockAttributes(plan, options);
+        var attached = plan.Blocks.Where(b => !b.Inline).ToList();
+        var ids = new HashSet<ulong>();
+        Span<byte> random = stackalloc byte[8];
+        long offset = BlocksFile.IndexEnd(attached.Count);
+        var entries = new List<(ulong, long, long, long)>(attached.Count);
+        foreach (var block in attached)
+        {
+            ulong id;
+            do
+            {
+                System.Security.Cryptography.RandomNumberGenerator.Fill(random);
+                id = BinaryPrimitives.ReadUInt64LittleEndian(random);
+            }
+            while (id == 0 || !ids.Add(id));
+            block.Id = id;
+            block.Position = Align(offset, options);
+            offset = checked(block.Position + block.Size);
+            block.Element.SetAttributeValue("location", FormattableString.Invariant($"path({ExternalPaths.HeaderDirectory}/{blocksFileName}):{id:x}"));
+            entries.Add((id, block.Position, block.Size, block.UncompressedSize));
+        }
+        return (Serialize(plan.Document), BlocksFile.Header(entries));
+    }
+
+    private static long Align(long offset, XisfWriteOptions options) =>
+        checked((offset + options.BlockAlignment - 1) / options.BlockAlignment * options.BlockAlignment);
+
+    /// <summary>Writes the checksum, compression and byte order of every block, and the bytes of the blocks small enough to be inline.</summary>
+    private static void SetBlockAttributes(Plan plan, XisfWriteOptions options)
     {
         foreach (var block in plan.Blocks)
         {
@@ -492,23 +612,6 @@ internal static class XisfWriter
                     e.Add(new XText(text));
                 }
             }
-        }
-
-        var attached = plan.Blocks.Where(b => !b.Inline).ToList();
-        long headerLength = 0;
-        for (int round = 0; ; round++)
-        {
-            if (round == 32) throw new InvalidOperationException("The positions of the blocks do not settle.");
-            long offset = XisfNames.PreambleSize + headerLength;
-            foreach (var block in attached)
-            {
-                block.Position = checked((offset + options.BlockAlignment - 1) / options.BlockAlignment * options.BlockAlignment);
-                offset = checked(block.Position + block.Size);
-                block.Element.SetAttributeValue("location", FormattableString.Invariant($"attachment:{block.Position}:{block.Size}"));
-            }
-            byte[] header = Serialize(plan.Document);
-            if (header.Length <= headerLength) return header;
-            headerLength = header.Length;
         }
     }
 

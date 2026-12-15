@@ -4,7 +4,8 @@ using Eleris.XisfNet.Blocks;
 namespace Eleris.XisfNet;
 
 /// <summary>
-/// A monolithic XISF file (<c>.xisf</c>): its images, its standalone properties and its metadata.
+/// An XISF unit: a monolithic file (<c>.xisf</c>), or the header file (<c>.xish</c>) of a distributed unit whose blocks are in other
+/// files or resources; its images, its standalone properties and its metadata.
 /// <para>
 /// <see cref="Open(string, XisfReadOptions?)"/> reads the header and keeps the file open: the pixels are read when asked for, and the
 /// file must be disposed. <see cref="Read(string, XisfReadOptions?, CancellationToken)"/> reads everything into memory and keeps nothing
@@ -59,6 +60,9 @@ public sealed class XisfFile : IDisposable
     /// <summary>The data blocks of the unknown elements, by element.</summary>
     internal Dictionary<XElement, StoredBlock> UnknownBlocks { get; } = new(ReferenceEqualityComparer.Instance);
 
+    /// <summary>The external resources of a distributed unit, opened when a block needs them, closed with the file.</summary>
+    internal BlockResources? Resources { get; set; }
+
     internal void SetHeader(int size, IReadOnlyList<string> comments, IReadOnlyDictionary<string, string> namespaces, XDocument document)
     {
         HeaderSize = size;
@@ -82,7 +86,7 @@ public sealed class XisfFile : IDisposable
         ArgumentNullException.ThrowIfNull(path);
         var o = XisfReadOptions.Validate(options);
         var source = new FileByteSource(path);
-        return Attach(source, () => XisfReader.Read(source, o, CancellationToken.None));
+        return Attach(source, () => XisfReader.Read(source, DirectoryOf(source), o, CancellationToken.None));
     }
 
     /// <summary>
@@ -96,7 +100,7 @@ public sealed class XisfFile : IDisposable
     {
         var o = XisfReadOptions.Validate(options);
         var source = SeekableSource(stream);
-        return Attach(source, () => XisfReader.Read(source, o, CancellationToken.None));
+        return Attach(source, () => XisfReader.Read(source, null, o, CancellationToken.None));
     }
 
     /// <summary>The asynchronous version of <see cref="Open(string, XisfReadOptions?)"/>.</summary>
@@ -108,7 +112,7 @@ public sealed class XisfFile : IDisposable
         ArgumentNullException.ThrowIfNull(path);
         var o = XisfReadOptions.Validate(options);
         var source = new FileByteSource(path);
-        return await AttachAsync(source, () => XisfReader.ReadAsync(source, o, cancellationToken)).ConfigureAwait(false);
+        return await AttachAsync(source, () => XisfReader.ReadAsync(source, DirectoryOf(source), o, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>The asynchronous version of <see cref="Open(Stream, XisfReadOptions?)"/>.</summary>
@@ -119,7 +123,7 @@ public sealed class XisfFile : IDisposable
     {
         var o = XisfReadOptions.Validate(options);
         var source = SeekableSource(stream);
-        return await AttachAsync(source, () => XisfReader.ReadAsync(source, o, cancellationToken)).ConfigureAwait(false);
+        return await AttachAsync(source, () => XisfReader.ReadAsync(source, null, o, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -134,8 +138,8 @@ public sealed class XisfFile : IDisposable
         ArgumentNullException.ThrowIfNull(path);
         var o = XisfReadOptions.Validate(options);
         using var source = new FileByteSource(path);
-        var file = XisfReader.Read(source, o, cancellationToken);
-        file.LoadAll(cancellationToken);
+        var file = XisfReader.Read(source, DirectoryOf(source), o, cancellationToken);
+        using (var resources = file.TakeResources()) file.LoadAll(cancellationToken, resources);
         return file;
     }
 
@@ -151,8 +155,8 @@ public sealed class XisfFile : IDisposable
     {
         var o = XisfReadOptions.Validate(options);
         using var source = stream is { CanSeek: true, CanRead: true } ? SeekableSource(stream) : CopyStream(stream, o, cancellationToken);
-        var file = XisfReader.Read(source, o, cancellationToken);
-        file.LoadAll(cancellationToken);
+        var file = XisfReader.Read(source, null, o, cancellationToken);
+        using (var resources = file.TakeResources()) file.LoadAll(cancellationToken, resources);
         return file;
     }
 
@@ -165,8 +169,8 @@ public sealed class XisfFile : IDisposable
         ArgumentNullException.ThrowIfNull(path);
         var o = XisfReadOptions.Validate(options);
         using var source = new FileByteSource(path);
-        var file = await XisfReader.ReadAsync(source, o, cancellationToken).ConfigureAwait(false);
-        await file.LoadAllAsync(cancellationToken).ConfigureAwait(false);
+        var file = await XisfReader.ReadAsync(source, DirectoryOf(source), o, cancellationToken).ConfigureAwait(false);
+        using (var resources = file.TakeResources()) await file.LoadAllAsync(cancellationToken, resources).ConfigureAwait(false);
         return file;
     }
 
@@ -180,9 +184,19 @@ public sealed class XisfFile : IDisposable
         using var source = stream is { CanSeek: true, CanRead: true }
             ? SeekableSource(stream)
             : await CopyStreamAsync(stream, o, cancellationToken).ConfigureAwait(false);
-        var file = await XisfReader.ReadAsync(source, o, cancellationToken).ConfigureAwait(false);
-        await file.LoadAllAsync(cancellationToken).ConfigureAwait(false);
+        var file = await XisfReader.ReadAsync(source, null, o, cancellationToken).ConfigureAwait(false);
+        using (var resources = file.TakeResources()) await file.LoadAllAsync(cancellationToken, resources).ConfigureAwait(false);
         return file;
+    }
+
+    private static string? DirectoryOf(ByteSource source) => source.FilePath is { } path ? Path.GetDirectoryName(path) : null;
+
+    /// <summary>Takes the external resources from the file, to close them once its blocks are loaded.</summary>
+    private BlockResources? TakeResources()
+    {
+        var resources = Resources;
+        Resources = null;
+        return resources;
     }
 
     private static ByteSource SeekableSource(Stream stream)
@@ -226,53 +240,37 @@ public sealed class XisfFile : IDisposable
     {
         ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanRead) throw new ArgumentException("The stream must be readable.", nameof(stream));
-        var buffer = new byte[81920];
-        using var copy = new MemoryStream();
-        int n;
-        while ((n = stream.Read(buffer)) > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            AppendLimited(copy, buffer.AsSpan(0, n), options);
-        }
-        return new MemoryByteSource(copy.GetBuffer(), (int)copy.Length);
+        return MemoryByteSource.Copy(stream, options.MaxInputBytes, nameof(options.MaxInputBytes), cancellationToken);
     }
 
-    private static async Task<MemoryByteSource> CopyStreamAsync(Stream stream, XisfReadOptions options, CancellationToken cancellationToken)
+    private static Task<MemoryByteSource> CopyStreamAsync(Stream stream, XisfReadOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanRead) throw new ArgumentException("The stream must be readable.", nameof(stream));
-        var buffer = new byte[81920];
-        using var copy = new MemoryStream();
-        int n;
-        while ((n = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
-            AppendLimited(copy, buffer.AsSpan(0, n), options);
-        return new MemoryByteSource(copy.GetBuffer(), (int)copy.Length);
+        return MemoryByteSource.CopyAsync(stream, options.MaxInputBytes, nameof(options.MaxInputBytes), cancellationToken);
     }
 
-    private static void AppendLimited(MemoryStream copy, ReadOnlySpan<byte> chunk, XisfReadOptions options)
-    {
-        long limit = Math.Min(options.MaxInputBytes, Array.MaxLength);
-        if (copy.Length + chunk.Length > limit)
-            throw new XisfLimitExceededException($"The stream holds more than MaxInputBytes ({limit}) bytes.", nameof(options.MaxInputBytes));
-        copy.Write(chunk);
-    }
-
-    /// <summary>Moves every data block still in the file into memory.</summary>
-    internal void LoadAll(CancellationToken cancellationToken)
+    /// <summary>
+    /// Moves every data block still in the file into memory. With <paramref name="releasing"/>, the external files that hold a single
+    /// block are closed as soon as it is loaded (for <c>Read</c>, which closes everything after).
+    /// </summary>
+    internal void LoadAll(CancellationToken cancellationToken, BlockResources? releasing = null)
     {
         foreach (var image in Images)
         {
             image.Load(cancellationToken);
+            releasing?.ReleaseWholeFiles();
             LoadUnknown(image.UnknownBlocks, cancellationToken);
         }
         LoadUnknown(UnknownBlocks, cancellationToken);
     }
 
-    private async Task LoadAllAsync(CancellationToken cancellationToken)
+    private async Task LoadAllAsync(CancellationToken cancellationToken, BlockResources? releasing = null)
     {
         foreach (var image in Images)
         {
             await image.LoadAsync(cancellationToken).ConfigureAwait(false);
+            releasing?.ReleaseWholeFiles();
             foreach (var (element, block) in image.UnknownBlocks.ToList())
                 image.UnknownBlocks[element] = block.InMemory(await Charged(block).ReadStoredAsync(cancellationToken).ConfigureAwait(false));
         }
@@ -386,6 +384,171 @@ public sealed class XisfFile : IDisposable
         }
     }
 
+    /// <summary>
+    /// Writes the file as a distributed unit: a header file at <paramref name="headerPath"/> (<c>.xish</c> by convention), and a data
+    /// blocks file next to it, of the same name with the extension <c>.xisb</c>, that holds every block too large to be inline. The
+    /// header points to each block as <c>path(@header_dir/name.xisb):id</c>, so the two files can be moved together.
+    /// <para>
+    /// Both files are first written to temporary files next to their targets, flushed to the disk, then moved in place, the data blocks
+    /// file first. If moving the header fails, the previous data blocks file is put back. Each block has a random unique id: a header
+    /// and a data blocks file that do not go together find no block, rather than wrong ones. Saving over the unit this instance was
+    /// opened from is allowed: its pixels are first loaded into memory.
+    /// </para>
+    /// </summary>
+    /// <param name="headerPath">The path of the header file to write. The data blocks file is written next to it.</param>
+    /// <param name="options">The checksums, alignment and inline size of the blocks, or null for the defaults. The alignment applies
+    /// to the blocks in the data blocks file.</param>
+    /// <param name="mode">Whether existing files are replaced (the default) or the save fails with <see cref="XisfFileExistsException"/>
+    /// when either file exists.</param>
+    /// <param name="cancellationToken">Stops the writing.</param>
+    /// <exception cref="ArgumentException">The header path ends with <c>.xisb</c>: it would be the data blocks file.</exception>
+    public void SaveDistributed(string headerPath, XisfWriteOptions? options = null, XisfSaveMode mode = XisfSaveMode.Overwrite,
+        CancellationToken cancellationToken = default)
+    {
+        var o = XisfWriteOptions.Validate(options);
+        var (header, blocks) = PrepareDistributedSave(headerPath, mode);
+        if (IsSource(header) || IsSource(blocks))
+        {
+            LoadAll(cancellationToken);
+            ReleaseSource();
+        }
+        string headerTemporary = TemporaryPath(header), blocksTemporary = TemporaryPath(blocks);
+        try
+        {
+            using (var headerStream = new FileStream(headerTemporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
+            using (var blocksStream = new FileStream(blocksTemporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
+            {
+                XisfWriter.WriteDistributed(this, headerStream, blocksStream, Path.GetFileName(blocks), o, cancellationToken);
+                headerStream.Flush(flushToDisk: true);
+                blocksStream.Flush(flushToDisk: true);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            CommitPair(headerTemporary, header, blocksTemporary, blocks, mode);
+        }
+        catch
+        {
+            TryDelete(headerTemporary);
+            TryDelete(blocksTemporary);
+            throw;
+        }
+    }
+
+    /// <summary>The asynchronous version of <see cref="SaveDistributed(string, XisfWriteOptions?, XisfSaveMode, CancellationToken)"/>.</summary>
+    /// <param name="headerPath">The path of the header file to write. The data blocks file is written next to it.</param>
+    /// <param name="options">The checksums, alignment and inline size of the blocks, or null for the defaults.</param>
+    /// <param name="mode">Whether existing files are replaced (the default) or the save fails with <see cref="XisfFileExistsException"/>.</param>
+    /// <param name="cancellationToken">Stops the writing.</param>
+    public async Task SaveDistributedAsync(string headerPath, XisfWriteOptions? options = null, XisfSaveMode mode = XisfSaveMode.Overwrite,
+        CancellationToken cancellationToken = default)
+    {
+        var o = XisfWriteOptions.Validate(options);
+        var (header, blocks) = PrepareDistributedSave(headerPath, mode);
+        if (IsSource(header) || IsSource(blocks))
+        {
+            await LoadAllAsync(cancellationToken).ConfigureAwait(false);
+            ReleaseSource();
+        }
+        string headerTemporary = TemporaryPath(header), blocksTemporary = TemporaryPath(blocks);
+        try
+        {
+            await using (var headerStream = new FileStream(headerTemporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true))
+            await using (var blocksStream = new FileStream(blocksTemporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true))
+            {
+                await XisfWriter.WriteDistributedAsync(this, headerStream, blocksStream, Path.GetFileName(blocks), o, cancellationToken).ConfigureAwait(false);
+                headerStream.Flush(flushToDisk: true);
+                blocksStream.Flush(flushToDisk: true);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            CommitPair(headerTemporary, header, blocksTemporary, blocks, mode);
+        }
+        catch
+        {
+            TryDelete(headerTemporary);
+            TryDelete(blocksTemporary);
+            throw;
+        }
+    }
+
+    private static (string Header, string Blocks) PrepareDistributedSave(string headerPath, XisfSaveMode mode)
+    {
+        string header = PrepareSave(headerPath, mode);
+        if (string.Equals(Path.GetExtension(header), ".xisb", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The header path ends with .xisb, the extension of the data blocks file written next to it: use .xish.", nameof(headerPath));
+        string blocks = Path.ChangeExtension(header, ".xisb");
+        // The name is written in path(@header_dir/name): it must read back the same on every system.
+        string name = Path.GetFileName(blocks);
+        if (name.Any(c => char.IsControl(c) || c is '\\' or ':' or '/') || name != name.Trim())
+            throw new ArgumentException($"The name of the data blocks file '{name}' cannot be written in a path(...) location that every system reads back the same: "
+                + "use no control character, backslash or colon, and no space at its start or end.", nameof(headerPath));
+        if (mode == XisfSaveMode.CreateNew && (File.Exists(blocks) || Directory.Exists(blocks)))
+            throw new XisfFileExistsException(blocks);
+        return (header, blocks);
+    }
+
+    /// <summary>
+    /// Puts the two files of a distributed unit in place, the data blocks file first. If the header cannot be put in place, the data
+    /// blocks file that was there before is restored.
+    /// </summary>
+    private static void CommitPair(string headerTemporary, string header, string blocksTemporary, string blocks, XisfSaveMode mode)
+    {
+        if (mode == XisfSaveMode.CreateNew)
+        {
+            Commit(blocksTemporary, blocks, mode);
+            try
+            {
+                Commit(headerTemporary, header, mode);
+            }
+            catch
+            {
+                TryDelete(blocks);
+                throw;
+            }
+            return;
+        }
+
+        // File.Replace swaps the new data blocks file in and keeps the previous one as a backup, without a moment when the path is empty.
+        string? backup = null;
+        try
+        {
+            if (File.Exists(blocks))
+            {
+                backup = TemporaryPath(blocks);
+                File.Replace(blocksTemporary, blocks, backup, ignoreMetadataErrors: true);
+            }
+            else
+            {
+                File.Move(blocksTemporary, blocks);
+            }
+            try
+            {
+                File.Move(headerTemporary, header, overwrite: true);
+            }
+            catch
+            {
+                TryDelete(blocks);
+                throw;
+            }
+        }
+        catch
+        {
+            if (backup is not null) TryMove(backup, blocks);
+            throw;
+        }
+        if (backup is not null) TryDelete(backup);
+    }
+
+    private static void TryMove(string from, string to)
+    {
+        try
+        {
+            File.Move(from, to, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Best effort: the original error matters more; the previous file stays at its temporary name.
+        }
+    }
+
     private static void CheckWritable(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -402,14 +565,17 @@ public sealed class XisfFile : IDisposable
         return target;
     }
 
+    /// <summary>Whether this file reads, or may read, its blocks from <paramref name="target"/>: its own file, or a file of its unit.</summary>
     private bool IsSource(string target) =>
-        _source?.FilePath is { } source
-        && string.Equals(source, target, OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        (_source?.FilePath is { } source && string.Equals(source, target, ExternalPaths.Comparison))
+        || (Resources?.MayRead(target) ?? false);
 
     private void ReleaseSource()
     {
         _source?.Dispose();
         _source = null;
+        Resources?.Dispose();
+        Resources = null;
     }
 
     private static string TemporaryPath(string target) =>
@@ -457,6 +623,9 @@ public sealed class XisfFile : IDisposable
         }
     }
 
-    /// <summary>Closes the file this instance reads its pixels from, if any. Images read on demand can no longer be read after.</summary>
+    /// <summary>
+    /// Closes the file this instance reads its pixels from, if any, and the external files and resources of a distributed unit. Images
+    /// read on demand can no longer be read after.
+    /// </summary>
     public void Dispose() => ReleaseSource();
 }

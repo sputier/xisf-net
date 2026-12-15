@@ -203,7 +203,8 @@ internal static class OptionalElements
     {
         var block = StoredBlock.Parse(e, context, source, options, budget)
             ?? throw new XisfException($"{context}: the element has no location attribute: where its data is is not said.");
-        if (!block.IsAvailable) return null;
+        // Data in another file of a distributed unit is not read with the header: the element is kept as it is, its property null.
+        if (!block.IsAvailable || block.IsExternal) return null;
         if (block.Info.Location == XisfBlockLocation.Attachment) attachments.Add(block);
         // The size announced, or that of the data once decompressed, must be allowed before anything is read.
         block.CheckSizeForMemory(block.DataSize);
