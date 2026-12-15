@@ -122,4 +122,50 @@ public class IoPerformanceTests
         Assert.Equal("sha-256:" + digest, ChecksumOf(saved));
         Assert.Equal(pixels, ReadBytes(saved));
     }
+    [Fact]
+    public void A_digest_verified_before_the_save_is_computed_again_from_the_bytes_copied()
+    {
+        byte[] pixels = Pixels(5000);
+        byte[] bytes = FileWithChecksum(pixels, "sha-1", Convert.ToHexStringLower(SHA1.HashData(pixels)));
+        var stream = new MemoryStream();
+        stream.Write(bytes);
+        stream.Position = 0;
+        using var file = XisfFile.Open(stream);
+        file.Images[0].ReadPixels<ushort>();
+
+        // The file changes after its checksum was verified: the digest written is that of the bytes copied, not the old one.
+        stream.Position = 4096 + 10;
+        stream.WriteByte((byte)(pixels[10] ^ 0xFF));
+        pixels[10] ^= 0xFF;
+        stream.Position = 0;
+        byte[] saved = Raw.Save(file, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1));
+        Assert.Equal("sha-1:" + Convert.ToHexStringLower(SHA1.HashData(pixels)), ChecksumOf(saved));
+        Assert.Equal(pixels, ReadBytes(saved));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_file_cut_short_after_it_was_opened_fails_with_an_XisfException(bool compressed)
+    {
+        byte[] pixels = Pixels(800_000);
+        byte[] stored = pixels;
+        string compression = "";
+        if (compressed)
+        {
+            using var output = new MemoryStream();
+            using (var zlib = new System.IO.Compression.ZLibStream(output, System.IO.Compression.CompressionLevel.Fastest)) zlib.Write(pixels);
+            stored = output.ToArray();
+            compression = $" compression=\"zlib:{pixels.Length}\"";
+        }
+        byte[] bytes = Raw.File($"<Image geometry=\"{pixels.Length / 2}:1:1\" sampleFormat=\"UInt16\" location=\"attachment:4096:{stored.Length}\"{compression}/>",
+            (4096, stored));
+        var stream = new MemoryStream();
+        stream.Write(bytes);
+        stream.Position = 0;
+        using var file = XisfFile.Open(stream);
+        stream.SetLength(bytes.Length - stored.Length / 3);
+        Assert.Throws<XisfException>(() => file.Images[0].ReadPixels<ushort>());
+        Assert.Throws<XisfException>(() => file.Images[0].ReadRows<ushort>(0, 0, 1));
+    }
 }

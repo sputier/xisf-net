@@ -635,11 +635,16 @@ public sealed partial class XisfImage
     /// </summary>
     private static void ReadInto<T>(StoredBlock.BlockCursor cursor, Span<T> destination, bool swap, int componentSize) where T : unmanaged
     {
-        for (int i = 0; i < destination.Length; i += SamplesPerChunk<T>())
+        if ((long)destination.Length * Unsafe.SizeOf<T>() != cursor.Remaining)
+            throw new InvalidOperationException("The destination does not hold exactly the samples of the range read.");
+        // The index advances by what was read, so that it never goes past the length (a destination near 2^31 samples).
+        for (int i = 0; i < destination.Length;)
         {
-            var bytes = MemoryMarshal.AsBytes(destination.Slice(i, Math.Min(SamplesPerChunk<T>(), destination.Length - i)));
+            int n = Math.Min(SamplesPerChunk<T>(), destination.Length - i);
+            var bytes = MemoryMarshal.AsBytes(destination.Slice(i, n));
             cursor.ReadExactly(bytes);
             if (swap) Endian.SwapInPlace(bytes, componentSize);
+            i += n;
         }
     }
 
@@ -648,24 +653,24 @@ public sealed partial class XisfImage
     /// order is the one asked for (or there is one channel), or the plane of one channel.
     /// </summary>
     private bool IsContiguous(SampleMap map, long count, int destinationLength) =>
-        map.Direct || (map.Channel >= 0 && count == PixelCount * SampleFormats.Size(SampleFormat) && count == (long)destinationLength * SampleFormats.Size(SampleFormat));
+        count == (long)destinationLength * SampleFormats.Size(SampleFormat) && (map.Direct || (map.Channel >= 0 && count == PixelCount * SampleFormats.Size(SampleFormat)));
 
-    private Task FillAsync<T>(Memory<T> destination, XisfPixelStorage layout, int channel, CancellationToken cancellationToken) where T : unmanaged
+    private async Task FillAsync<T>(Memory<T> destination, XisfPixelStorage layout, int channel, CancellationToken cancellationToken) where T : unmanaged
     {
         if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));
         if (_memory is not null)
         {
             Fill(destination.Span, layout, channel, cancellationToken);
-            return Task.CompletedTask;
+            return;
         }
-        return FillAsync(() => destination.Span, layout, channel, cancellationToken);
+        await FillFromFileAsync(() => destination.Span, layout, channel, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// The asynchronous version of <see cref="Fill{T}"/>, for pixels in a file. The file is read in chunks into a buffer, then placed: an
     /// asynchronous read needs memory that it can pin, which a destination given as a span of another type cannot offer.
     /// </summary>
-    private async Task FillAsync<T>(SpanSource<T> destination, XisfPixelStorage layout, int channel, CancellationToken cancellationToken) where T : unmanaged
+    private async Task FillFromFileAsync<T>(SpanSource<T> destination, XisfPixelStorage layout, int channel, CancellationToken cancellationToken) where T : unmanaged
     {
         var map = new SampleMap(_dataLayout, layout, PixelCount, ChannelCount, channel);
         await Stored.ResolveAsync(cancellationToken).ConfigureAwait(false);
@@ -803,11 +808,11 @@ public sealed partial class XisfImage
         var result = AllocateBytes();
         var task = SampleFormats.Size(SampleFormat) switch
         {
-            1 => FillAsync<byte>(() => result, layout, -1, cancellationToken),
-            2 => FillAsync<ushort>(() => MemoryMarshal.Cast<byte, ushort>(result.AsSpan()), layout, -1, cancellationToken),
-            4 => FillAsync<uint>(() => MemoryMarshal.Cast<byte, uint>(result.AsSpan()), layout, -1, cancellationToken),
-            8 => FillAsync<ulong>(() => MemoryMarshal.Cast<byte, ulong>(result.AsSpan()), layout, -1, cancellationToken),
-            _ => FillAsync<System.Numerics.Complex>(() => MemoryMarshal.Cast<byte, System.Numerics.Complex>(result.AsSpan()), layout, -1, cancellationToken),
+            1 => FillFromFileAsync<byte>(() => result, layout, -1, cancellationToken),
+            2 => FillFromFileAsync<ushort>(() => MemoryMarshal.Cast<byte, ushort>(result.AsSpan()), layout, -1, cancellationToken),
+            4 => FillFromFileAsync<uint>(() => MemoryMarshal.Cast<byte, uint>(result.AsSpan()), layout, -1, cancellationToken),
+            8 => FillFromFileAsync<ulong>(() => MemoryMarshal.Cast<byte, ulong>(result.AsSpan()), layout, -1, cancellationToken),
+            _ => FillFromFileAsync<System.Numerics.Complex>(() => MemoryMarshal.Cast<byte, System.Numerics.Complex>(result.AsSpan()), layout, -1, cancellationToken),
         };
         await task.ConfigureAwait(false);
         return result;

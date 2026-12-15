@@ -16,7 +16,6 @@ internal sealed class StoredBlock
     private readonly ByteSource? _source;
     private readonly XisfReadOptions _options;
     private bool _verified;
-    private bool _checksumVerified;
 
     private readonly ReadBudget? _budget;
     private readonly BlockResources? _resources;
@@ -66,12 +65,6 @@ internal sealed class StoredBlock
     public bool IsDirect =>
         _encoded is null && Source is not null && Compression is null && (Info.Location == XisfBlockLocation.Attachment || IsExternal);
 
-    /// <summary>
-    /// The digest of the <c>checksum</c> attribute once it has been verified against the stored bytes; null when it has not been (no
-    /// checksum, verification turned off, or not read through yet).
-    /// </summary>
-    public string? VerifiedChecksum => _checksumVerified ? Info.Checksum : null;
-
     /// <summary>Whether reading only a part of the block would skip the verification of its checksum.</summary>
     public bool MustReadWhole => Info.ChecksumAlgorithm != XisfChecksumAlgorithm.None && _options.VerifyChecksums && !_verified;
 
@@ -79,9 +72,11 @@ internal sealed class StoredBlock
     /// Verifies the checksum of an attached uncompressed block by reading it through, in chunks, once: the reads of a part of the block
     /// that follow need not verify it. Does nothing when there is nothing to verify, or when the block is read whole anyway.
     /// </summary>
-    public void VerifyWhole(CancellationToken cancellationToken)
+    /// <returns>Whether the block was read through and its checksum verified by this call: its digest then describes the bytes as they
+    /// are now.</returns>
+    public bool VerifyWhole(CancellationToken cancellationToken)
     {
-        if (!IsDirect || !MustReadWhole) return;
+        if (!IsDirect || !MustReadWhole) return false;
         using var cursor = OpenCursor(0, StoredSize, cancellationToken);
         byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(ChunkSize);
         try
@@ -92,12 +87,13 @@ internal sealed class StoredBlock
         {
             System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
         }
+        return true;
     }
 
     /// <summary>The asynchronous version of <see cref="VerifyWhole"/>.</summary>
-    public async Task VerifyWholeAsync(CancellationToken cancellationToken)
+    public async Task<bool> VerifyWholeAsync(CancellationToken cancellationToken)
     {
-        if (!IsDirect || !MustReadWhole) return;
+        if (!IsDirect || !MustReadWhole) return false;
         using var cursor = OpenCursor(0, StoredSize, cancellationToken);
         byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(ChunkSize);
         try
@@ -108,6 +104,7 @@ internal sealed class StoredBlock
         {
             System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
         }
+        return true;
     }
 
     /// <summary>Creates a block from bytes in memory, already decoded and decompressed.</summary>
@@ -414,7 +411,6 @@ internal sealed class StoredBlock
                 $"{Context}: the {Checksums.Name(Info.ChecksumAlgorithm)} checksum of the data is {actual}, but the file says {Info.Checksum}: the data is damaged.",
                 Info.ChecksumAlgorithm, Info.Checksum!, actual);
         _verified = true;
-        _checksumVerified = true;
     }
 
     /// <summary>

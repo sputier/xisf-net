@@ -42,6 +42,8 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth) : Xml
     public override bool MoveToNextAttribute() => inner.MoveToNextAttribute();
     public override bool ReadAttributeValue() => inner.ReadAttributeValue();
     public override void ResolveEntity() => inner.ResolveEntity();
+    public override XmlReaderSettings? Settings => inner.Settings;
+    public override void Close() => inner.Close();
 
     protected override void Dispose(bool disposing)
     {
