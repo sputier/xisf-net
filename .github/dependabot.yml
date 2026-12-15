@@ -17,3 +17,8 @@ updates:
     directory: /docs
     schedule:
       interval: weekly
+  # The Python packages of the interoperability tests (the reference implementation of XISF and what it needs).
+  - package-ecosystem: pip
+    directory: /tests/Eleris.XisfNet.Tests/Interop
+    schedule:
+      interval: weekly
