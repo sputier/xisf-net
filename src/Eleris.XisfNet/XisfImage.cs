@@ -280,7 +280,7 @@ public sealed class XisfImage
     {
         CheckType<T>();
         var result = new T[ArrayLength(SampleCount)];
-        await FillAsync(result, layout, -1, cancellationToken).ConfigureAwait(false);
+        await FillAsync<T>(result, layout, -1, cancellationToken).ConfigureAwait(false);
         return result;
     }
 
@@ -323,7 +323,7 @@ public sealed class XisfImage
         CheckType<T>();
         CheckChannel(channel);
         var result = new T[ArrayLength(PixelCount)];
-        await FillAsync(result, XisfPixelStorage.Planar, channel, cancellationToken).ConfigureAwait(false);
+        await FillAsync<T>(result, XisfPixelStorage.Planar, channel, cancellationToken).ConfigureAwait(false);
         return result;
     }
 
@@ -341,11 +341,201 @@ public sealed class XisfImage
         Fill(destination[..ArrayLength(PixelCount)], XisfPixelStorage.Planar, channel, cancellationToken);
     }
 
+    /// <summary>The asynchronous version of <see cref="CopyPixels{T}"/>.</summary>
+    /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
+    /// <param name="destination">Receives the samples in its first <see cref="SampleCount"/> items.</param>
+    /// <param name="layout">The order of the samples.</param>
+    /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    public Task CopyPixelsAsync<T>(Memory<T> destination, XisfPixelStorage layout = XisfPixelStorage.Planar, CancellationToken cancellationToken = default)
+        where T : unmanaged
+    {
+        CheckType<T>();
+        if (destination.Length < SampleCount)
+            throw new ArgumentException($"The destination holds {destination.Length} samples; the image has {SampleCount}.", nameof(destination));
+        return FillAsync(destination[..ArrayLength(SampleCount)], layout, -1, cancellationToken);
+    }
+
+    /// <summary>The asynchronous version of <see cref="CopyChannel{T}"/>.</summary>
+    /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
+    /// <param name="channel">The zero-based index of the channel.</param>
+    /// <param name="destination">Receives the samples in its first <see cref="PixelCount"/> items.</param>
+    /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    public Task CopyChannelAsync<T>(int channel, Memory<T> destination, CancellationToken cancellationToken = default) where T : unmanaged
+    {
+        CheckType<T>();
+        CheckChannel(channel);
+        if (destination.Length < PixelCount)
+            throw new ArgumentException($"The destination holds {destination.Length} samples; a channel has {PixelCount}.", nameof(destination));
+        return FillAsync(destination[..ArrayLength(PixelCount)], XisfPixelStorage.Planar, channel, cancellationToken);
+    }
+
+    // ---- Rows ----
+
+    /// <summary>
+    /// The number of rows of a channel: <see cref="PixelCount"/> divided by <see cref="Width"/>. A row is a run of <see cref="Width"/>
+    /// samples; for an image of more than two dimensions, the rows of every plane follow each other.
+    /// </summary>
+    public long RowCount => PixelCount / Width;
+
+    /// <summary>
+    /// Reads rows of one channel: the way to read an image whose channel is too large for an array (more than 2 147 483 591 samples), or
+    /// to read a large image band by band. From a file opened with <see cref="XisfFile.Open(string, XisfReadOptions?)"/>, only the bytes
+    /// of the rows are read when the block is attached and not compressed; a compressed block is decompressed whole first, within
+    /// <see cref="XisfReadOptions.MaxBlockSize"/>. A block that has a checksum is read through once, in chunks, the first time, so that the
+    /// checksum is verified; the rows that follow are read directly.
+    /// </summary>
+    /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
+    /// <param name="channel">The zero-based index of the channel.</param>
+    /// <param name="firstRow">The zero-based index of the first row, from 0 to <see cref="RowCount"/>.</param>
+    /// <param name="rowCount">The number of rows.</param>
+    /// <param name="destination">Receives the samples, <paramref name="rowCount"/> times <see cref="Width"/> of them, in its first items.</param>
+    /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The channel or the rows are not in the image.</exception>
+    /// <exception cref="ArgumentException">The destination is too small.</exception>
+    public void CopyRows<T>(int channel, long firstRow, int rowCount, Span<T> destination, CancellationToken cancellationToken = default)
+        where T : unmanaged
+    {
+        var range = CheckRows<T>(channel, firstRow, rowCount, destination.Length);
+        if (range.Count == 0) return;
+        var destinationRange = destination[..(int)range.Count];
+        if (_memory is not null)
+        {
+            PlaceRange(MemoryMarshal.Cast<byte, T>(_memory.AsSpan((int)range.StartByte, (int)range.ByteCount)), range.StartSample, destinationRange, range);
+            return;
+        }
+        Stored.Resolve(cancellationToken);
+        Stored.VerifyWhole(cancellationToken);
+        using var cursor = Stored.OpenCursor(range.StartByte, range.ByteCount, cancellationToken);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(StoredBlock.ChunkSize);
+        try
+        {
+            long sample = range.StartSample;
+            int n;
+            while ((n = cursor.Read(buffer.AsSpan(0, StoredBlock.ChunkSize))) > 0)
+            {
+                PlaceRange(MemoryMarshal.Cast<byte, T>(buffer.AsSpan(0, n)), sample, destinationRange, range);
+                sample += n / range.ItemSize;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+        if (Endian.MustSwap(DataByteOrder)) Endian.SwapInPlace(destinationRange, SampleFormats.ComponentSize(SampleFormat));
+    }
+
+    /// <summary>Reads rows of one channel into a new array (see <see cref="CopyRows{T}"/>).</summary>
+    /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
+    /// <param name="channel">The zero-based index of the channel.</param>
+    /// <param name="firstRow">The zero-based index of the first row.</param>
+    /// <param name="rowCount">The number of rows; <paramref name="rowCount"/> times <see cref="Width"/> samples must fit in an array.</param>
+    /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    public T[] ReadRows<T>(int channel, long firstRow, int rowCount, CancellationToken cancellationToken = default) where T : unmanaged
+    {
+        var range = CheckRows<T>(channel, firstRow, rowCount, null);
+        var result = new T[range.Count];
+        CopyRows<T>(channel, firstRow, rowCount, result, cancellationToken);
+        return result;
+    }
+
+    /// <summary>The asynchronous version of <see cref="CopyRows{T}"/>.</summary>
+    /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
+    /// <param name="channel">The zero-based index of the channel.</param>
+    /// <param name="firstRow">The zero-based index of the first row.</param>
+    /// <param name="rowCount">The number of rows.</param>
+    /// <param name="destination">Receives the samples in its first <paramref name="rowCount"/> times <see cref="Width"/> items.</param>
+    /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    public async Task CopyRowsAsync<T>(int channel, long firstRow, int rowCount, Memory<T> destination, CancellationToken cancellationToken = default)
+        where T : unmanaged
+    {
+        var range = CheckRows<T>(channel, firstRow, rowCount, destination.Length);
+        if (range.Count == 0) return;
+        if (_memory is not null)
+        {
+            CopyRows(channel, firstRow, rowCount, destination.Span, cancellationToken);
+            return;
+        }
+        await Stored.ResolveAsync(cancellationToken).ConfigureAwait(false);
+        await Stored.VerifyWholeAsync(cancellationToken).ConfigureAwait(false);
+        using var cursor = Stored.OpenCursor(range.StartByte, range.ByteCount, cancellationToken);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(StoredBlock.ChunkSize);
+        try
+        {
+            long sample = range.StartSample;
+            int n;
+            while ((n = await cursor.ReadAsync(buffer.AsMemory(0, StoredBlock.ChunkSize)).ConfigureAwait(false)) > 0)
+            {
+                PlaceRange(MemoryMarshal.Cast<byte, T>(buffer.AsSpan(0, n)), sample, destination.Span[..(int)range.Count], range);
+                sample += n / range.ItemSize;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+        if (Endian.MustSwap(DataByteOrder)) Endian.SwapInPlace(destination.Span[..(int)range.Count], SampleFormats.ComponentSize(SampleFormat));
+    }
+
+    /// <summary>Reads rows of one channel into a new array, with asynchronous I/O (see <see cref="CopyRows{T}"/>).</summary>
+    /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
+    /// <param name="channel">The zero-based index of the channel.</param>
+    /// <param name="firstRow">The zero-based index of the first row.</param>
+    /// <param name="rowCount">The number of rows.</param>
+    /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    public async Task<T[]> ReadRowsAsync<T>(int channel, long firstRow, int rowCount, CancellationToken cancellationToken = default) where T : unmanaged
+    {
+        var range = CheckRows<T>(channel, firstRow, rowCount, null);
+        var result = new T[range.Count];
+        await CopyRowsAsync<T>(channel, firstRow, rowCount, result, cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    /// <summary>The samples of a range of rows of a channel, and where they are in the stored data.</summary>
+    private readonly record struct RowRange(long Count, long StartSample, long StartByte, long ByteCount, int ItemSize, XisfPixelStorage Layout,
+        long Pixels, int Channels, int Channel, long FirstPixel);
+
+    private RowRange CheckRows<T>(int channel, long firstRow, int rowCount, int? destinationLength) where T : unmanaged
+    {
+        CheckType<T>();
+        CheckChannel(channel);
+        long rows = RowCount;
+        if (firstRow < 0 || firstRow > rows) throw new ArgumentOutOfRangeException(nameof(firstRow), $"The image has {rows} rows; {firstRow} is not one of them.");
+        if (rowCount < 0 || rowCount > rows - firstRow)
+            throw new ArgumentOutOfRangeException(nameof(rowCount), $"{rowCount} rows from row {firstRow} go beyond the {rows} rows of the image.");
+        long count = rowCount * (long)Width;
+        if (count > Array.MaxLength)
+            throw new ArgumentOutOfRangeException(nameof(rowCount), $"{rowCount} rows of {Width} samples do not fit in an array: ask for fewer rows.");
+        if (destinationLength is { } length && length < count)
+            throw new ArgumentException($"The destination holds {length} samples; {rowCount} rows of {Width} samples need {count}.", "destination");
+        long first = firstRow * Width;
+        int size = SampleFormats.Size(SampleFormat);
+        bool planar = _dataLayout == XisfPixelStorage.Planar || ChannelCount == 1;
+        long startSample = planar ? channel * PixelCount + first : first * ChannelCount;
+        long samples = planar ? count : count * ChannelCount;
+        return new RowRange(count, startSample, startSample * size, samples * size, size, planar ? XisfPixelStorage.Planar : XisfPixelStorage.Normal,
+            PixelCount, ChannelCount, channel, first);
+    }
+
+    /// <summary>Places a chunk of stored samples, the first being sample <paramref name="first"/> of the stored order, in the rows asked for.</summary>
+    private static void PlaceRange<T>(ReadOnlySpan<T> chunk, long first, Span<T> destination, RowRange range) where T : unmanaged
+    {
+        if (range.Layout == XisfPixelStorage.Planar)
+        {
+            chunk.CopyTo(destination[(int)(first - range.StartSample)..]);
+            return;
+        }
+        for (int k = 0; k < chunk.Length; k++)
+        {
+            long j = first + k;
+            if (j % range.Channels == range.Channel) destination[(int)(j / range.Channels - range.FirstPixel)] = chunk[k];
+        }
+    }
+
     /// <summary>A number of samples that an array or a span can hold.</summary>
     private static int ArrayLength(long count) =>
         count <= Array.MaxLength
             ? (int)count
-            : throw new NotSupportedException($"{count} samples do not fit in an array: read the image by channel.");
+            : throw new NotSupportedException($"{count} samples do not fit in an array: read the image by rows (CopyRows, ReadRows) instead.");
 
     private void CheckType<T>() where T : unmanaged
     {
@@ -403,12 +593,12 @@ public sealed class XisfImage
         if (Endian.MustSwap(DataByteOrder)) Endian.SwapInPlace(destination, SampleFormats.ComponentSize(SampleFormat));
     }
 
-    private async Task FillAsync<T>(T[] destination, XisfPixelStorage layout, int channel, CancellationToken cancellationToken) where T : unmanaged
+    private async Task FillAsync<T>(Memory<T> destination, XisfPixelStorage layout, int channel, CancellationToken cancellationToken) where T : unmanaged
     {
         if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));
         if (_memory is not null)
         {
-            Fill(destination.AsSpan(), layout, channel, cancellationToken);
+            Fill(destination.Span, layout, channel, cancellationToken);
             return;
         }
         var map = new SampleMap(_dataLayout, layout, PixelCount, ChannelCount, channel);
@@ -423,7 +613,7 @@ public sealed class XisfImage
             int n;
             while ((n = await cursor.ReadAsync(buffer.AsMemory(0, StoredBlock.ChunkSize)).ConfigureAwait(false)) > 0)
             {
-                Place(buffer.AsSpan(0, n), sample, destination.AsSpan(), map);
+                Place(buffer.AsSpan(0, n), sample, destination.Span, map);
                 sample += n / size;
             }
         }
@@ -431,7 +621,7 @@ public sealed class XisfImage
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
-        if (Endian.MustSwap(DataByteOrder)) Endian.SwapInPlace(destination.AsSpan(), SampleFormats.ComponentSize(SampleFormat));
+        if (Endian.MustSwap(DataByteOrder)) Endian.SwapInPlace(destination.Span, SampleFormats.ComponentSize(SampleFormat));
     }
 
     private StoredBlock Stored => _stored ?? throw new InvalidOperationException("The image has no pixels.");
@@ -527,7 +717,7 @@ public sealed class XisfImage
         {
             case 1:
                 var bytes = AllocateBytes();
-                await FillAsync(bytes, layout, -1, cancellationToken).ConfigureAwait(false);
+                await FillAsync<byte>(bytes, layout, -1, cancellationToken).ConfigureAwait(false);
                 return bytes;
             case 2: return ToBytes(await FillNewAsync<ushort>(layout, cancellationToken).ConfigureAwait(false));
             case 4: return ToBytes(await FillNewAsync<uint>(layout, cancellationToken).ConfigureAwait(false));
@@ -540,7 +730,7 @@ public sealed class XisfImage
     {
         AllocateBytes(probeOnly: true);
         var items = new T[SampleCount];
-        await FillAsync(items, layout, -1, cancellationToken).ConfigureAwait(false);
+        await FillAsync<T>(items, layout, -1, cancellationToken).ConfigureAwait(false);
         return items;
     }
 
@@ -550,7 +740,7 @@ public sealed class XisfImage
     {
         long size = SampleCount * SampleFormats.Size(SampleFormat);
         if (size > Array.MaxLength)
-            throw new NotSupportedException($"The image holds {size} bytes of samples, more than an array can hold: open the file with XisfFile.Open and read it by channel.");
+            throw new NotSupportedException($"The image holds {size} bytes of samples, more than an array can hold: open the file with XisfFile.Open and read it by rows (CopyRows, ReadRows).");
         return probeOnly ? [] : new byte[size];
     }
 

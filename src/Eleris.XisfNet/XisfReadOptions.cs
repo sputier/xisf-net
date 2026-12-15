@@ -66,6 +66,13 @@ public sealed record XisfReadOptions(
     /// </summary>
     public int MaxExternalResources { get; init; } = 256;
 
+    /// <summary>
+    /// The most characters that resolving the <c>Reference</c> elements of the header may add to it, counting every copy of a referenced
+    /// element (its names, attribute values and text, and a small fixed weight per element). A header of a few kilobytes cannot make
+    /// the reader build a tree of gigabytes by pointing many references at one large element. The default is 64 Mi characters.
+    /// </summary>
+    public long MaxReferenceExpansion { get; init; } = 64L * 1024 * 1024;
+
     /// <summary>The largest <see cref="MaxPixelCount"/>: sizes in bytes of images up to it never overflow.</summary>
     internal const long MaxPixelCountLimit = long.MaxValue / 64;
 
@@ -81,6 +88,7 @@ public sealed record XisfReadOptions(
         if (options.MaxXmlDepth < 2) throw new ArgumentOutOfRangeException(nameof(options), "MaxXmlDepth must be at least 2.");
         if (options.MaxInputBytes < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxInputBytes cannot be negative.");
         if (options.MaxBlockIndexElements < 1) throw new ArgumentOutOfRangeException(nameof(options), "MaxBlockIndexElements must be at least 1.");
+        if (options.MaxReferenceExpansion < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxReferenceExpansion cannot be negative.");
         if (options.MaxExternalResources < 1) throw new ArgumentOutOfRangeException(nameof(options), "MaxExternalResources must be at least 1.");
         if (options.AllowedBlockDirectories is { } directories)
             foreach (string directory in directories)

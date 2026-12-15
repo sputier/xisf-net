@@ -11,10 +11,10 @@ There are two ways to load a file, with different costs.
 | Reads at once | The header and the values of the properties | Everything |
 | Pixels | Read from the file when asked | Already in memory |
 | Memory | Small, whatever the size of the file | The size of the pixels |
-| Size limit | None for images read by channel; 2 GB for one array | 2 GB per block (the size of a .NET array) |
+| Size limit | None for images read by rows or by channel; 2 GB for one array | 2 GB per block (the size of a .NET array) |
 | You must | Dispose the file | Nothing (disposing is harmless) |
 
-`Open` takes a path or a stream that can seek; the stream stays yours and must stay open while the file is used. `Read` takes a path or any readable stream: one that cannot seek (a download, a pipe) is copied into memory first, up to `MaxInputBytes`. Both have an asynchronous version, `OpenAsync` and `ReadAsync`, with a `CancellationToken`.
+`Open` takes a path or a stream that can seek; the stream stays yours and must stay open while the file is used. A stream that cannot seek (a download, a pipe) makes `Open` throw an `ArgumentException` that points to `Read`: the pixels are read when asked for, which needs random access. `Read` takes a path or any readable stream: one that cannot seek is copied into memory first, up to `MaxInputBytes` (an `XisfLimitExceededException` beyond), then read; the stream is read to its end, from its current position, and stays yours. A forward-only reader that would decode the blocks as they pass is not provided: `Read` keeps everything in memory anyway. Both have an asynchronous version, `OpenAsync` and `ReadAsync`, with a `CancellationToken`.
 
 ```csharp
 // Open: the header now, the pixels when asked. Keep the file open as long as its images are used.
@@ -36,7 +36,7 @@ After `Dispose`, the images of a file opened with `Open` cannot read their pixel
 | `Images` | The `Image` elements, in order: a file can hold several (PixInsight writes the integration and its rejection maps in one file). See [Images](images.md). |
 | `Properties` | The standalone `Property` elements, children of the root. See [Properties](properties.md). |
 | `Metadata` | The properties of the `Metadata` element: `XISF:CreationTime`, `XISF:CreatorApplication`... |
-| `UnknownElements` | The children of the root that this version does not interpret (`Reference`...). They are written back as they were, with their data blocks. |
+| `UnknownElements` | The children of the root that this version does not interpret. They are written back as they were, with their data blocks. A `Reference` is not one of them: see [References](#references). |
 | `HeaderSize`, `HeaderComments`, `Namespaces`, `HeaderDocument` | The XML header as read: its size in bytes, its comments, its namespace declarations, and the whole document. |
 
 ```csharp
@@ -47,6 +47,28 @@ Console.WriteLine(file.Metadata.Get<string>("XISF:CreatorApplication"));    // P
 ```
 
 Elements and attributes that the library does not know never make it fail: they are kept, in `UnknownElements` of the file and of each image, and written back. An attached block of an unknown element is copied to its new place; one whose location cannot be read is dropped with its element when the file is saved.
+
+## References
+
+An element of the header can carry a `uid` attribute, and a `<Reference ref="uid"/>` element anywhere else stands for it: this shares a property, a FITS keyword, an ICC profile or any other element between images without writing it twice. The reader replaces each `Reference` by a copy of its target, so the file behaves as if the element were written at the place of the reference.
+
+```xml
+<Image id="light" ...>
+  <Property id="Observation:Object:Name" type="String" uid="object">M42</Property>
+</Image>
+<Image id="rejection" ...>
+  <Reference ref="object"/>   <!-- rejection.Properties has Observation:Object:Name too -->
+</Image>
+```
+
+- The target is the element whose `uid` is the `ref` (names are compared as written, spaces around trimmed), wherever it is in the header: in an image, at the root, in the `Metadata`. A reference to a reference is followed. A target and its references can be in any order.
+- A reference that points to nothing, a `ref` that is missing, a `uid` that two elements share and a reference that leads back to itself (directly or through other elements) make the file invalid: an `XisfException` that names the `uid` and, for a cycle, the path. A `uid` shared by elements that no reference points to is accepted.
+- The work is bounded: the copies may add at most `MaxReferenceExpansion` characters to the header (names, values and text of every copy, plus a small weight per element), so that a small header cannot build a huge tree by chaining references (an `XisfLimitExceededException`), and the nesting stays within `MaxXmlDepth`.
+- An attached block of a copied element is shared: its copies point to the same bytes, and are read each in turn. Blocks that overlap without being the same one are still refused.
+- `HeaderDocument` is the document as read, with its `Reference` elements. The objects of the file (`Images`, `Properties`...) are built from the resolved header.
+- **A save writes the references expanded.** Each copy is written in full where it was, the `Reference` elements are not written, and the `uid` of a copy is dropped, since one identifier names one element. The `uid` of an element that the library does not interpret (`UnknownElements`) is kept on the original. The `uid` attribute of a typed element (property, image, keyword) is not kept: only the file in which it is written needs it. Keeping the sharing on write would mean tracking which object came from which element, and giving the sharing up costs size, not meaning.
+
+The specification does not say where a `Reference` may appear; this library accepts one wherever an element may be, and resolves it. It identifies targets by `uid` only, not by `id`, which is not unique (every `Property` of a given kind has the same `id` in each image).
 
 ## Data blocks
 
@@ -129,6 +151,7 @@ Files opened with `Open` are read through a handle opened for synchronous I/O, w
 | `AllowedBlockDirectories` | null | The directories, besides the one of the header, from which `path(...)` blocks may be read. See [Paths allowed](distributed.md#paths-allowed). |
 | `MaxBlockIndexElements` | 65536 | The most elements (and nodes) read from the block index of a data blocks file. |
 | `MaxExternalResources` | 256 | The most external files and resources of a distributed unit open at once. |
+| `MaxReferenceExpansion` | 64 Mi | The most characters that resolving the `Reference` elements may add to the header, every copy counted. See [References](#references). |
 
 ```csharp
 var careful = new XisfReadOptions(MaxHeaderSize: 4 << 20, MaxBlockSize: 512 << 20, MaxPixelCount: 100_000_000);
