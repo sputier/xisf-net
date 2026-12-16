@@ -2,7 +2,7 @@
 
 What reading and writing a file costs: time, managed allocations and memory at the peak, measured on realistic files, before and after
 the work of issue #28, with the Python [xisf](https://pypi.org/project/xisf/) package as a reference point. The speed of the codecs
-themselves (zlib, LZ4, Zstandard, byte shuffling) is a separate subject.
+themselves (zlib, LZ4, Zstandard, byte shuffling) is measured in [Codecs](#codecs).
 
 ## Machine and method
 
@@ -171,3 +171,149 @@ On Windows, .NET computes hashes with the system (CNG). On this machine it runs 
 SHA-1 at 2 GB/s. Verifying a SHA-1 checksum therefore costs more than reading an uncompressed image: 225 ms for 140 MB. When you write
 files with checksums for programs on Windows, prefer `XisfChecksumAlgorithm.Sha256`. On Linux and macOS, .NET uses OpenSSL and SHA-1
 is fast.
+
+## Codecs
+
+The speed of the codecs themselves, before and after the work of issue #27, on the same machine, with libzstd, liblz4 and zlib as
+reference points.
+
+### Codec benchmarks
+
+* **Benchmarks.** `benchmarks/Eleris.XisfNet.Benchmarks` (see `benchmarks/README.md` in the repository): BenchmarkDotNet 0.15.8 with
+  its memory diagnoser, in process, at high priority, 2 warm-up and 6 measured iterations. The figures are medians, in MB/s of
+  uncompressed data (10^6 bytes per second), for compression and decompression alike, as the LZ4 and Zstandard projects count them.
+* **Data.** The Float32 RGB pixels of the real master light above (4144 x 2822 x 3, 140 MB), a synthetic UInt16 one-shot-colour raw
+  frame (12-bit values, Bayer pattern, sky, noise and stars), random bytes and a repetitive text. A codec gets the data as the library
+  gives it by default: shuffled by item (`+sh`) for the pixels. The tables give 16 MiB of data unless they say `Full` (140 MB).
+* **Before and after** were run back to back, class by class, with the same benchmark code built against the library before and after
+  the change. Other programs were running (builds and benchmarks of other work, and for part of the time an image processing program
+  on 3 to 4 cores): differences under about 10 % are noise. A decoder is measured on the frames its own version writes.
+* **Native references.** `benchmarks/reference/bench_node_zstd.mjs` measures libzstd 1.5.7 as built into Node.js 26 (its decompression
+  goes through the stream machinery of Node, which costs it some speed); `benchmarks/reference/bench_native.py` measures liblz4 1.9.4,
+  libzstd through the `zstandard` package, zlib 1.3.1 and numpy, at high priority. The Python bindings allocate a new output for every
+  call and were the most disturbed by the other programs: their speeds are lower bounds, and they are given for their compression ratios.
+
+### Compression ratio
+
+Uncompressed size divided by compressed size, 16 MiB of shuffled pixels. The ratios of the library's encoders are now those of the
+reference libraries at the same level; the LZ4 encoder used to find almost nothing in shuffled image data.
+
+| Codec | Float32 RGB before | after | reference | UInt16 raw before | after | reference |
+|---|---:|---:|---:|---:|---:|---:|
+| `lz4` | 0.996 | 1.378 | 1.337 (liblz4) | 0.996 | 1.976 | 1.976 |
+| `lz4hc` 9 | 1.470 | 1.470 | 1.472 | 1.979 | 1.979 | 1.982 |
+| `zstd` 1 | 1.437 | 1.485 | 1.486 (libzstd) | 2.182 | 2.184 | 2.188 |
+| `zstd` 3 (default) | 1.559 | 1.529 | 1.529 | 2.192 | 2.186 | 2.186 |
+| `zstd` 5 | 1.564 | 1.555 | 1.561 | 2.211 | 2.186 | 2.186 |
+| `zstd` 9 | 1.568 | 1.562 | 1.567 | 2.225 | 2.187 | 2.188 |
+| `zlib` 6 | 1.547 | 1.547 | 1.547 (zlib) | 2.187 | 2.187 | 2.187 |
+
+The Zstandard encoder used to search deep hash chains at every level: up to 2 % smaller at levels 3 to 9, for 10 to 100 times the time
+(below). It now uses the strategies of libzstd for each level.
+
+### Byte shuffling
+
+MB/s, the whole image (140 MB). numpy is a transposition (`np.ascontiguousarray(a.reshape(-1, n).T)`).
+
+| Item size | Shuffle before | after | Unshuffle before | after |
+|---:|---:|---:|---:|---:|
+| 2 (UInt16) | 1,949 | 10,897 | 1,926 | 10,298 |
+| 4 (UInt32, Float32) | 1,939 | 10,149 | 1,875 | 10,087 |
+| 8 (Float64) | 1,737 | 11,663 | 1,351 | 10,399 |
+| 16 (Complex64) | 1,198 | 2,655 | 742 | 2,192 |
+| 3 (any other size) | 1,974 | 2,890 | 1,906 | 2,547 |
+
+Items of 2, 4 and 8 bytes are shuffled 16 bytes at a time with one byte shuffle (SSSE3 or AdvSimd), and 8-byte items 64 bytes at a
+time with SSE2 unpacks; the other sizes go through a scalar loop on tiles of 2048 items that stay in the cache.
+
+### LZ4
+
+MB/s. Before, the encoder found nothing in pixel data (ratio 0.996): its speed was that of a copy, and so was the decoder's.
+
+| Data | Compress before | after | liblz4 | Decompress before | after |
+|---|---:|---:|---:|---:|---:|
+| Float32 RGB | 16,895 (no compression) | 1,051 | 919 | 16,904 | 4,854 |
+| UInt16 raw | 17,098 (no compression) | 10,924 | 318 | 16,965 | 12,798 |
+| Random | 17,021 | 11,810 | 207 | 16,787 | 16,887 |
+| Repetitive | 7,978 | 7,714 | 902 | 10,875 | 10,982 |
+
+The figures of liblz4 come from the Python binding, which allocates its output on every call: a lower bound.
+
+### Zstandard
+
+Compression, MB/s, 16 MiB. "Before" stopped at level 6 of the random data: BenchmarkDotNet gave up on an operation of more than 30 seconds.
+
+| Level | Float32 RGB before | after | libzstd | UInt16 raw before | after | libzstd | Random before | after | libzstd |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 48 | 282 | 869 | 57 | 495 | 1,058 | 35 | 877 | 1,039 |
+| 3 (default) | 6.6 | 64 | 248 | 8.4 | 368 | 728 | 4.2 | 407 | 886 |
+| 5 | 1.7 | 22 | 111 | 2.4 | 120 | 687 | 1.1 | 110 | 571 |
+| 7 | 1.1 | 27 | 50 | 2.6 | 47 | 469 | - | 107 | 538 |
+| 9 | 0.8 | 11 | 29 | 3.9 | 82 | 375 | - | 63 | 424 |
+
+On the repetitive text, levels 1 to 4 reach 1,800 to 2,750 MB/s (libzstd: 2,000 to 4,700) and levels 5 to 9 about 200 (libzstd: 500
+to 2,000).
+
+Decompression, MB/s, 16 MiB, without and with the content checksum (XXH64).
+
+| Data | Level | Before | After | With checksum, before | after | libzstd (Node) |
+|---|---:|---:|---:|---:|---:|---:|
+| Float32 RGB | 1 | 740 | 2,784 | 690 | 2,205 | 775 |
+| Float32 RGB | 3 | 656 | 1,329 | 609 | 1,173 | 783 |
+| Float32 RGB | 9 | 552 | 825 | 519 | 745 | 581 |
+| UInt16 raw | 3 | 371 | 985 to 1,546 | 359 | 1,546 | 887 |
+| UInt16 raw | 9 | 221 | 943 to 1,555 | 219 | 1,555 | 783 |
+| Random | 3 | 10,206 | 10,063 | 5,014 | 5,113 | 1,486 |
+| Repetitive | 3 | 9,514 | 7,868 | 4,870 | 4,502 | 1,568 |
+
+The UInt16 rows varied between runs from the low to the high figure (other programs). Random data is stored in raw blocks: its
+decoding is a copy, and with the checksum, the hash.
+
+### The block path
+
+What the writer and the reader of the library run for a block, at the default level of each codec, with shuffling, on the whole image
+(140 MB): MB/s and managed memory allocated per block (the result included).
+
+| Codec | Image | Write before | after | Read before | after | Allocated, write | read |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `zstd` 3 | Float32 RGB | 7 | 111 | 475 | 916 | 374 → 355 MB | 268 MB |
+| `zstd` 3 | UInt16 raw | 8 | 392 | 297 | 1,455 | 381 → 332 MB | 268 MB |
+| `lz4` | Float32 RGB | stored uncompressed | 747 | - | 2,618 | 362 MB | 268 MB |
+| `lz4` | UInt16 raw | stored uncompressed | 3,772 | - | 5,454 | 336 MB | 268 MB |
+| `lz4hc` 9 | Float32 RGB | 18 | 21 | 770 | 2,729 | 356 MB | 268 MB |
+| `lz4hc` 9 | UInt16 raw | 43 | 60 | 1,085 | 4,576 | 336 MB | 268 MB |
+| `zlib` 6 | Float32 RGB | 44 | 44 | 528 | 793 | 473 MB | 351 MB |
+| `zlib` 6 | UInt16 raw | 61 | 61 | 425 | 564 | 323 MB | 329 MB |
+
+Reading a shuffled block allocates twice the image: the decompressed bytes and the unshuffled ones, which become the pixels. Writing
+allocates the shuffled copy, the worst-case output of the codec and the compressed block. zlib is the runtime's (zlib-ng): its speed did
+not change; its read is faster because of the unshuffling.
+
+### What changed in the codecs
+
+* **Byte shuffling** is vectorised for 2, 4 and 8-byte items, with a scalar reference implementation kept for the tests, which check
+  that both give the same bytes for every length around the vector sizes.
+* **LZ4 and Zstandard decoders** copy literals and matches in chunks of 16 or 8 bytes ("wild" copies) when the buffers have room past
+  the copy; a helper checks its own bounds before any unchecked access, and the bytes written past a copy are always ahead of the decoder
+  and overwritten by what follows. A Zstandard frame never writes past the size it declares.
+* **Huffman literals of Zstandard** are decoded five per load of 8 bytes, and the four streams of a block in one interleaved loop;
+  the table holds the symbol and the length of each code in one entry.
+* **The LZ4 encoder** grows its search step like the reference encoder (one byte every 64 failed searches since the last match);
+  it used to grow it in proportion to the distance since the last match, which skipped every match after a few hundred noisy bytes.
+* **The Zstandard encoder** uses the strategies of libzstd per level: one hash table (levels 1 and 2), two hash tables of 8-byte and
+  5-byte sequences (3 and 4), hash chains searched 8 to 32 deep (5 to 9, lazy matching from level 6). Hashes cover 5 or 6 bytes,
+  the tables stay in the processor caches, positions inside matches are hashed sparsely at the fast levels, and the search step grows in
+  data without matches. Matches are measured 8 bytes at a time. The Huffman codes are built without a priority queue.
+* **Allocations.** Arrays that are entirely written before use (decompressed blocks, shuffled copies, the worst-case outputs of the
+  encoders) are not cleared first (`GC.AllocateUninitializedArray`). The pooled literals buffer of the Zstandard decoder is cleared when it
+  is rented and when it is returned, so that the bytes a wild copy reads past the literals are never another user's data.
+* **XXH64** reads its input without slicing it.
+
+### What remains for the codecs
+
+* Zstandard compression is 2 to 5 times slower than libzstd on pixel data, and more at the high levels of easily compressed data:
+  libzstd uses a "row" match finder with SIMD tag comparisons and prefetching where this library follows hash chains.
+* LZ4HC was not changed: about 20 to 60 MB/s on pixel data.
+* Reading a shuffled block allocates the decompressed bytes and the unshuffled ones; unshuffling in place, or a streaming decoder that
+  unshuffles as it goes, would save one copy of the image.
+* zlib is the runtime's; its compression copies its output once more than needed (the stream grows, then is copied to an array).

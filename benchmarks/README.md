@@ -89,6 +89,10 @@ dotnet run -c Release --project benchmarks/Eleris.XisfNet.Benchmarks -- --filter
 # what exists
 dotnet run -c Release --project benchmarks/Eleris.XisfNet.Benchmarks -- --list flat
 
+# two versions side by side (as in docs/performance.md): fewer iterations, in process (BenchmarkDotNet cannot build one of two
+# copies of this project under one directory)
+$env:XISFNET_BENCH_ITERATIONS = "6"; $env:XISFNET_BENCH_IN_PROCESS = "1"
+
 # the compression ratio of every codec and level (no timing)
 dotnet run -c Release --project benchmarks/Eleris.XisfNet.Benchmarks -- ratios MiB16
 ```
