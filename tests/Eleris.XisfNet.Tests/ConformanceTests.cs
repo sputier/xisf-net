@@ -278,6 +278,30 @@ public class ConformanceTests
         Assert.Contains("11.6", error.Message);
     }
 
+    [Fact]
+    public void A_long_fits_value_is_checked_in_linear_time()
+    {
+        // A value comes from a file: one of a million digits followed by a letter is refused at once, not after quadratic backtracking.
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.FitsKeywords.Add(new XisfFitsKeyword("KEY", new string('1', 1_000_000) + "x"));
+        image.FitsKeywords.Add(new XisfFitsKeyword("KEY2", "(" + new string('1', 1_000_000) + " , " + new string(' ', 1_000_000) + "x)"));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Throws<InvalidOperationException>(() => Seeds.Save(WithImage(image)));
+        image.FitsKeywords.RemoveAt(0);
+        Assert.Throws<InvalidOperationException>(() => Seeds.Save(WithImage(image)));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"{watch.Elapsed}");
+    }
+
+    [Theory]
+    [InlineData("\u0131")]
+    [InlineData("\u017F")]
+    public void A_name_with_a_letter_beyond_ASCII_is_refused_even_when_its_upper_case_is_ASCII(string letter)
+    {
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.FitsKeywords.Add(new XisfFitsKeyword("KEY" + letter, "1"));
+        Assert.Contains("11.6", Assert.Throws<InvalidOperationException>(() => Seeds.Save(WithImage(image))).Message);
+    }
+
     [Theory]
     [InlineData("NAXIS1")]
     [InlineData("NAXIS10")]

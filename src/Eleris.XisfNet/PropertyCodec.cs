@@ -307,7 +307,7 @@ internal static class PropertyCodec
             // Section 11.1: a table is a Table element, never a Property element; one read from a file is kept, not written.
             if (property.TypeName.Trim() == "Table")
                 throw new InvalidOperationException(XisfException.Bounded(
-                    $"The property '{XisfText.Shorten(property.Id)}' is a Property element of type Table, which section 11.1 does not allow: a table is a Table element."));
+                    $"The property '{XisfText.Shorten(property.Id)}' is a Property element of type Table, which is not allowed: a table is a Table element (section 11.1)."));
             var raw = property.UnknownElement!;
             XisfNames.CheckCoreContent(raw, includeSelf: false, $"The property '{XisfText.Shorten(property.Id)}'");
             // The byte order is kept: the bytes of an unknown type are copied as they are, without knowing the size of their items.

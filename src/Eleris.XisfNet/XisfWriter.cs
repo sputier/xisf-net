@@ -348,10 +348,10 @@ internal static partial class XisfWriter
         // Section 11.4.2: the brief description "should not be longer than 256 characters".
         if (metadata.Find("XISF:BriefDescription") is { Type: XisfPropertyType.String, Value: string brief } && brief.Length > MaxBriefDescription)
             throw new InvalidOperationException(
-                $"XISF:BriefDescription holds {brief.Length} characters; section 11.4.2 asks for at most {MaxBriefDescription}: put the longer text in XISF:Description.");
+                $"XISF:BriefDescription holds {brief.Length} characters, more than the {MaxBriefDescription} allowed (section 11.4.2): put the longer text in XISF:Description.");
         // Section 11.4.1: the creator application holds the name and the version of the program, in a form people can read.
         if (options.CreatorApplication is { } creator && string.IsNullOrWhiteSpace(creator))
-            throw new InvalidOperationException("XisfWriteOptions.CreatorApplication is empty; section 11.4.1 wants the name and version of the program.");
+            throw new InvalidOperationException("XisfWriteOptions.CreatorApplication is empty; it holds the name and version of the program (section 11.4.1).");
         var now = DateTimeOffset.UtcNow;
         metadata.Set(new XisfProperty("XISF:CreationTime", XisfPropertyType.TimePoint, now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond))));
         metadata.Set(new XisfProperty("XISF:CreatorApplication", options.CreatorApplication ?? "Eleris.XisfNet " + LibraryVersion));
@@ -448,7 +448,7 @@ internal static partial class XisfWriter
             // Section 11.12: a thumbnail holds no ColorFilterArray, Thumbnail or Reference to a thumbnail (references are expanded on read).
             if (XisfNames.Is(unknown, "Thumbnail") && unknown.Elements().FirstOrDefault(c => XisfNames.Is(c, "ColorFilterArray") || XisfNames.Is(c, "Thumbnail")) is { } child)
                 throw new InvalidOperationException(
-                    $"{owner} has a Thumbnail with a {child.Name.LocalName} element, which section 11.12 does not allow: remove it from UnknownElements before saving.");
+                    $"{owner} has a Thumbnail with a {child.Name.LocalName} element, which is not allowed (section 11.12): remove it from UnknownElements before saving.");
         }
         foreach (var unknown in image.UnknownElements)
         {
@@ -480,7 +480,7 @@ internal static partial class XisfWriter
             if (image.Properties.Find(groupId) is { Value: string group } && !GroupIdPattern().IsMatch(group))
                 throw new InvalidOperationException($"{groupId} '{Shorten(group)}' is not valid: XISF requires [_a-zA-Z0-9][_a-zA-Z0-9-.]* (section 11.5.3.5).");
         if (image.Properties.Find("Image:SubgroupId") is not null && image.Properties.Find("Image:GroupId") is null)
-            throw new InvalidOperationException("The image has an Image:SubgroupId without Image:GroupId, which section 11.5.3.5 does not allow.");
+            throw new InvalidOperationException("The image has an Image:SubgroupId without Image:GroupId, which is not allowed (section 11.5.3.5).");
     }
 
     [GeneratedRegex(@"^[_a-zA-Z0-9][_a-zA-Z0-9\-.]*\z", RegexOptions.CultureInvariant)]

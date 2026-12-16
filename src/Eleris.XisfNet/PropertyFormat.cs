@@ -53,7 +53,7 @@ internal static class PropertyFormat
     {
         if (format is null) return;
         if (type == XisfPropertyType.TimePoint)
-            throw new InvalidOperationException(XisfException.Bounded($"{owner} is a TimePoint with a format, which section 8.4.3.1 does not allow."));
+            throw new InvalidOperationException(XisfException.Bounded($"{owner} is a TimePoint with a format, which is not allowed (section 8.4.3.1)."));
         if (Problem(format) is { } problem)
             throw new InvalidOperationException(XisfException.Bounded(
                 $"{owner} has the format '{XisfText.Shorten(format)}', which is not a format specifier (section 8.4.3): {problem}."));

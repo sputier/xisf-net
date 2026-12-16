@@ -29,7 +29,12 @@ internal static partial class FitsKeywordRules
     /// <exception cref="InvalidOperationException">The name or the value breaks a rule of FITS 4.0 that the library cannot correct.</exception>
     public static (string Name, string Value, string Comment) Attributes(XisfFitsKeyword keyword)
     {
-        string name = keyword.Name.Trim().ToUpperInvariant();
+        // Only ASCII letters are put in upper case: a letter beyond ASCII that the invariant culture maps to one (U+0131, dotless i) must
+        // not turn an invalid name into a valid one.
+        string name = string.Create(keyword.Name.Trim().Length, keyword.Name.Trim(), static (span, text) =>
+        {
+            for (int i = 0; i < span.Length; i++) span[i] = char.IsAsciiLetterLower(text[i]) ? (char)(text[i] - 32) : text[i];
+        });
         string value = keyword.Value.Trim();
         CheckName(name);
         if (name is "COMMENT" or "HISTORY" or "")
@@ -40,7 +45,7 @@ internal static partial class FitsKeywordRules
         }
         if (value.Length > 0 && !IsValue(value))
             throw new InvalidOperationException(XisfException.Bounded(
-                $"The FITS keyword {name} has the value '{XisfText.Shorten(value)}', which is not a FITS value: a string in single quotes, T or F, an integer, a real or a complex number (FITS 4.0, section 4.2, required by section 11.6)."));
+                $"The FITS keyword {name} has the value '{XisfText.Shorten(value)}', which is not a FITS value: a string in single quotes, T or F, an integer, a real or a complex number (section 11.6, FITS 4.0 section 4.2)."));
         return (name, value, keyword.Comment);
     }
 
@@ -48,12 +53,12 @@ internal static partial class FitsKeywordRules
     {
         if (name.Length > MaxNameLength || !NamePattern().IsMatch(name))
             throw new InvalidOperationException(XisfException.Bounded(
-                $"The FITS keyword name '{XisfText.Shorten(name)}' is not valid: at most 8 characters among A-Z, 0-9, '-' and '_' (FITS 4.0, section 4.1.2.1, required by section 11.6)."));
+                $"The FITS keyword name '{XisfText.Shorten(name)}' is not valid: at most 8 characters among A-Z, 0-9, '-' and '_' (section 11.6, FITS 4.0 section 4.1.2.1)."));
         var indexed = IndexedPattern().Match(name);
         if (indexed.Success && IndexedRoots.Contains(indexed.Groups["root"].Value)
             && (HasLeadingZero(indexed.Groups["first"].Value) || HasLeadingZero(indexed.Groups["second"].Value)))
             throw new InvalidOperationException(XisfException.Bounded(
-                $"The index of the FITS keyword {name} has a leading zero, which FITS 4.0 does not allow (NAXIS1, not NAXIS001: section 4.1.2.1, required by section 11.6)."));
+                $"The index of the FITS keyword {name} has a leading zero, which FITS 4.0 does not allow: NAXIS1, not NAXIS001 (section 11.6, FITS 4.0 section 4.1.2.1)."));
     }
 
     private static bool HasLeadingZero(string digits) => digits.Length > 1 && digits[0] == '0';
@@ -80,7 +85,44 @@ internal static partial class FitsKeywordRules
             }
             return true;
         }
-        return value is "T" or "F" || NumberPattern().IsMatch(value) || ComplexPattern().IsMatch(value);
+        if (value is "T" or "F") return true;
+        if (value[0] == '(' && value[^1] == ')')
+        {
+            int comma = value.IndexOf(',');
+            return comma > 0 && IsNumber(value.AsSpan(1, comma - 1).Trim()) && IsNumber(value.AsSpan(comma + 1, value.Length - comma - 2).Trim());
+        }
+        return IsNumber(value);
+    }
+
+    /// <summary>
+    /// Whether a text is an integer or a real number of FITS: <c>[+-]?(digits[.digits]|.digits)([EeDd][+-]?digits)?</c>. Read in one pass:
+    /// a value comes from a file, and a regular expression with two runs of digits would take quadratic time on a long one.
+    /// </summary>
+    private static bool IsNumber(ReadOnlySpan<char> t)
+    {
+        int i = 0;
+        if (i < t.Length && t[i] is '+' or '-') i++;
+        int integer = Digits(t, ref i), fraction = 0;
+        if (i < t.Length && t[i] == '.')
+        {
+            i++;
+            fraction = Digits(t, ref i);
+        }
+        if (integer == 0 && fraction == 0) return false;
+        if (i < t.Length && t[i] is 'E' or 'e' or 'D' or 'd')
+        {
+            i++;
+            if (i < t.Length && t[i] is '+' or '-') i++;
+            if (Digits(t, ref i) == 0) return false;
+        }
+        return i == t.Length;
+    }
+
+    private static int Digits(ReadOnlySpan<char> t, ref int i)
+    {
+        int start = i;
+        while (i < t.Length && char.IsAsciiDigit(t[i])) i++;
+        return i - start;
     }
 
     [GeneratedRegex(@"^[A-Z0-9_\-]*\z", RegexOptions.CultureInvariant)]
@@ -88,12 +130,4 @@ internal static partial class FitsKeywordRules
 
     [GeneratedRegex(@"^(?<root>[A-Z]+)(?<first>[0-9]+)(_(?<second>[0-9]+))?[A-Z]?\z", RegexOptions.CultureInvariant)]
     private static partial Regex IndexedPattern();
-
-    private const string Number = @"[+\-]?([0-9]+\.?[0-9]*|\.[0-9]+)([EeDd][+\-]?[0-9]+)?";
-
-    [GeneratedRegex(@"^" + Number + @"\z", RegexOptions.CultureInvariant)]
-    private static partial Regex NumberPattern();
-
-    [GeneratedRegex(@"^\(\s*" + Number + @"\s*,\s*" + Number + @"\s*\)\z", RegexOptions.CultureInvariant)]
-    private static partial Regex ComplexPattern();
 }
