@@ -149,10 +149,13 @@ public class SignatureWritingTests
     [Fact]
     public void A_block_whose_checksum_cannot_be_written_cannot_be_signed()
     {
-        // An unknown element pointing to an external block: the library cannot compute its checksum.
+        // An unknown element pointing to an external block: the library cannot compute its checksum. A monolithic file cannot hold it
+        // (section 10.2): the unit is distributed.
         using var read = Raw.Read(Raw.File("<External location=\"url(http://example.com/data.bin)\"/>"));
         using var rsa = RSA.Create(2048);
-        var e = Assert.Throws<InvalidOperationException>(() => Seeds.Save(read, new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) }));
+        using var folder = new TempFolder();
+        var e = Assert.Throws<InvalidOperationException>(() =>
+            read.SaveDistributed(Path.Combine(folder.Path, "unit.xish"), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) }));
         Assert.Contains("checksum", e.Message);
     }
 
@@ -173,7 +176,9 @@ public class SignatureWritingReviewTests
     {
         using var read = Raw.Read(Raw.File("<External location=\"url(http://example.com/data.bin)\" checksum=\"sha-1:0000000000000000000000000000000000000000\"/>"));
         using var rsa = RSA.Create(2048);
-        var e = Assert.Throws<InvalidOperationException>(() => Seeds.Save(read, new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) }));
+        using var folder = new TempFolder();
+        var e = Assert.Throws<InvalidOperationException>(() =>
+            read.SaveDistributed(Path.Combine(folder.Path, "unit.xish"), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) }));
         Assert.Contains("SHA-1", e.Message);
     }
 

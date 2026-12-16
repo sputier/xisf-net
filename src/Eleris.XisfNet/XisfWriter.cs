@@ -76,6 +76,7 @@ internal static partial class XisfWriter
     public static void Write(XisfFile file, Stream output, XisfWriteOptions options, CancellationToken cancellationToken)
     {
         var plan = Build(file, options);
+        CheckNoExternalBlock(plan);
         Prepare(plan, options, cancellationToken);
         AddBlockMetadata(plan, options);
         byte[] header = Layout(plan, options);
@@ -88,6 +89,7 @@ internal static partial class XisfWriter
     public static async Task WriteAsync(XisfFile file, Stream output, XisfWriteOptions options, CancellationToken cancellationToken)
     {
         var plan = Build(file, options);
+        CheckNoExternalBlock(plan);
         await PrepareAsync(plan, options, cancellationToken).ConfigureAwait(false);
         AddBlockMetadata(plan, options);
         byte[] header = Layout(plan, options);
@@ -313,6 +315,9 @@ internal static partial class XisfWriter
             root.Add(PropertyCodec.ToElement(property, AddBlock));
         foreach (var unknown in file.UnknownElements)
         {
+            // Extensions are children of the root, of any content; a core element kept as unknown holds only what XISF defines.
+            if (XisfNames.IsDefined(unknown))
+                XisfNames.CheckCoreContent(unknown, includeSelf: false, $"The {XisfText.Shorten(unknown.Name.LocalName)} element at the root");
             var clone = CloneUnknown(unknown, file.UnknownBlocks, blocks);
             if (clone is not null) root.Add(clone);
         }
@@ -437,6 +442,8 @@ internal static partial class XisfWriter
         // The kinds by local name, as the reader matches them (an element without namespace is an XISF one).
         var leftOut = new HashSet<string>(StringComparer.Ordinal);
         foreach (var unknown in image.UnknownElements)
+            XisfNames.CheckCoreContent(unknown, includeSelf: true, image.Id is { } named ? $"The image '{XisfText.Shorten(named)}'" : "An image");
+        foreach (var unknown in image.UnknownElements)
         {
             bool kind = OptionalElements.IsKind(unknown);
             var clone = kind && leftOut.Contains(unknown.Name.LocalName) ? null : CloneUnknown(unknown, image.UnknownBlocks, blocks);
@@ -500,6 +507,7 @@ internal static partial class XisfWriter
         var planned = new List<Block>();
         for (int i = 0; i < originals.Count; i++)
         {
+            LowercaseHex(clones[i]);
             string? location = (string?)originals[i].Attribute("location");
             if (location is null || !location.TrimStart().StartsWith("attachment", StringComparison.Ordinal)) continue;
             if (!stored.TryGetValue(originals[i], out var block)) return null;
@@ -510,6 +518,33 @@ internal static partial class XisfWriter
         }
         blocks.AddRange(planned);
         return clone;
+    }
+
+    /// <summary>
+    /// Writes the hexadecimal digits of a block copied as it was in lowercase, as section 10.3 requires ("a lowercase hexadecimal
+    /// representation shall be used"); a reader accepts both cases, so the bytes and their checksum are the same.
+    /// </summary>
+    private static void LowercaseHex(XElement element)
+    {
+        bool hex = ((string?)element.Attribute("location"))?.Trim() == "inline:hex"
+            || (XisfNames.Is(element, "Data") && ((string?)element.Attribute("encoding"))?.Trim() == "hex");
+        if (!hex || element.HasElements) return;
+        foreach (var text in element.Nodes().OfType<XText>()) text.Value = text.Value.ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Refuses a monolithic file whose header points to an external block (<c>url(...)</c> or <c>path(...)</c>), which section 10.2 does
+    /// not allow: the library writes none, but an element it does not interpret is copied with its locations.
+    /// </summary>
+    private static void CheckNoExternalBlock(Plan plan)
+    {
+        foreach (var e in plan.Document.Root!.DescendantsAndSelf())
+        {
+            string? location = ((string?)e.Attribute("location"))?.TrimStart();
+            if (location is not null && (location.StartsWith("url(", StringComparison.Ordinal) || location.StartsWith("path(", StringComparison.Ordinal)))
+                throw new InvalidOperationException(XisfException.Bounded(
+                    $"The {XisfText.Shorten(e.Name.LocalName)} element points to an external block ('{XisfText.Shorten(location)}'), which a monolithic file cannot hold (section 10.2): save the file with SaveDistributed, or remove the element from UnknownElements."));
+        }
     }
 
     // ---- The bytes of each block ----

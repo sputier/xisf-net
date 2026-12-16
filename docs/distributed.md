@@ -116,7 +116,7 @@ The save is as safe as a monolithic one, file by file: both files are written to
 
 A unit opened with `Open` can be saved over itself: its pixels are loaded into memory first. The paths are compared as written: a save to a path that reaches one of the files of the unit through a link is not detected, and the images not loaded yet would then read the new file (and fail, their ids not being found). A distributed unit can be saved as a monolithic file with `Save`, and a monolithic file as a distributed unit with `SaveDistributed`.
 
-An optional element of an image (an ICC profile, a thumbnail) whose data is in another file is not read with the header: it is kept among the unknown elements of the image, and its property stays null. The `path(...)` and `url(...)` locations inside the [unknown elements](files.md#the-structure-of-a-file) of a file are copied as they are written: they are not read, and a relative path in them keeps pointing relative to the new header.
+An optional element of an image (an ICC profile, a thumbnail) whose data is in another file is not read with the header: it is kept among the unknown elements of the image, and its property stays null. The `path(...)` and `url(...)` locations inside the [unknown elements](files.md#the-structure-of-a-file) of a file are copied as they are written: they are not read, and a relative path in them keeps pointing relative to the new header. A monolithic file cannot hold them (section 10.2): saving such a file with `Save` throws an `InvalidOperationException`; use `SaveDistributed`, or remove the element.
 
 ## About the specification
 

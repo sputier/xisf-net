@@ -116,9 +116,11 @@ public class StructureTests
         Assert.Equal(["Other", "Future"], file.UnknownElements.Select(e => e.Name.LocalName));
         Assert.Equal("Fancy", Assert.Single(file.Images[0].UnknownElements).Name.LocalName);
 
+        // Section 9.5 (revision 1): core elements hold no element that XISF does not define; extensions are children of the root.
+        Assert.Contains("9.5", Assert.Throws<InvalidOperationException>(() => Seeds.Save(file)).Message);
+        file.Images[0].UnknownElements.Clear();
         string header = Raw.HeaderOf(Seeds.Save(file));
         Assert.Contains("future=\"yes\"", header);
-        Assert.Contains("<Fancy horizontal=\"72\" unit=\"inch\" />", header.Replace("\"/>", "\" />"));
         Assert.Contains("<Other ref=\"a\" />", header.Replace("\"/>", "\" />"));
         Assert.Contains("<Inner x=\"1\" />", header.Replace("\"/>", "\" />"));
     }

@@ -242,9 +242,10 @@ public class TableTests
     }
 
     [Fact]
-    public void A_Property_element_of_type_Table_is_kept_as_written()
+    public void A_Property_element_of_type_Table_is_kept_as_read_and_refused_at_save()
     {
-        // Section 11.1: a Property element is of any type but Table; one is kept as a property of an unknown type, not interpreted.
+        // Section 11.1: a Property element is of any type but Table; one is kept as a property of an unknown type, not interpreted, and a
+        // save refuses it.
         string body = "<Property id=\"A\" type=\"Table\" rows=\"0\" columns=\"0\"/>"
             + "<Image geometry=\"1:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">00<Property id=\"B\" type=\"Table\" value=\"x\"/></Image>"
             + "<Metadata><Property id=\"C\" type=\"Table\"/></Metadata>";
@@ -252,7 +253,12 @@ public class TableTests
         Assert.Equal(XisfPropertyType.Unknown, file.Properties.Find("A")!.Type);
         Assert.Equal(XisfPropertyType.Unknown, file.Images[0].Properties.Find("B")!.Type);
         Assert.Equal(XisfPropertyType.Unknown, file.Metadata.Find("C")!.Type);
-        Assert.Contains("id=\"A\" type=\"Table\"", Raw.HeaderOf(Seeds.Save(file)));
+        Assert.Contains("11.1", Assert.Throws<InvalidOperationException>(() => Seeds.Save(file)).Message);
+        file.Properties.Remove("A");
+        file.Images[0].Properties.Remove("B");
+        Assert.Contains("11.1", Assert.Throws<InvalidOperationException>(() => Seeds.Save(file)).Message);
+        file.Metadata.Remove("C");
+        Assert.DoesNotContain("type=\"Table\"", Raw.HeaderOf(Seeds.Save(file)));
     }
 
     [Fact]

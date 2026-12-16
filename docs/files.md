@@ -53,6 +53,8 @@ Console.WriteLine(file.Metadata.GetValue<string>("XISF:CreatorApplication"));   
 
 Elements and attributes that the library does not know never make it fail: they are kept, in `UnknownElements` of the file and of each image, and written back. An attached block of an unknown element is copied to its new place; one whose location cannot be read is dropped when the file is saved, with the whole unknown element that holds it: what would be left of the element could be read as something else. For the same reason, when an unknown optional element of an image (a `Thumbnail`, an `ICCProfile`...) is left out, the unknown elements of its kind that follow it are left out too.
 
+What a save writes back follows the specification, so a few unknown elements make it throw an `InvalidOperationException` that names the rule, until they are removed from `UnknownElements`: an element that XISF does not define inside an image or inside another core element (section 9.5: extensions are children of the root only), an element whose block is in another file (`url(...)` or `path(...)`) in a monolithic file (section 10.2: save a distributed unit instead), and a `Property` element of type `Table` (section 11.1). The hexadecimal digits of an `inline:hex` or embedded hexadecimal block are written in lowercase (section 10.3).
+
 ## References
 
 An element of the header can carry a `uid` attribute, and a `<Reference ref="uid"/>` element anywhere else stands for it: this shares a property, a FITS keyword, an ICC profile or any other element between images without writing it twice. The reader replaces each `Reference` by a copy of its target, so the file behaves as if the element were written at the place of the reference.

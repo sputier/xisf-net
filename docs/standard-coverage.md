@@ -46,7 +46,7 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 ## Conformance (section 7)
 
 - An object that the library cannot decode is unavailable, and the rest of the unit stays readable: a block compressed with an unknown codec, a block of a distributed unit that cannot be reached, a checksum that does not match. The error comes when its data is asked for (an `XisfException` that says why).
-- Elements, attributes and properties that the library does not recognize are ignored, as section 7 requires, and kept: a save writes them back as they were (see [Files](files.md#the-structure-of-a-file)). Revision 1 says that core elements shall not contain elements that the specification does not define: the library never creates such elements, but it writes back those of a file it read.
+- Elements, attributes and properties that the library does not recognize are ignored, as section 7 requires, and kept: a save writes them back as they were (see [Files](files.md#the-structure-of-a-file)). Revision 1 says that core elements shall not contain elements that the specification does not define: such an element read inside an image or another core element is kept, and a save refuses it; extensions at the root are written back.
 
 ## Scalars, text and properties (sections 8.1 to 8.4, 11.1)
 
@@ -67,7 +67,7 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 - A `Structure` at the root, reached by a `Reference` from a table, is read; the root element is kept as an unknown element.
 - Refused on read, with a message that names the table, the row and the cell: no structure or several, a structure without fields, two fields with one identifier, a field of type `Table`, a row with a number of cells other than the number of fields or with other content, `rows` or `columns` that do not match, a cell that is not a valid value of its type.
 - Read leniently: `id`, `type` and `format` attributes on a cell are ignored; a `Reference` to a `Structure` defined inside another table, which section 11.3 does not allow, is followed; identifiers of fields read from a file are kept as written, as for properties; a save refuses one that breaks the identifier rule of section 8.4.1.
-- A `Property` element of type `Table`, which section 11.1 does not allow, is kept as a property of an unknown type and written back as it was.
+- A `Property` element of type `Table`, which section 11.1 does not allow, is kept as a property of an unknown type; a save refuses it.
 - The specification does not say where a table may be besides an image and the root: a `Table` in the `Metadata` element is ignored on read, and a save refuses a table property in the metadata.
 - A table with a field of a type that the library does not know is kept as an unknown element and written back.
 
@@ -99,7 +99,7 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 - Checksums are written with the primary names (`sha-1`, `sha-256`...), the digest in lowercase hexadecimal; the alternate names and any case are read. A digest is computed on the stored bytes: decoded from base64 or hexadecimal, before decompression (section 10.6.2). A block whose checksum fails is never decompressed.
 - Compressed sub-blocks that do not get smaller are stored uncompressed (revision 2); a block that compression does not make smaller is written without `compression`. Every compressed sub-block must decompress to exactly its announced size.
 - For an embedded block, `compression` and `subblocks` are on the `Data` element (section 10.6). The specification does not say where the `checksum` and `byteOrder` of an embedded block go: the library writes them on the element of the block, and reads them from either.
-- The `path(...)` and `url(...)` locations inside elements that the library does not interpret are not read: they are copied as they are, even into a monolithic file.
+- The `path(...)` and `url(...)` locations inside elements that the library does not interpret are not read: they are copied as they are into a distributed unit, and a save of a monolithic file refuses them (section 10.2). Their `inline:hex` and embedded hexadecimal blocks are written in lowercase.
 - Blocks are written `inline:base64`, `embedded` (base64), attached, or in a data blocks file; `inline:hex` is read (any case) and never written.
 - White space between the children of the root element is ignored (revision 1). Elements of other namespaces at the root, which revision 1 allows as extensions, are kept as unknown elements.
 - A signed file gets a checksum on every block outside the header (sections 9.5 and 10.5).
