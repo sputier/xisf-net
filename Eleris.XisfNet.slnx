@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/Eleris.XisfNet.Benchmarks.IO/Eleris.XisfNet.Benchmarks.IO.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Eleris.XisfNet/Eleris.XisfNet.csproj" />
   </Folder>

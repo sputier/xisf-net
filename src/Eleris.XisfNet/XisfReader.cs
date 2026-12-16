@@ -180,13 +180,8 @@ internal static class XisfReader
         };
         try
         {
-            // A first pass refuses deep nesting before a tree is built: building and copying a deep tree costs time and stack.
-            using (var probe = XmlReader.Create(new MemoryStream(header, 0, end, writable: false), settings))
-                while (probe.Read())
-                    if (probe.Depth > maxDepth)
-                        throw new XisfLimitExceededException($"The elements of the XML header are nested deeper than MaxXmlDepth ({maxDepth}) levels.",
-                            nameof(XisfReadOptions.MaxXmlDepth));
-            using var reader = XmlReader.Create(new MemoryStream(header, 0, end, writable: false), settings);
+            // Deep nesting is refused while the tree is built, before the code that walks it (references, copies) gets to it.
+            using var reader = new DepthLimitedXmlReader(XmlReader.Create(new MemoryStream(header, 0, end, writable: false), settings), maxDepth);
             var document = new XDocument();
             var after = new List<XElement>();
             reader.Read();

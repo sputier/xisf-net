@@ -62,3 +62,10 @@
   `Complex128`, their vectors and matrices; `XisfFloat128` holds a binary128 number bit for bit, with correctly rounded text and
   conversions to and from `double` and `decimal`, and `XisfComplex128`. The `AstrometricSolution` identifiers of section
   11.5.3.7 get their types.
+- Faster reading and writing, measured (#28): uncompressed pixels are read straight into the destination array, with their byte order
+  fixed chunk by chunk; conversions between the planar and normal orders and channel reads walk the data with running indices (about
+  twice as fast); `ReadAsync` and `ReadPixelsAsync` no longer hold a second copy of the image; `Read` keeps the decompressed block as the
+  pixels instead of copying it; checksums are computed while the block is read, not in a second pass; the XML header is parsed in one
+  pass (the depth limit is checked while the tree is built); copying a file whose blocks have the checksum asked for verifies it once and
+  reuses it. New benchmark project `benchmarks/Eleris.XisfNet.Benchmarks.IO` (time, allocations, peak working set) with a comparison
+  script for the Python xisf package; figures in `docs/performance.md`.

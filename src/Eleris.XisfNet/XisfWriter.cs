@@ -140,6 +140,11 @@ internal static class XisfWriter
             Finish(block, options);
             if (block.Source is not null && options.Checksum != XisfChecksumAlgorithm.None)
             {
+                if (CanReuseChecksum(block, options) && block.Source.VerifyWhole(cancellationToken))
+                {
+                    block.Checksum = block.Source.Info.Checksum;
+                    continue;
+                }
                 using var hasher = new ChecksumHasher(options.Checksum);
                 Stream(block, chunk => hasher.Append(chunk), cancellationToken);
                 block.Checksum = hasher.GetHexDigest();
@@ -157,6 +162,11 @@ internal static class XisfWriter
             Finish(block, options);
             if (block.Source is not null && options.Checksum != XisfChecksumAlgorithm.None)
             {
+                if (CanReuseChecksum(block, options) && await block.Source.VerifyWholeAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    block.Checksum = block.Source.Info.Checksum;
+                    continue;
+                }
                 using var hasher = new ChecksumHasher(options.Checksum);
                 await StreamAsync(block, (buffer, n) => { hasher.Append(buffer.AsSpan(0, n)); return ValueTask.CompletedTask; }, cancellationToken)
                     .ConfigureAwait(false);
@@ -164,6 +174,16 @@ internal static class XisfWriter
             }
         }
     }
+
+    /// <summary>
+    /// Whether a block streamed from a file is written with the bytes it is stored with (little-endian) and has a checksum of the
+    /// algorithm asked for: its digest is then the one to write, once verified. Verifying it reads the block through once, instead of
+    /// once to verify it and once more to compute the same digest. The digest is reused only when it was verified just now, so that it
+    /// describes the bytes copied next; when the block was verified earlier (the file may have changed since), or the reading options do
+    /// not verify checksums, the digest is computed again.
+    /// </summary>
+    private static bool CanReuseChecksum(Block block, XisfWriteOptions options) =>
+        block.Source!.Info.ChecksumAlgorithm == options.Checksum && block.Source.Info.ByteOrder == XisfByteOrder.LittleEndian;
 
     /// <summary>Writes the blocks that are not inline at their positions, the output being at <paramref name="position"/>.</summary>
     private static void WriteAttached(Stream output, Plan plan, long position, CancellationToken cancellationToken)

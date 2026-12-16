@@ -8,7 +8,7 @@ namespace Eleris.XisfNet.Tests;
 public class HardeningTests
 {
     [Fact]
-    public void Deeply_nested_XML_is_refused_before_a_tree_is_built()
+    public void Deeply_nested_XML_is_refused_as_soon_as_it_is_reached()
     {
         var body = new StringBuilder("<Property id=\"A\" type=\"Foo\">");
         for (int i = 0; i < 50_000; i++) body.Append("<a>");
