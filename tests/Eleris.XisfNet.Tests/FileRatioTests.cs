@@ -1,4 +1,5 @@
 using Eleris.XisfNet.Blocks;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -18,7 +19,7 @@ public class FileRatioTests
         Array.Fill(samples, (ushort)7);
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<ushort>(samples, Width, Height, 1));
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = new XisfCompression(XisfCompressionCodec.Zstd) });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = new XisfCompression(XisfCompressionCodec.Zstd) });
         var block = XisfFile.Open(new MemoryStream(bytes)).Images[0].DataBlock!;
         return (bytes.AsSpan((int)block.Position, (int)block.Size).ToArray(), block.CompressionAttribute!);
     });
@@ -330,7 +331,7 @@ public class FileRatioTests
             file.Images.Add(XisfImage.Create<ushort>(samples, 2048, 2048, 1));
         }
         file.Properties.Set("Test:Values", Enumerable.Range(0, 100_000).Select(i => (double)(i % 7)).ToArray());
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = new XisfCompression(codec, null, shuffle) });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = new XisfCompression(codec, null, shuffle) });
 
         foreach (var options in new[] { XisfReadOptions.Default, XisfReadOptions.Untrusted })
         {
