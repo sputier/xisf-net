@@ -28,6 +28,7 @@ nav:
     - Files: files.md
     - Images: images.md
     - Properties: properties.md
+    - Tables: tables.md
     - Compression: compression.md
     - Distributed units: distributed.md
     - Signatures: signatures.md

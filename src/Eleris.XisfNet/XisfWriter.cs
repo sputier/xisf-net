@@ -305,7 +305,13 @@ internal static class XisfWriter
     private static IEnumerable<XisfProperty> Metadata(XisfPropertyCollection existing, XisfWriteOptions options)
     {
         var metadata = new XisfPropertyCollection();
-        foreach (var property in existing) metadata.AddRaw(property);
+        foreach (var property in existing)
+        {
+            // Section 11.3: a Table belongs to an image or to the root, not to the Metadata element.
+            if (property.Type == XisfPropertyType.Table)
+                throw new InvalidOperationException($"The metadata hold the table property '{Shorten(property.Id)}'; a table belongs to an image or to XisfFile.Properties (section 11.3).");
+            metadata.AddRaw(property);
+        }
         // Those of the file that was read describe its blocks, not the ones written now; they are written again when blocks are compressed.
         metadata.Remove(CompressionCodecsId);
         metadata.Remove(CompressionLevelId);

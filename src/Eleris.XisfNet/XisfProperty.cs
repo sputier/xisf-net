@@ -108,18 +108,22 @@ public sealed partial class XisfProperty
     public T GetValue<T>()
     {
         if (Value is T value) return value;
-        if (IsNumber(Value.GetType()) && IsNumber(typeof(T)) && !(IsFloating(Value.GetType()) && !IsFloating(typeof(T))))
+        return ConvertValue<T>(Value, $"the property '{Id}'", TypeName);
+    }
+
+    /// <summary>A value as a <typeparamref name="T"/>, for <see cref="GetValue{T}"/> and the cells of a table.</summary>
+    internal static T ConvertValue<T>(object value, string what, string typeName)
+    {
+        if (value is T same) return same;
+        try
         {
-            try
-            {
-                return (T)Convert.ChangeType(Value, typeof(T), CultureInfo.InvariantCulture);
-            }
-            catch (OverflowException e)
-            {
-                throw new InvalidCastException($"The value {Value} of the property '{Id}' does not fit in {typeof(T).Name}.", e);
-            }
+            if (NumberConversion.TryConvert(value, typeof(T), out object converted)) return (T)converted;
         }
-        throw new InvalidCastException($"The property '{Id}' is of type {TypeName}; its value cannot be read as {typeof(T).Name}.");
+        catch (OverflowException e)
+        {
+            throw new InvalidCastException($"The value {value} of {what} does not fit in {typeof(T).Name}.", e);
+        }
+        throw new InvalidCastException($"{char.ToUpperInvariant(what[0])}{what[1..]} is of type {typeName}; its value cannot be read as {typeof(T).Name}.");
     }
 
     /// <summary>A text for display: the identifier, the type and the value.</summary>
@@ -138,32 +142,27 @@ public sealed partial class XisfProperty
             ?? throw new ArgumentException($"No XISF property type holds a value of type {value.GetType().Name}.", nameof(value));
     }
 
-    private static object Coerce(XisfPropertyType type, object value)
+    /// <summary>
+    /// A value of the .NET type of <paramref name="type"/>: the value itself, or a number converted to a scalar type when it fits.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value does not fit the type.</exception>
+    internal static object Coerce(XisfPropertyType type, object value, string? what = null)
     {
         var entry = PropertyTypes.Get(type);
         if (entry.ClrType == value.GetType()) return value;
-        if (entry.Shape == PropertyTypes.Shape.Scalar && IsNumber(entry.ClrType) && IsNumber(value.GetType())
-            && !(IsFloating(value.GetType()) && !IsFloating(entry.ClrType)))
+        if (type == XisfPropertyType.Complex128 && value is System.Numerics.Complex complex) return (XisfComplex128)complex;
+        string target = what is null ? $"a property of type {type}" : $"{what} of type {type}";
+        if (entry.Shape == PropertyTypes.Shape.Scalar)
         {
             try
             {
-                object converted = Convert.ChangeType(value, entry.ClrType, CultureInfo.InvariantCulture);
-                // A conversion to Float32 does not throw on overflow: a finite value must stay finite.
-                if (converted is float f && !float.IsFinite(f) && double.IsFinite(Convert.ToDouble(value, CultureInfo.InvariantCulture)))
-                    throw new OverflowException();
-                return converted;
+                if (NumberConversion.TryConvert(value, entry.ClrType, out object converted)) return converted;
             }
             catch (OverflowException e)
             {
-                throw new ArgumentException($"The value {value} does not fit in a property of type {type}.", nameof(value), e);
+                throw new ArgumentException($"The value {value} does not fit in {target}.", nameof(value), e);
             }
         }
-        throw new ArgumentException($"A property of type {type} needs a value of type {entry.ClrType.Name}, not {value.GetType().Name}.", nameof(value));
+        throw new ArgumentException($"{char.ToUpperInvariant(target[0])}{target[1..]} needs a value of type {entry.ClrType.Name}, not {value.GetType().Name}.", nameof(value));
     }
-
-    private static bool IsNumber(Type t) =>
-        t == typeof(sbyte) || t == typeof(byte) || t == typeof(short) || t == typeof(ushort) || t == typeof(int) || t == typeof(uint)
-        || t == typeof(long) || t == typeof(ulong) || t == typeof(float) || t == typeof(double) || t == typeof(decimal);
-
-    private static bool IsFloating(Type t) => t == typeof(float) || t == typeof(double) || t == typeof(decimal);
 }

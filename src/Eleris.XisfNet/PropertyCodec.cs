@@ -13,14 +13,16 @@ internal static class PropertyCodec
     /// <summary>The attributes of a data block, removed from an element whose block is written again.</summary>
     internal static readonly string[] BlockAttributes = ["location", "byteOrder", "checksum", "compression", "subblocks"];
 
-    /// <summary>A property element whose value may need the bytes of an attached block.</summary>
-    internal sealed class Pending(XElement element, string id, string typeName, XisfPropertyType type, StoredBlock? block, string context,
-        Action<XisfProperty> store)
+    /// <summary>
+    /// A value that may need the bytes of a data block: a property, or a cell of a table. The values are completed in the order they were
+    /// found, so a table, completed after its cells, is stored at its place among the properties.
+    /// </summary>
+    internal sealed class Pending(StoredBlock? block, Action<byte[]?> complete)
     {
         public StoredBlock? Block => block;
 
-        /// <summary>Builds the property from the bytes of its block (null when it has none) and stores it in its collection.</summary>
-        public void Complete(byte[]? bytes) => store(Build(element, id, typeName, type, block, bytes, context));
+        /// <summary>Builds the value from the bytes of its block (null when it has none) and stores it.</summary>
+        public void Complete(byte[]? bytes) => complete(bytes);
     }
 
     /// <summary>Reads the header part of a property element. The value is built by <see cref="Pending.Complete"/>.</summary>
@@ -33,7 +35,7 @@ internal static class PropertyCodec
         var type = PropertyTypes.FromName(typeName.Trim());
         var block = StoredBlock.Parse(element, context, source, options, budget, resources);
         if (block?.Info.Location == XisfBlockLocation.Attachment) attachments.Add(block);
-        return new Pending(element, id, typeName, type, block, context, store);
+        return new Pending(block, bytes => store(Build(element, id, typeName, type, block, bytes, context)));
     }
 
     private static XisfProperty Build(XElement element, string id, string typeName, XisfPropertyType type, StoredBlock? block, byte[]? bytes,
@@ -48,6 +50,12 @@ internal static class PropertyCodec
             return new XisfProperty(id, type, typeName, raw, comment, format, info, new XElement(element));
         }
 
+        return new XisfProperty(id, type, typeName, Value(element, type, block, bytes, context), comment, format, info, null);
+    }
+
+    /// <summary>The value of a property or of a cell of a table, of a known type other than Table, from its element and its block.</summary>
+    internal static object Value(XElement element, XisfPropertyType type, StoredBlock? block, byte[]? bytes, string context)
+    {
         var entry = PropertyTypes.Get(type);
         object value;
         switch (entry.Shape)
@@ -80,7 +88,7 @@ internal static class PropertyCodec
                 break;
             }
         }
-        return new XisfProperty(id, type, typeName, value, comment, format, info, null);
+        return value;
     }
 
     private static string DecodeUtf8(byte[] bytes, string context)
@@ -150,6 +158,10 @@ internal static class PropertyCodec
             XisfPropertyType.UInt32 => TryParseInteger(t, 0, uint.MaxValue, out var v) ? (uint)v : null,
             XisfPropertyType.Int64 => TryParseInteger(t, long.MinValue, long.MaxValue, out var v) ? (long)v : null,
             XisfPropertyType.UInt64 => TryParseInteger(t, 0, ulong.MaxValue, out var v) ? (ulong)v : null,
+            XisfPropertyType.Int128 => TryParseInteger(t, Int128.MinValue, Int128.MaxValue, out var v) ? v : null,
+            XisfPropertyType.UInt128 => TryParseUInt128(t, out var v) ? v : null,
+            XisfPropertyType.Float128 => XisfFloat128.TryParse(t, out var q) ? q : null,
+            XisfPropertyType.Complex128 => TryParseComplex128(t, out var c) ? c : null,
             XisfPropertyType.Float32 => TryParseDouble(t, out double f) ? (float)f : null,
             XisfPropertyType.Float64 => TryParseDouble(t, out double d) ? d : null,
             XisfPropertyType.Complex32 => TryParseComplex(t, out double re, out double im) ? new XisfComplex32((float)re, (float)im) : null,
@@ -167,20 +179,45 @@ internal static class PropertyCodec
     internal static bool TryParseInteger(string t, Int128 min, Int128 max, out Int128 value)
     {
         value = 0;
+        if (!TryParseMagnitude(t, out UInt128 magnitude, out bool negative)) return false;
+        var limit = negative ? (UInt128)Int128.MaxValue + 1 : (UInt128)Int128.MaxValue;
+        if (magnitude > limit) return false;
+        value = negative ? (magnitude == limit ? Int128.MinValue : -(Int128)magnitude) : (Int128)magnitude;
+        return value >= min && value <= max;
+    }
+
+    /// <summary>An unsigned 128-bit integer in a form of sections 8.3.1 and 8.3.2 (see <see cref="TryParseInteger"/>).</summary>
+    internal static bool TryParseUInt128(string t, out UInt128 value) =>
+        TryParseMagnitude(t, out value, out bool negative) && !(negative && value != 0);
+
+    /// <summary>
+    /// The magnitude and the sign of an integer: decimal with an optional sign, or binary, octal or hexadecimal with its prefix and without
+    /// sign. False when the text is not an integer or its magnitude does not fit in 128 bits.
+    /// </summary>
+    private static bool TryParseMagnitude(string t, out UInt128 magnitude, out bool negative)
+    {
+        magnitude = 0;
+        negative = false;
+        int radix = 10, start = 0;
         if (t.Length > 2 && t[0] == '0' && char.ToLowerInvariant(t[1]) is 'b' or 'o' or 'x')
         {
-            int radix = char.ToLowerInvariant(t[1]) switch { 'b' => 2, 'o' => 8, _ => 16 };
-            foreach (char c in t.AsSpan(2))
-            {
-                int digit = char.IsAsciiDigit(c) ? c - '0' : char.IsAsciiHexDigitLower(c) ? c - 'a' + 10 : char.IsAsciiHexDigitUpper(c) ? c - 'A' + 10 : radix;
-                if (digit >= radix) return false;
-                value = value * radix + digit;
-                if (value > max) return false;
-            }
-            return true;
+            radix = char.ToLowerInvariant(t[1]) switch { 'b' => 2, 'o' => 8, _ => 16 };
+            start = 2;
         }
-        if (!Int128.TryParse(t, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value)) return false;
-        return value >= min && value <= max;
+        else if (t.Length > 0 && t[0] is '+' or '-')
+        {
+            negative = t[0] == '-';
+            start = 1;
+        }
+        if (start >= t.Length) return false;
+        foreach (char c in t.AsSpan(start))
+        {
+            int digit = char.IsAsciiDigit(c) ? c - '0' : char.IsAsciiHexDigitLower(c) ? c - 'a' + 10 : char.IsAsciiHexDigitUpper(c) ? c - 'A' + 10 : radix;
+            if (digit >= radix) return false;
+            if (magnitude > (UInt128.MaxValue - (UInt128)digit) / (UInt128)radix) return false;
+            magnitude = magnitude * (UInt128)radix + (UInt128)digit;
+        }
+        return true;
     }
 
     private static bool TryParseDouble(string t, out double value)
@@ -192,6 +229,16 @@ internal static class PropertyCodec
             case "nan" or "+nan" or "-nan": value = double.NaN; return true;
         }
         return double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+    }
+
+    private static bool TryParseComplex128(string t, out XisfComplex128 value)
+    {
+        value = default;
+        if (t.Length < 5 || t[0] != '(' || t[^1] != ')') return false;
+        string[] parts = t[1..^1].Split(',');
+        if (parts.Length != 2 || !XisfFloat128.TryParse(parts[0], out var re) || !XisfFloat128.TryParse(parts[1], out var im)) return false;
+        value = new XisfComplex128(re, im);
+        return true;
     }
 
     private static bool TryParseComplex(string t, out double re, out double im)
@@ -209,6 +256,8 @@ internal static class PropertyCodec
         double d => FormatDouble(d),
         XisfComplex32 c => "(" + FormatDouble(c.Real) + "," + FormatDouble(c.Imaginary) + ")",
         Complex c => "(" + FormatDouble(c.Real) + "," + FormatDouble(c.Imaginary) + ")",
+        XisfFloat128 q => q.ToString(),
+        XisfComplex128 c => c.ToString(),
         DateTimeOffset t => FormatTime(t),
         IFormattable n => n.ToString(null, CultureInfo.InvariantCulture),
         _ => throw new ArgumentException($"{value.GetType().Name} is not a scalar.", nameof(value)),
@@ -233,6 +282,7 @@ internal static class PropertyCodec
     /// <summary>Builds the element of a property; a value stored in a data block is given to <paramref name="addBlock"/>.</summary>
     public static XElement ToElement(XisfProperty property, Action<XElement, byte[], int> addBlock)
     {
+        if (property.Type == XisfPropertyType.Table) return TableCodec.ToElement(property, addBlock);
         var element = new XElement(XisfNames.Ns + "Property", new XAttribute("id", property.Id), new XAttribute("type", property.TypeName));
         if (property.Type == XisfPropertyType.Unknown)
         {
@@ -251,37 +301,43 @@ internal static class PropertyCodec
         }
         else
         {
-            var entry = PropertyTypes.Get(property.Type);
-            switch (entry.Shape)
-            {
-                case PropertyTypes.Shape.String:
-                    string text = (string)property.Value;
-                    if (IsXmlText(text)) element.Value = text;
-                    else addBlock(element, Encoding.UTF8.GetBytes(text), 1);
-                    break;
-                case PropertyTypes.Shape.Scalar or PropertyTypes.Shape.TimePoint:
-                    element.SetAttributeValue("value", FormatScalar(property.Value));
-                    break;
-                case PropertyTypes.Shape.Vector:
-                {
-                    var array = (Array)property.Value;
-                    element.SetAttributeValue("length", array.Length.ToString(CultureInfo.InvariantCulture));
-                    addBlock(element, LittleEndianBytes(array, entry), entry.ItemSize);
-                    break;
-                }
-                default:
-                {
-                    var array = (Array)property.Value;
-                    element.SetAttributeValue("rows", array.GetLength(0).ToString(CultureInfo.InvariantCulture));
-                    element.SetAttributeValue("columns", array.GetLength(1).ToString(CultureInfo.InvariantCulture));
-                    addBlock(element, LittleEndianBytes(array, entry), entry.ItemSize);
-                    break;
-                }
-            }
+            WriteValue(element, property.Type, property.Value, addBlock);
         }
         if (property.Comment is not null) element.SetAttributeValue("comment", property.Comment);
         if (property.Format is not null) element.SetAttributeValue("format", property.Format);
         return element;
+    }
+
+    /// <summary>Writes the value of a property or of a cell of a table, of a known type other than Table, in its element.</summary>
+    internal static void WriteValue(XElement element, XisfPropertyType type, object value, Action<XElement, byte[], int> addBlock)
+    {
+        var entry = PropertyTypes.Get(type);
+        switch (entry.Shape)
+        {
+            case PropertyTypes.Shape.String:
+                string text = (string)value;
+                if (IsXmlText(text)) element.Value = text;
+                else addBlock(element, Encoding.UTF8.GetBytes(text), 1);
+                break;
+            case PropertyTypes.Shape.Scalar or PropertyTypes.Shape.TimePoint:
+                element.SetAttributeValue("value", FormatScalar(value));
+                break;
+            case PropertyTypes.Shape.Vector:
+            {
+                var array = (Array)value;
+                element.SetAttributeValue("length", array.Length.ToString(CultureInfo.InvariantCulture));
+                addBlock(element, LittleEndianBytes(array, entry), entry.ItemSize);
+                break;
+            }
+            default:
+            {
+                var array = (Array)value;
+                element.SetAttributeValue("rows", array.GetLength(0).ToString(CultureInfo.InvariantCulture));
+                element.SetAttributeValue("columns", array.GetLength(1).ToString(CultureInfo.InvariantCulture));
+                addBlock(element, LittleEndianBytes(array, entry), entry.ItemSize);
+                break;
+            }
+        }
     }
 
     private static XNode Clone(XNode node) => node switch

@@ -6,7 +6,7 @@ namespace Eleris.XisfNet;
 /// <summary>What the library knows of each property type: its .NET type, the size of its items, how to allocate its arrays.</summary>
 internal static class PropertyTypes
 {
-    internal enum Shape { Unknown, Scalar, String, TimePoint, Vector, Matrix }
+    internal enum Shape { Unknown, Scalar, String, TimePoint, Vector, Matrix, Table }
 
     internal sealed record Entry(XisfPropertyType Type, Shape Shape, Type ClrType, Type? ItemType, int ItemSize, int ComponentSize,
         Func<int, Array>? NewVector, Func<int, int, Array>? NewMatrix);
@@ -30,8 +30,13 @@ internal static class PropertyTypes
         Item<double>(XisfPropertyType.Float64, XisfPropertyType.F64Vector, XisfPropertyType.F64Matrix, 8);
         Item<XisfComplex32>(XisfPropertyType.Complex32, XisfPropertyType.C32Vector, XisfPropertyType.C32Matrix, 4);
         Item<Complex>(XisfPropertyType.Complex64, XisfPropertyType.C64Vector, XisfPropertyType.C64Matrix, 8);
+        Item<Int128>(XisfPropertyType.Int128, XisfPropertyType.I128Vector, XisfPropertyType.I128Matrix, 16);
+        Item<UInt128>(XisfPropertyType.UInt128, XisfPropertyType.UI128Vector, XisfPropertyType.UI128Matrix, 16);
+        Item<XisfFloat128>(XisfPropertyType.Float128, XisfPropertyType.F128Vector, XisfPropertyType.F128Matrix, 16);
+        Item<XisfComplex128>(XisfPropertyType.Complex128, XisfPropertyType.C128Vector, XisfPropertyType.C128Matrix, 16);
         Add(new Entry(XisfPropertyType.String, Shape.String, typeof(string), null, 0, 0, null, null));
         Add(new Entry(XisfPropertyType.TimePoint, Shape.TimePoint, typeof(DateTimeOffset), null, 0, 0, null, null));
+        Add(new Entry(XisfPropertyType.Table, Shape.Table, typeof(XisfTable), null, 0, 0, null, null));
     }
 
     private static void Add(Entry entry)
@@ -60,7 +65,7 @@ internal static class PropertyTypes
     {
         ["Byte"] = XisfPropertyType.UInt8, ["Short"] = XisfPropertyType.Int16, ["UShort"] = XisfPropertyType.UInt16,
         ["Int"] = XisfPropertyType.Int32, ["UInt"] = XisfPropertyType.UInt32, ["Float"] = XisfPropertyType.Float32,
-        ["Double"] = XisfPropertyType.Float64, ["Complex"] = XisfPropertyType.Complex64,
+        ["Double"] = XisfPropertyType.Float64, ["Quad"] = XisfPropertyType.Float128, ["Complex"] = XisfPropertyType.Complex64,
         ["ByteArray"] = XisfPropertyType.UI8Vector, ["IVector"] = XisfPropertyType.I32Vector, ["UIVector"] = XisfPropertyType.UI32Vector,
         ["Vector"] = XisfPropertyType.F64Vector,
         ["ByteMatrix"] = XisfPropertyType.UI8Matrix, ["IMatrix"] = XisfPropertyType.I32Matrix, ["UIMatrix"] = XisfPropertyType.UI32Matrix,

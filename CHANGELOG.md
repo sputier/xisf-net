@@ -54,3 +54,11 @@
   `RGBWorkingSpace` are derived from the primaries and D50 (`XisfRgbWorkingSpace.FromPrimaries`; `Srgb` holds the D50 values of the
   specification); the embedded profile flag of an ICC profile is set; a thumbnail has no `bounds` and at most one alpha channel, and
   is gray or RGB.
+- Tables, structures and 128-bit types (#35). Table properties (sections 8.4.4.7, 11.2, 11.3) are read and written: `XisfTable`,
+  `XisfTableStructure` and `XisfTableField`, a new `XisfPropertyType.Table`, on images and standalone properties; structures inline
+  or reached by a `Reference`; cells of every type, those in data blocks included; malformed tables refused with the table, row and
+  cell named; a new `XisfReadOptions.MaxTableCells` limit (16 Mi cells). A table with a field of an unknown type is still kept and
+  written back. The optional 128-bit types are supported: `Int128`, `UInt128`, `Float128` (alternate name `Quad`) and
+  `Complex128`, their vectors and matrices; `XisfFloat128` holds a binary128 number bit for bit, with correctly rounded text and
+  conversions to and from `double` and `decimal`, and `XisfComplex128`. The `AstrometricSolution` identifiers of section
+  11.5.3.7 get their types.

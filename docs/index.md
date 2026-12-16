@@ -20,6 +20,7 @@ dotnet add package Eleris.XisfNet
 * [Files](files.md): open, read and save files, data blocks, limits and errors
 * [Images](images.md): geometry, sample formats, pixel access, FITS keywords
 * [Properties](properties.md): every property type, and the metadata
+* [Tables](tables.md): table properties and their structures
 * [Compression](compression.md)
 * [Distributed units](distributed.md): header files (`.xish`), data blocks files (`.xisb`), safe paths and URLs
 * [Signatures](signatures.md): detect, verify and write XML signatures of the header

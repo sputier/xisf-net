@@ -5,7 +5,8 @@ namespace Eleris.XisfNet;
 /// numbers (<c>Int8</c> is <see cref="sbyte"/>, <c>UInt8</c> <see cref="byte"/>, ..., <c>Float64</c> <see cref="double"/>), <c>Complex32</c> is
 /// <see cref="XisfComplex32"/>, <c>Complex64</c> <see cref="System.Numerics.Complex"/>, <c>String</c> <see cref="string"/>, <c>TimePoint</c>
 /// <see cref="DateTimeOffset"/>, vectors are one-dimensional arrays (<c>F64Vector</c> is <c>double[]</c>) and matrices two-dimensional arrays
-/// (<c>F64Matrix</c> is <c>double[,]</c>, rows first).
+/// (<c>F64Matrix</c> is <c>double[,]</c>, rows first). The 128-bit types are <see cref="System.Int128"/>, <see cref="System.UInt128"/>,
+/// <see cref="XisfFloat128"/> and <see cref="XisfComplex128"/>; a <c>Table</c> is an <see cref="XisfTable"/>.
 /// </summary>
 public enum XisfPropertyType
 {
@@ -128,4 +129,46 @@ public enum XisfPropertyType
 
     /// <summary>A <c>Complex[,]</c>.</summary>
     C64Matrix,
+
+    /// <summary>An <see cref="System.Int128"/> (optional in XISF 1.0, section 8.1).</summary>
+    Int128,
+
+    /// <summary>A <see cref="System.UInt128"/> (optional in XISF 1.0, section 8.1).</summary>
+    UInt128,
+
+    /// <summary>An <see cref="XisfFloat128"/>, IEEE 754 binary128 (optional in XISF 1.0, section 8.1; alternate name <c>Quad</c>).</summary>
+    Float128,
+
+    /// <summary>An <see cref="XisfComplex128"/> (optional in XISF 1.0, section 8.4.4.2).</summary>
+    Complex128,
+
+    /// <summary>An <c>Int128[]</c>.</summary>
+    I128Vector,
+
+    /// <summary>A <c>UInt128[]</c>.</summary>
+    UI128Vector,
+
+    /// <summary>An <c>XisfFloat128[]</c>.</summary>
+    F128Vector,
+
+    /// <summary>An <c>XisfComplex128[]</c>.</summary>
+    C128Vector,
+
+    /// <summary>An <c>Int128[,]</c>.</summary>
+    I128Matrix,
+
+    /// <summary>A <c>UInt128[,]</c>.</summary>
+    UI128Matrix,
+
+    /// <summary>An <c>XisfFloat128[,]</c>.</summary>
+    F128Matrix,
+
+    /// <summary>An <c>XisfComplex128[,]</c>.</summary>
+    C128Matrix,
+
+    /// <summary>
+    /// An <see cref="XisfTable"/>: a table of rows of typed cells, written as a <c>Table</c> element (sections 8.4.4.7, 11.2 and 11.3). A
+    /// table property belongs to an image or to the file (<see cref="XisfFile.Properties"/>), not to the metadata.
+    /// </summary>
+    Table,
 }

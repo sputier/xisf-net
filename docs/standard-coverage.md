@@ -10,12 +10,12 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 | --- | --- |
 | 7.1 Baseline encoder | Supported, and beyond |
 | 7.2 Baseline decoder | Supported, and beyond |
-| 8.1 Fundamental scalar types | Supported, except the optional 128-bit types (kept as they are) |
+| 8.1 Fundamental scalar types | Supported, the optional 128-bit types included |
 | 8.2 Endianness | Supported |
 | 8.3 Plain text serialization of scalars | Supported |
-| 8.4 Properties, 8.4.4.1 to 8.4.4.6 scalar, complex, string, time point, vector and matrix types | Supported, except the optional 128-bit types |
+| 8.4 Properties, 8.4.4.1 to 8.4.4.6 scalar, complex, string, time point, vector and matrix types | Supported, the optional 128-bit types included |
 | 8.4.3 Property format specifiers | Kept as text, not applied |
-| 8.4.4.7 Table property type | Not interpreted: kept and written back |
+| 8.4.4.7 Table property type | Supported (see [Tables](tables.md)) |
 | 8.5 Images: geometry, storage models, color spaces, representable range | Supported |
 | 8.5.4.2 and Annex B Color space transformations | Not implemented: the library does not convert colors |
 | 8.5.6, 8.5.7 Display function and its adaptive algorithm | The `DisplayFunction` element is read and written; the function is not applied or computed |
@@ -27,11 +27,11 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 | 10.5 Checksums | Supported: SHA-1, SHA-256, SHA-512, SHA3-256, SHA3-512 |
 | 10.6 Compression, sub-blocks, byte shuffling, every codec | Supported |
 | 11.1 Property | Supported |
-| 11.2 Structure, 11.3 Table | Not interpreted: kept and written back |
+| 11.2 Structure, 11.3 Table | Supported |
 | 11.4 Metadata | Supported |
 | 11.5 Image, 11.5.1 and 11.5.2 attributes | Supported |
 | 11.5.3.1 to 11.5.3.6 Astronomical image properties | Supported: the reserved identifiers get their types |
-| 11.5.3.7 AstrometricSolution namespace | Kept as ordinary properties; solutions are not evaluated |
+| 11.5.3.7 AstrometricSolution namespace | The reserved identifiers get their types; solutions are not evaluated |
 | 11.6 FITSKeyword | Supported |
 | 11.7 ICCProfile | Supported; the profile is not interpreted |
 | 11.8 RGBWorkingSpace | Supported |
@@ -47,12 +47,21 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 - Floating point values are written with the shortest text that reads back the same value, and the non-finite values as `NaN`, `+Inf` and `-Inf` (section 8.3.3); `nan`, `-nan`, `inf` and `-inf` are read too.
 - Booleans are written `true` and `false`; `1`, `0` and any case of the words are read (section 8.3.4 does not say whether the words are case-sensitive).
 - Leading and trailing white space of a value is ignored (section 8.3.5).
-- Every type of section 8.4.4 is supported with its alternate names (`Byte`, `Short`, `UShort`, `Int`, `UInt`, `Float`, `Double`, `Complex`, `ByteArray`, `IVector`, `UIVector`, `Vector`, `ByteMatrix`, `IMatrix`, `UIMatrix`, `Matrix`), except the optional 128-bit ones (`Int128`, `UInt128`, `Float128`, `Complex128` and their vectors and matrices), whose properties are kept with their raw value and written back.
+- Every type of section 8.4.4 is supported with its alternate names (`Byte`, `Short`, `UShort`, `Int`, `UInt`, `Float`, `Double`, `Complex`, `ByteArray`, `IVector`, `UIVector`, `Vector`, `ByteMatrix`, `IMatrix`, `UIMatrix`, `Matrix`, `Quad`), the optional 128-bit ones included (`Int128`, `UInt128`, `Float128`, `Complex128` and their vectors and matrices). `Float128` is held as its 16 bytes (`XisfFloat128`), since .NET has no binary128 number: values are written back bit for bit, text is read with correct rounding (ties to even) and written as the shortest text that reads back the same.
 - Strings are written as the text of the element, never in a `value` attribute (section 11.1.6); a string that XML 1.0 cannot hold is written in a data block in UTF-8. A `value` attribute, written by some programs, is read.
 - Time points are written in ISO 8601 extended format, with their fraction of second and their offset (`Z` for UTC). A time point without a zone is read as UTC (section 8.4.4.4).
 - Empty vectors and matrices are written as inline blocks with an empty content (revision 1).
-- The identifiers reserved by sections 11.4 and 11.5.3 get the type of the specification when the program creates them; see [Properties](properties.md#read-and-set-values).
+- The identifiers reserved by sections 11.4 and 11.5.3, `AstrometricSolution` (11.5.3.7) included, get the type of the specification when the program creates them; see [Properties](properties.md#read-and-set-values).
 - The `format` attribute is kept as written; the library does not format values for display. The `comment` attribute, whose use section 11.1.2 discourages, is kept and written back.
+
+## Tables (sections 8.4.4.7, 11.2, 11.3)
+
+- A table is written with its `Structure` inside it, before its rows, with `rows` and `columns`; cells as properties of their types are, never with `id`, `type` or `format`; strings never in a `value` attribute (revision 2 corrected the examples on this point).
+- A `Structure` at the root, reached by a `Reference` from a table, is read; the root element is kept as an unknown element.
+- Refused on read, with a message that names the table, the row and the cell: no structure or several, a structure without fields, two fields with one identifier, a field of type `Table`, a row with a number of cells other than the number of fields or with other content, `rows` or `columns` that do not match, a cell that is not a valid value of its type.
+- Read leniently: `id`, `type` and `format` attributes on a cell are ignored; a `Reference` to a `Structure` defined inside another table, which section 11.3 does not allow, is followed; identifiers of fields read from a file are not checked against the identifier rule, as for properties.
+- The specification does not say where a table may be besides an image and the root: a `Table` in the `Metadata` element is ignored on read, and a save refuses a table property in the metadata.
+- A table with a field of a type that the library does not know is kept as an unknown element and written back.
 
 ## Images (sections 8.5, 11.5)
 
@@ -90,7 +99,6 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 
 ## Not supported
 
-- The 128-bit scalar types and the `Complex128` type, optional in section 8.1: their properties are kept with their raw value.
-- Table properties (`Structure`, `Table`, sections 8.4.4.7, 11.2 and 11.3): kept as unknown elements, with their attached blocks, and written back.
-- The color space transformations of Annex B, the display function algorithm of sections 8.5.6 and 8.5.7, the evaluation of astrometric solutions (section 11.5.3.7) and the interpretation of ICC profiles: the library stores these objects; applying them is left to the program.
+
+- The color space transformations of Annex B, the display function algorithm of sections 8.5.6 and 8.5.7, the evaluation of astrometric solutions (section 11.5.3.7: the equations of its projections and splines are given as images in the specification, and the library does not check that the layers of a solution are complete) and the interpretation of ICC profiles: the library stores these objects; applying them is left to the program.
 - Property format specifiers (section 8.4.3) are kept, not applied.
