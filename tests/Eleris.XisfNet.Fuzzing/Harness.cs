@@ -794,6 +794,9 @@ public sealed class Harness : IDisposable
                         if (!SameValue(t[row, column], u[row, column])) return false;
                 return true;
             }
+            // A NaN is a NaN: its sign and payload need not survive a save (a value attribute writes it "NaN").
+            if (a is XisfFloat128 p && b is XisfFloat128 q) return p.IsNaN && q.IsNaN || p == q;
+            if (a is XisfComplex128 c && b is XisfComplex128 d) return SameValue(c.Real, d.Real) && SameValue(c.Imaginary, d.Imaginary);
             if (a is Array x && b is Array y)
                 return x.Rank == y.Rank && x.Length == y.Length && StructuralComparisons.StructuralEqualityComparer.Equals(Flatten(x), Flatten(y));
             return Equals(a, b);
