@@ -20,7 +20,7 @@ The other exceptions are mistakes of the calling code or problems of the system,
 | Kind | Exception |
 | --- | --- |
 | An argument that the method refuses: a null, a channel or rows outside the image, a destination too small, a stream that cannot seek given to `Open`, options out of range or that contradict each other (named `options`) | `ArgumentException`, or its subclasses `ArgumentNullException` and `ArgumentOutOfRangeException` |
-| A value refused when it is set: a `ColorSpace` with more channels than the image, a compression level out of range | `ArgumentException` or `ArgumentOutOfRangeException` |
+| A value refused when it is set: an image `Id`, `Uuid`, `ImageType`, `Offset` or `ColorSpace` outside the specification, a compression level out of range, a null added to a list of the model | `ArgumentException`, `ArgumentNullException` or `ArgumentOutOfRangeException` |
 | A call that the object cannot serve as it is: pixels read as the wrong type, an image whose samples do not fit in one array read whole (read it by rows), a save of values read from a file that a conforming encoder cannot write | `InvalidOperationException` |
 | Pixels read after `Dispose` | `ObjectDisposedException` |
 | A cancelled token | `OperationCanceledException` |
@@ -30,7 +30,7 @@ Each public method lists its exceptions in its XML documentation. An `IndexOutOf
 
 The messages quote the file: an attribute value, a name, a digest. A message is at most 1024 characters, shortened in the middle (never inside a surrogate pair), and its control characters, line and paragraph separators, format characters (such as the bidirectional overrides) and lone surrogates are written as `\uXXXX`, so that a file cannot flood a log or forge lines in it. The `InvalidOperationException` of a save that refuses a value read from a file and the `Message` of a signature verification are bounded the same way. The whole value of a refused path or URL stays in `XisfExternalBlockException.Reference`.
 
-A file that was read can hold values that the specification does not allow in a file written (an image `id` or `uuid` of the wrong form, two images with one `id`): a save refuses them with an `InvalidOperationException` that names the section of the specification, as [Images](images.md) explains.
+A file that was read can hold values that the specification does not allow in a file written (an image `id` or `uuid` of the wrong form, two images with one `id`): the reader keeps them as they are, which setting them would refuse, and a save refuses them with an `InvalidOperationException` that names the section of the specification, as [Images](images.md) explains.
 
 ## Limits for untrusted files
 

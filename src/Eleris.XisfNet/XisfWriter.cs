@@ -298,7 +298,6 @@ internal static class XisfWriter
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var image in file.Images)
         {
-            if (image is null) throw new InvalidOperationException("XisfFile.Images holds a null image.");
             if (image.Id is { } imageId && !ids.Add(imageId))
                 throw new InvalidOperationException($"Two images have the id '{Shorten(imageId)}': it must be unique in the unit (section 11.5.2).");
             var request = image.Compression ?? options.Compression;
@@ -420,13 +419,6 @@ internal static class XisfWriter
         return e;
     }
 
-    /// <summary>The values of the <c>imageType</c> attribute (section 11.5.2).</summary>
-    internal static readonly IReadOnlySet<string> ImageTypes = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "Bias", "Dark", "Flat", "Light", "MasterBias", "MasterDark", "MasterFlat", "MasterLight", "DefectMap",
-        "RejectionMapHigh", "RejectionMapLow", "BinaryRejectionMapHigh", "BinaryRejectionMapLow", "SlopeMap", "WeightMap",
-    };
-
     /// <summary>
     /// Refuses the attributes of an image that a conforming encoder cannot write (section 11.5): a reader keeps them as they were read, so a
     /// file that breaks these rules can be read, but not written back before they are corrected.
@@ -435,12 +427,12 @@ internal static class XisfWriter
     {
         if (image.Id is { } id && !XisfImage.IsValidId(id))
             throw new InvalidOperationException($"The image id '{Shorten(id)}' is not valid: XISF requires [_a-zA-Z][_a-zA-Z0-9]* (section 11.5.2).");
-        if (image.Uuid is { } uuid && !Guid.TryParseExact(uuid, "D", out _))
+        if (image.Uuid is { } uuid && !XisfImage.IsValidUuid(uuid))
             throw new InvalidOperationException($"The image uuid '{Shorten(uuid)}' is not a UUID in its canonical text form (section 11.5.2).");
-        if (image.ImageType is { } type && !ImageTypes.Contains(type))
+        if (image.ImageType is { } type && !XisfImage.IsValidImageType(type))
             throw new InvalidOperationException(
-                $"The image type '{Shorten(type)}' is not one of XISF 1.0 (section 11.5.2): {string.Join(", ", ImageTypes)}.");
-        if (!(image.Offset >= 0 && double.IsFinite(image.Offset)))
+                $"The image type '{Shorten(type)}' is not one of XISF 1.0 (section 11.5.2): {string.Join(", ", XisfImage.ImageTypes)}.");
+        if (!XisfImage.IsValidOffset(image.Offset))
             throw new InvalidOperationException($"The image offset {image.Offset.ToString(CultureInfo.InvariantCulture)} must be a finite number of at least 0 (section 11.5.2).");
     }
 

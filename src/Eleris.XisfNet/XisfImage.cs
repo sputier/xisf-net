@@ -20,6 +20,10 @@ public sealed partial class XisfImage
     private XisfPixelStorage _pixelStorage;
     private XisfImageOrientation _orientation;
     private XisfCompression? _compression;
+    private string? _id;
+    private string? _uuid;
+    private string? _imageType;
+    private double _offset;
 
     // The pixels: either in memory, in the machine's byte order, or in a block of a file. _dataLayout is the order of either.
     private byte[]? _memory;
@@ -160,14 +164,32 @@ public sealed partial class XisfImage
     public XisfBounds? Bounds { get; set; }
 
     /// <summary>
-    /// The type of the image, such as <c>Light</c>, <c>MasterDark</c> or <c>RejectionMapLow</c>, or null. A save requires one of the values of
-    /// XISF 1.0: Bias, Dark, Flat, Light, MasterBias, MasterDark, MasterFlat, MasterLight, DefectMap, RejectionMapHigh, RejectionMapLow,
-    /// BinaryRejectionMapHigh, BinaryRejectionMapLow, SlopeMap, WeightMap.
+    /// The type of the image, such as <c>Light</c>, <c>MasterDark</c> or <c>RejectionMapLow</c>, or null. It must be one of the values of
+    /// XISF 1.0 (section 11.5.2): Bias, Dark, Flat, Light, MasterBias, MasterDark, MasterFlat, MasterLight, DefectMap, RejectionMapHigh,
+    /// RejectionMapLow, BinaryRejectionMapHigh, BinaryRejectionMapLow, SlopeMap, WeightMap. An image read from a file keeps the value it
+    /// was written with, even another one; a save refuses that value until it is corrected.
     /// </summary>
-    public string? ImageType { get; set; }
+    /// <exception cref="ArgumentException">The value set is not one of XISF 1.0.</exception>
+    public string? ImageType
+    {
+        get => _imageType;
+        set => _imageType = value is null || IsValidImageType(value)
+            ? value
+            : throw new ArgumentException($"The image type '{Quoted(value)}' is not one of XISF 1.0 (section 11.5.2): {string.Join(", ", ImageTypes)}.", nameof(value));
+    }
 
-    /// <summary>An offset (pedestal) added to the sample values, 0 by default. XISF requires a finite value of at least 0.</summary>
-    public double Offset { get; set; }
+    /// <summary>
+    /// An offset (pedestal) added to the sample values, 0 by default: a finite number of at least 0 (section 11.5.2). An image read from a
+    /// file keeps the value it was written with, even another one; a save refuses that value until it is corrected.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value set is negative, infinite or NaN.</exception>
+    public double Offset
+    {
+        get => _offset;
+        set => _offset = IsValidOffset(value)
+            ? value
+            : throw new ArgumentOutOfRangeException(nameof(value), value, "The offset of an image must be a finite number of at least 0 (section 11.5.2).");
+    }
 
     /// <summary>The orientation in which the image is meant to be shown.</summary>
     public XisfImageOrientation Orientation
@@ -177,10 +199,18 @@ public sealed partial class XisfImage
     }
 
     /// <summary>
-    /// The identifier of the image in the file (the <c>id</c> attribute), or null. XISF requires <c>[_a-zA-Z][_a-zA-Z0-9]*</c>, unique among
-    /// the images of the unit: an image read with another id keeps it, but cannot be saved before it is corrected.
+    /// The identifier of the image in the file (the <c>id</c> attribute), or null. XISF requires <c>[_a-zA-Z][_a-zA-Z0-9]*</c> (section
+    /// 11.5.2), unique among the images of the unit (a save checks it). An image read with another id keeps it, but cannot be saved before
+    /// it is corrected.
     /// </summary>
-    public string? Id { get; set; }
+    /// <exception cref="ArgumentException">The value set does not follow the rule of XISF.</exception>
+    public string? Id
+    {
+        get => _id;
+        set => _id = value is null || IsValidId(value)
+            ? value
+            : throw new ArgumentException($"The image id '{Quoted(value)}' is not valid: XISF requires [_a-zA-Z][_a-zA-Z0-9]* (section 11.5.2).", nameof(value));
+    }
 
     /// <summary>Whether an image id follows the rule of XISF (section 11.5.2): <c>[_a-zA-Z][_a-zA-Z0-9]*</c>.</summary>
     internal static bool IsValidId(string id) => IdPattern().IsMatch(id);
@@ -188,11 +218,47 @@ public sealed partial class XisfImage
     [GeneratedRegex(@"^[_a-zA-Z][_a-zA-Z0-9]*\z", RegexOptions.CultureInvariant)]
     private static partial Regex IdPattern();
 
-    /// <summary>The UUID of the image (the <c>uuid</c> attribute), as written, or null. A save requires the canonical text form of a UUID.</summary>
-    public string? Uuid { get; set; }
+    /// <summary>
+    /// The UUID of the image (the <c>uuid</c> attribute), or null: the canonical text form of a UUID, such as
+    /// <c>Guid.NewGuid().ToString()</c> gives (section 11.5.2). An image read from a file keeps the text it was written with, even of
+    /// another form; a save refuses that text until it is corrected.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value set is not a UUID in its canonical text form.</exception>
+    public string? Uuid
+    {
+        get => _uuid;
+        set => _uuid = value is null || IsValidUuid(value)
+            ? value
+            : throw new ArgumentException($"The image uuid '{Quoted(value)}' is not a UUID in its canonical text form (section 11.5.2).", nameof(value));
+    }
 
-    /// <summary>The FITS keywords of the image, in order.</summary>
-    public IList<XisfFitsKeyword> FitsKeywords { get; } = new List<XisfFitsKeyword>();
+    /// <summary>The values of the <c>imageType</c> attribute (section 11.5.2).</summary>
+    internal static readonly IReadOnlySet<string> ImageTypes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Bias", "Dark", "Flat", "Light", "MasterBias", "MasterDark", "MasterFlat", "MasterLight", "DefectMap",
+        "RejectionMapHigh", "RejectionMapLow", "BinaryRejectionMapHigh", "BinaryRejectionMapLow", "SlopeMap", "WeightMap",
+    };
+
+    internal static bool IsValidImageType(string type) => ImageTypes.Contains(type);
+
+    internal static bool IsValidUuid(string uuid) => Guid.TryParseExact(uuid, "D", out _);
+
+    internal static bool IsValidOffset(double offset) => offset >= 0 && double.IsFinite(offset);
+
+    /// <summary>A value quoted in a message: shortened, and escaped as the messages of <see cref="XisfException"/>.</summary>
+    private static string Quoted(string value) => XisfException.Bounded(XisfText.Shorten(value));
+
+    /// <summary>Sets the attributes read from a file, as they were written: a save checks them (see <see cref="XisfWriter"/>).</summary>
+    internal void SetAttributesUnchecked(string? id, string? imageType, string? uuid, double offset)
+    {
+        _id = id;
+        _imageType = imageType;
+        _uuid = uuid;
+        _offset = offset;
+    }
+
+    /// <summary>The FITS keywords of the image, in order. Adding or setting a null keyword throws an <see cref="ArgumentNullException"/>.</summary>
+    public IList<XisfFitsKeyword> FitsKeywords { get; } = new NonNullList<XisfFitsKeyword>();
 
     /// <summary>The properties of the image.</summary>
     public XisfPropertyCollection Properties { get; } = new();
@@ -219,9 +285,10 @@ public sealed partial class XisfImage
     /// The child elements of the image that this version of the library does not interpret. They are written back as they were, with their
     /// data blocks. This includes an optional element (<c>ColorFilterArray</c>, <c>Resolution</c>, <c>ICCProfile</c>, <c>Thumbnail</c>,
     /// <c>DisplayFunction</c>, <c>RGBWorkingSpace</c>) that has an attribute or a child element that XISF 1.0 does not define, or whose data
-    /// is in another file; the matching property is then null.
+    /// is in another file; the matching property is then null. Adding or setting a null element throws an
+    /// <see cref="ArgumentNullException"/>.
     /// </summary>
-    public IList<XElement> UnknownElements { get; } = new List<XElement>();
+    public IList<XElement> UnknownElements { get; } = new NonNullList<XElement>();
 
     /// <summary>
     /// How the pixels of this image are compressed when it is written, instead of <see cref="XisfWriteOptions.Compression"/>; null

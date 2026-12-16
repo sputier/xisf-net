@@ -23,8 +23,8 @@ public sealed class XisfFile : IDisposable
     /// <summary>Creates an empty file.</summary>
     public XisfFile() { }
 
-    /// <summary>The images, in the order of the file.</summary>
-    public IList<XisfImage> Images { get; } = new List<XisfImage>();
+    /// <summary>The images, in the order of the file. Adding or setting a null image throws an <see cref="ArgumentNullException"/>.</summary>
+    public IList<XisfImage> Images { get; } = new NonNullList<XisfImage>();
 
     /// <summary>The standalone properties: the <c>Property</c> elements that are children of the root element.</summary>
     public XisfPropertyCollection Properties { get; } = new();
@@ -38,9 +38,9 @@ public sealed class XisfFile : IDisposable
     /// <summary>
     /// The children of the root element that this version of the library does not interpret. A <c>Reference</c> is not one of them: it is
     /// replaced by a copy of the element it points to (see the documentation of the files). They are written back as they were, with their
-    /// data blocks.
+    /// data blocks. Adding or setting a null element throws an <see cref="ArgumentNullException"/>.
     /// </summary>
-    public IList<XElement> UnknownElements { get; } = new List<XElement>();
+    public IList<XElement> UnknownElements { get; } = new NonNullList<XElement>();
 
     /// <summary>The version of XISF of the file: always <c>1.0</c>, the only one there is.</summary>
     public string Version => XisfNames.Version;

@@ -332,7 +332,6 @@ internal static class XisfReader
             throw new XisfException($"{context}: the geometry '{XisfText.Shorten(geometry)}' of {format} samples needs {bytes} bytes, but the data block holds {block.DataSize}.");
 
         var image = XisfImage.FromFile(dimensions, channels, format, storage, block);
-        image.Id = id;
 
         if (ImageAttributes.ParseColorSpace((string?)element.Attribute("colorSpace"), channels, context) is { } colorSpace)
             image.SetColorSpaceUnchecked(colorSpace);
@@ -340,11 +339,11 @@ internal static class XisfReader
             image.Bounds = new XisfBounds(low, high);
 
         string? offset = (string?)element.Attribute("offset");
-        if (offset is not null)
-        {
-            if (!XisfText.TryParse(offset, out double value)) throw new XisfException($"{context}: the offset '{XisfText.Shorten(offset)}' is not a number.");
-            image.Offset = value;
-        }
+        double offsetValue = 0;
+        if (offset is not null && !XisfText.TryParse(offset, out offsetValue))
+            throw new XisfException($"{context}: the offset '{XisfText.Shorten(offset)}' is not a number.");
+        // Kept as written, even outside the rules of a writer: a save refuses them until they are corrected.
+        image.SetAttributesUnchecked(id, (string?)element.Attribute("imageType"), (string?)element.Attribute("uuid"), offsetValue);
 
         string? orientation = (string?)element.Attribute("orientation");
         if (orientation is not null)
@@ -354,8 +353,6 @@ internal static class XisfReader
             image.Orientation = o;
         }
 
-        image.ImageType = (string?)element.Attribute("imageType");
-        image.Uuid = (string?)element.Attribute("uuid");
         foreach (var attribute in element.Attributes())
             if (!attribute.IsNamespaceDeclaration && !(attribute.Name.NamespaceName == "" && KnownImageAttributes.Contains(attribute.Name.LocalName)))
                 image.UnknownAttributes.Add(new XAttribute(attribute));

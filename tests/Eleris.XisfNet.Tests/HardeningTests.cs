@@ -123,10 +123,22 @@ public class HardeningTests
     }
 
     [Fact]
-    public void A_null_image_is_refused_when_saving()
+    public void The_lists_of_the_model_refuse_a_null_where_it_is_added()
     {
+        // Issue #43: a null used to be refused by the save only (images), or not at all.
         var file = new XisfFile();
-        file.Images.Add(null!);
-        Assert.Throws<InvalidOperationException>(() => Raw.Save(file));
+        var image = XisfImage.Create<byte>(new byte[4], 2, 2);
+        Assert.Throws<ArgumentNullException>(() => file.Images.Add(null!));
+        Assert.Throws<ArgumentNullException>(() => file.Images.Insert(0, null!));
+        file.Images.Add(image);
+        Assert.Throws<ArgumentNullException>(() => file.Images[0] = null!);
+        Assert.Same(image, Assert.Single(file.Images));
+        Assert.Throws<ArgumentNullException>(() => file.UnknownElements.Add(null!));
+        Assert.Throws<ArgumentNullException>(() => image.FitsKeywords.Add(null!));
+        Assert.Throws<ArgumentNullException>(() => image.UnknownElements.Add(null!));
+        Assert.Empty(file.UnknownElements);
+        Assert.Empty(image.FitsKeywords);
+        Assert.Empty(image.UnknownElements);
+        Raw.Save(file);
     }
 }

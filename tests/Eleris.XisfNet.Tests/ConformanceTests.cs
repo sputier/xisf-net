@@ -112,12 +112,35 @@ public class ConformanceTests
 
     [Theory]
     [MemberData(nameof(InvalidImages))]
-    public void Image_attributes_outside_the_specification_are_not_written(Action<XisfImage> change, string message)
+    public void Image_attributes_outside_the_specification_are_refused_when_set(Action<XisfImage> change, string message)
     {
-        // Section 11.5.2. A reader keeps them as read; a save refuses them.
+        // Section 11.5.2; issue #43: refused when set, as ColorSpace and Orientation are, not only by a save.
         var image = XisfImage.Create<byte>([1], 1, 1);
-        change(image);
-        var e = Assert.Throws<InvalidOperationException>(() => Raw.Save(WithImage(image)));
+        var e = Assert.ThrowsAny<ArgumentException>(() => change(image));
+        Assert.Equal("value", e.ParamName);
+        Assert.Contains(message, e.Message);
+        Assert.Null(image.Id);
+        Assert.Null(image.Uuid);
+        Assert.Null(image.ImageType);
+        Assert.Equal(0, image.Offset);
+    }
+
+    public static TheoryData<string, string> InvalidImageAttributes() => new()
+    {
+        { "id=\"1st\"", "id '1st'" },
+        { "uuid=\"not-a-uuid\"", "uuid" },
+        { "imageType=\"light\"", "image type 'light'" },
+        { "offset=\"-1\"", "offset" },
+        { "offset=\"NaN\"", "offset" },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidImageAttributes))]
+    public void Image_attributes_outside_the_specification_are_read_as_written_and_not_written(string attribute, string message)
+    {
+        // A reader keeps them as read; a save refuses them until they are corrected.
+        using var file = Raw.Read(Raw.File($"<Image {attribute} geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"embedded\"><Data encoding=\"hex\">01</Data></Image>"));
+        var e = Assert.Throws<InvalidOperationException>(() => Raw.Save(file));
         Assert.Contains(message, e.Message);
     }
 
