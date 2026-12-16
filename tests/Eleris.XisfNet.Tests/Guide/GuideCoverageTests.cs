@@ -18,8 +18,9 @@ public class GuideCoverageTests
         // The code of each example is compared with the guide by the test that runs it.
         foreach (var (name, where) in regions)
         {
-            string source = File.ReadAllText(Path.Combine(Guide.TestFolder, where));
-            Assert.True(source.Contains($"Guide.Check(\"{name}\"", StringComparison.Ordinal), $"{where} runs the example '{name}' without comparing it with the guide (Guide.Check).");
+            string[] lines = File.ReadAllLines(Path.Combine(Guide.TestFolder, where));
+            Assert.True(lines.Any(l => l.TrimStart().StartsWith($"Guide.Check(\"{name}\"", StringComparison.Ordinal)),
+                $"{where} runs the example '{name}' without comparing it with the guide (Guide.Check).");
         }
     }
 }

@@ -6,7 +6,7 @@ using DocGen;
 using Eleris.XisfNet;
 
 // Generates the API reference (docs/api) from the assembly and its XML documentation, and keeps the API part of the navigation of
-// mkdocs.yml up to date. The examples of the guide are not generated: GuideExampleTests compares them with the code it runs.
+// mkdocs.yml up to date. The examples of the guide are not generated: the tests of tests/Eleris.XisfNet.Tests/Guide compare them with the code they run.
 //
 //   dotnet run --project tools/DocGen              rewrite the generated files
 //   dotnet run --project tools/DocGen -- --check   fail when a generated file is not up to date (for continuous integration)
@@ -41,7 +41,13 @@ namespace DocGen
         public int Run()
         {
             var assembly = typeof(XisfFile).Assembly;
-            _xml = XDocument.Load(Path.ChangeExtension(assembly.Location, ".xml")).Descendants("member")
+            string xmlPath = Path.ChangeExtension(assembly.Location, ".xml");
+            if (!File.Exists(xmlPath))
+            {
+                Console.Error.WriteLine($"error: the XML documentation {xmlPath} is not there: build the library with GenerateDocumentationFile.");
+                return 1;
+            }
+            _xml = XDocument.Load(xmlPath).Descendants("member")
                 .ToDictionary(m => (string)m.Attribute("name")!, m => m);
 
             var types = assembly.GetExportedTypes().Where(t => !t.IsNested).OrderBy(t => t.Namespace, StringComparer.Ordinal).ThenBy(t => t.Name, StringComparer.Ordinal).ToList();

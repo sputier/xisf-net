@@ -398,4 +398,19 @@ public class PropertyTests
         Assert.Equal("star \uD83C\uDF1F", back.Properties.GetValue<string>("Lab:Emoji"));
         Assert.Equal("a \u0001 \uD83C\uDF1F", back.Properties.GetValue<string>("Lab:Control"));
     }
+
+    /// <summary>Half of a surrogate pair in text written in an attribute (a comment, a FITS keyword) is refused the same way.</summary>
+    [Fact]
+    public void A_save_refuses_half_of_a_surrogate_pair_in_an_attribute()
+    {
+        var file = new XisfFile();
+        file.Properties.Set("Lab:Note", "text", comment: "a " + (char)0xD800);
+        Assert.Throws<InvalidOperationException>(() => Seeds.Save(file));
+
+        var image = XisfImage.Create<byte>(new byte[4], 2, 2);
+        image.FitsKeywords.Add(new XisfFitsKeyword("OBSERVER", "'x'", "b " + (char)0xDC00));
+        var withKeyword = new XisfFile();
+        withKeyword.Images.Add(image);
+        Assert.Throws<InvalidOperationException>(() => Seeds.Save(withKeyword));
+    }
 }

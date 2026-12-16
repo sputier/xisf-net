@@ -160,7 +160,7 @@ var options = XisfReadOptions.Default with { MaxXmlDepth = 64, MaxDecompressionR
 
 ### Files you do not control
 
-For a file that comes from elsewhere (an upload, a download, a shared folder), start from `XisfReadOptions.Untrusted`, which also bounds the sizes:
+For a file that comes from elsewhere (an upload, a download, a shared folder), start from `XisfReadOptions.Untrusted`, which also bounds the sizes. [Files you do not control](untrusted-files.md) shows the whole task: the errors to catch, streams, distributed units and signatures.
 
 <!-- example: files-untrusted -->
 ```csharp

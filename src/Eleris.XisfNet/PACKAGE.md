@@ -28,7 +28,8 @@ output.Images.Add(rgb);
 output.Save("m42.xisf", new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 ```
 
-* [Documentation](https://github.com/sputier/xisf-net/blob/main/docs/index.md)
+* [Documentation](https://github.com/sputier/xisf-net/blob/main/docs/index.md): the guide, with an example for each task
+* [API reference](https://github.com/sputier/xisf-net/blob/main/docs/api/index.md)
 * [Source code and issues](https://github.com/sputier/xisf-net)
 
 Released under the MIT license.

@@ -39,6 +39,7 @@ The documentation is in [`docs/`](docs/index.md). It is plain Markdown, so it re
 [MkDocs](https://www.mkdocs.org/).
 
 ```shell
+dotnet run -c Release --project tools/DocGen   # the API reference, docs/api, from the XML documentation
 pip install -r docs/requirements.txt
 python tools/check_docs.py      # format, links and anchors of the Markdown
 mkdocs build --strict           # the site, in site/
@@ -52,7 +53,7 @@ mkdocs build --strict           # the site, in site/
 | `tests/Eleris.XisfNet.Tests` | xUnit tests |
 | `tests/Eleris.XisfNet.Fuzzing` | the fuzzer of the reader, its seeds and the minimised inputs of past findings (see [Reliability](docs/reliability.md#fuzzing)) |
 | `docs/` | the documentation |
-| `tools/` | Python scripts: `check_docs.py` (Markdown checks), `changelog_notes.py` and `verify_package.py` (release) |
+| `tools/` | `DocGen` (the API reference of `docs/api`, generated from the XML documentation) and Python scripts: `check_docs.py` (Markdown checks), `changelog_notes.py` and `verify_package.py` (release) |
 
 ```shell
 dotnet build -c Release

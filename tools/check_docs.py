@@ -34,6 +34,7 @@ COMMENT_HTML = re.compile(r"^<!--.*-->$", re.S)
 EXAMPLE_OPEN = re.compile(r"^<!-- example: (\S+) -->$")
 EXAMPLE_CLOSE = "<!-- /example -->"
 INLINE_ANCHOR = re.compile(r'<a id="([^"]+)"></a>')
+CSHARP_ALIASES = {"cs", "c#", "c-sharp"}
 INLINE_ANCHOR_OPEN = re.compile(r'^<a id="([A-Za-z0-9._-]+)">$')
 
 
@@ -254,9 +255,15 @@ def check_csharp_examples(pages: dict[Path, Page], error) -> None:
             continue
         inside = {line for _, (line, _) in page.examples.items()}
         for token in page.tokens:
-            if token.type != "fence" or token.info.strip() != "csharp" or not token.map:
+            if token.type != "fence" or not token.map:
                 continue
+            language = token.info.strip().lower()
             line = token.map[0] + 1
+            if language in CSHARP_ALIASES:
+                error(page, line, f"write the language of a C# block as 'csharp', not '{token.info.strip()}'")
+                continue
+            if language != "csharp":
+                continue
             if line - 1 in inside:
                 continue
             if token.content.strip() not in codes:
