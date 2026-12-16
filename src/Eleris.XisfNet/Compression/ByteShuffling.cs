@@ -20,7 +20,7 @@ namespace Eleris.XisfNet.Compression;
 internal static class ByteShuffling
 {
     /// <summary>The number of items of a tile of the generic path: a tile of the source stays in the first-level cache.</summary>
-    private const int TileItems = 256;
+    private const int TileItems = 2048;
 
     /// <summary>Whether <see cref="Vector128.Shuffle(Vector128{byte}, Vector128{byte})"/> maps to one instruction.</summary>
     internal static bool IsVectorized => Ssse3.IsSupported || AdvSimd.Arm64.IsSupported;

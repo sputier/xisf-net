@@ -6,6 +6,7 @@ using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Order;
 using BenchmarkDotNet.Reports;
 using BenchmarkDotNet.Running;
+using BenchmarkDotNet.Toolchains.InProcess.Emit;
 using Eleris.XisfNet;
 using Eleris.XisfNet.Compression;
 
@@ -22,6 +23,9 @@ public sealed class XisfConfig : ManualConfig
         var job = int.TryParse(Environment.GetEnvironmentVariable("XISFNET_BENCH_ITERATIONS"), out int iterations) && iterations > 0
             ? Job.Default.WithWarmupCount(2).WithIterationCount(iterations)
             : Job.Default.WithWarmupCount(3).WithIterationCount(10);
+        // XISFNET_BENCH_IN_PROCESS=1 runs in the host process: needed when two copies of this project are under one directory
+        // (BenchmarkDotNet then cannot tell which project to build), as when comparing two versions side by side.
+        if (Environment.GetEnvironmentVariable("XISFNET_BENCH_IN_PROCESS") == "1") job = job.WithToolchain(InProcessEmitToolchain.Instance);
         AddJob(job.WithId("Codec"));
         AddDiagnoser(MemoryDiagnoser.Default);
         AddColumn(StatisticColumn.Median, new ThroughputColumn());

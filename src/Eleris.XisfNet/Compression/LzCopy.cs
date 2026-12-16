@@ -50,6 +50,13 @@ internal static class LzCopy
     {
         if ((uint)position > (uint)buffer.Length || offset < 1 || offset > position || (uint)length > (uint)(buffer.Length - position))
             ThrowOutOfRange();
+        // A long match that does not overlap its source: one memory copy, faster than chunks of 16 bytes.
+        if (length >= 64 && offset >= length)
+        {
+            buffer.Slice(position - offset, length).CopyTo(buffer[position..]);
+            return;
+        }
+
         int room = buffer.Length - position;
         ref byte to = ref Unsafe.Add(ref MemoryMarshal.GetReference(buffer), position);
         ref byte from = ref Unsafe.Subtract(ref to, offset);

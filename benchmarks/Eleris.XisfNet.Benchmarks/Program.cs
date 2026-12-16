@@ -27,6 +27,8 @@ switch (args.FirstOrDefault())
         Quick(args.Length > 1 ? Enum.Parse<DataSize>(args[1]) : DataSize.MiB16, args.Length > 2 ? args[2] : "", args.Length > 3 ? Enum.Parse<DataKind>(args[3]) : null);
         break;
     default:
+        // High priority also for the in-process toolchain (--inProcess), which BenchmarkDotNet does not raise.
+        using (var self = Process.GetCurrentProcess()) self.PriorityClass = ProcessPriorityClass.High;
         BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
         break;
 }
