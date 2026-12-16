@@ -245,6 +245,7 @@ internal static class Campaign
         var executed = new long[workers];
         var started = DateTime.UtcNow;
         int restarts = 0;
+        var killed = new HashSet<int>();
         var lastStatus = DateTime.UtcNow;
         while (true)
         {
@@ -256,9 +257,21 @@ internal static class Campaign
                 if (process is { HasExited: false })
                 {
                     // A bug that holds gigabytes must stop its worker, not exhaust the machine (a GC heap limit would slow the workers
-                    // tenfold): the worker is killed, and the input recorded as a crash.
-                    process.Refresh();
-                    if (process.WorkingSet64 > MaxWorkingSet) process.Kill();
+                    // tenfold): the worker is killed, and the input recorded as a finding of memory, to triage (the default limits
+                    // allow arrays of 2 GB).
+                    try
+                    {
+                        process.Refresh();
+                        if (process.WorkingSet64 > MaxWorkingSet)
+                        {
+                            killed.Add(process.Id);
+                            process.Kill();
+                        }
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // It exited in the meantime: the next round handles it.
+                    }
                     continue;
                 }
                 if (process is not null)
@@ -273,7 +286,7 @@ internal static class Campaign
                         {
                             try
                             {
-                                RecordCrash(output, corpus, store, seed, iteration, process.ExitCode);
+                                RecordCrash(output, corpus, store, seed, iteration, process.ExitCode, killed.Remove(process.Id));
                             }
                             catch (Exception e)
                             {
@@ -286,6 +299,7 @@ internal static class Campaign
                     else
                     {
                         // Finished in time: nothing more for this worker.
+                        process.Dispose();
                         processes[w] = null;
                         starts[w] = -1;
                         continue;
@@ -359,7 +373,7 @@ internal static class Campaign
         return parts.Length >= 2 ? (long.Parse(parts[0], CultureInfo.InvariantCulture), long.Parse(parts[1], CultureInfo.InvariantCulture)) : (0, 0);
     }
 
-    private static void RecordCrash(string output, string corpus, FindingStore store, int seed, long iteration, int exitCode)
+    private static void RecordCrash(string output, string corpus, FindingStore store, int seed, long iteration, int exitCode, bool killedForMemory)
     {
         string stderr = Path.Combine(output, "work", seed.ToString(CultureInfo.InvariantCulture), "stderr.txt");
         string tail = "";
@@ -374,7 +388,10 @@ internal static class Campaign
         using var engine = new Engine(Path.Combine(output, "work", "crash-" + seed.ToString(CultureInfo.InvariantCulture)), corpus);
         var (input, variant, _) = engine.Generate(seed, iteration);
         string first = tail.Split('\n').FirstOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
-        store.Record(new Finding(FindingKind.Crash, $"exit {exitCode}|{first}", tail), input, variant, seed, iteration);
+        var finding = killedForMemory
+            ? new Finding(FindingKind.Memory, "working set > 4 GiB", $"The worker held more than {MaxWorkingSet >> 30} GiB and was stopped.")
+            : new Finding(FindingKind.Crash, $"exit {exitCode}|{first}", tail);
+        store.Record(finding, input, variant, seed, iteration);
     }
 
     private static void WriteStatus(string log, string output, int firstSeed, int workers, long[] executed, DateTime started, int restarts)

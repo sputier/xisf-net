@@ -251,7 +251,7 @@ public sealed class Harness : IDisposable
         Statistics.Max("allocated bytes", allocated, $"{input}, {variant}");
         Statistics.Max("milliseconds", clock.ElapsedMilliseconds, $"{input}, {variant}");
         if (allocated > (variant.DefaultLimits ? DefaultLimitsBudget : AllocationBudget))
-            run.Report(FindingKind.Memory, "allocations", $"{allocated / (1 << 20)} MiB allocated for an input of {input.TotalSize} bytes ({variant}); the budget is {AllocationBudget >> 20} MiB.");
+            run.Report(FindingKind.Memory, "allocations", $"{allocated / (1 << 20)} MiB allocated for an input of {input.TotalSize} bytes ({variant}); the budget is {(variant.DefaultLimits ? DefaultLimitsBudget : AllocationBudget) >> 20} MiB.");
         return run.Findings;
     }
 
@@ -323,10 +323,16 @@ public sealed class Harness : IDisposable
             if (opened is not null)
             {
                 Statistics.Count("opened");
-                var read = Exercise(opened, "Open");
-                SaveAndCompare(opened, read);
-                if (variant.Distributed && variant.FromPath) SaveDistributed(opened);
-                Guard("Dispose", opened.Dispose);
+                try
+                {
+                    var read = Exercise(opened, "Open");
+                    SaveAndCompare(opened, read);
+                    if (variant.Distributed && variant.FromPath) SaveDistributed(opened);
+                }
+                finally
+                {
+                    Guard("Dispose", opened.Dispose);
+                }
             }
 
             // Read: everything into memory.
@@ -342,9 +348,15 @@ public sealed class Harness : IDisposable
             if (loaded is not null)
             {
                 Statistics.Count("read");
-                var read = Exercise(loaded, "Read");
-                SaveAndCompare(loaded, read);
-                Guard("Dispose", loaded.Dispose);
+                try
+                {
+                    var read = Exercise(loaded, "Read");
+                    SaveAndCompare(loaded, read);
+                }
+                finally
+                {
+                    Guard("Dispose", loaded.Dispose);
+                }
             }
         }
 
@@ -399,7 +411,8 @@ public sealed class Harness : IDisposable
         /// </summary>
         public static bool IsUnsafeMessage(string message)
         {
-            if (message.Length > 2048) return true;
+            // The library bounds its messages to 1024 characters; an escaped character takes six.
+            if (message.Length > 1100) return true;
             for (int i = 0; i < message.Length; i++)
             {
                 char c = message[i];
@@ -582,7 +595,7 @@ public sealed class Harness : IDisposable
         {
             var token = Token;
             T[]? planar = Guard(phase + " ReadPixels", () => variant.Async
-                ? image.ReadPixelsAsync<T>(XisfPixelStorage.Planar, token).GetAwaiter().GetResult()
+                ? Measured(phase + " ReadPixelsAsync", () => image.ReadPixelsAsync<T>(XisfPixelStorage.Planar, token).GetAwaiter().GetResult(), processWide: true)
                 : Measured(phase + " ReadPixels", () => image.ReadPixels<T>(XisfPixelStorage.Planar, token)));
             T[]? normal = Guard(phase + " ReadPixels normal", () => Measured(phase + " ReadPixels normal", () => image.ReadPixels<T>(XisfPixelStorage.Normal, token)));
             long pixels = image.PixelCount;
@@ -602,7 +615,7 @@ public sealed class Harness : IDisposable
             foreach (int c in new[] { 0, 1, channels - 1 }.Where(c => c < channels).Distinct())
             {
                 T[]? channel = Guard(phase + " ReadChannel", () => variant.Async
-                    ? image.ReadChannelAsync<T>(c, token).GetAwaiter().GetResult()
+                    ? Measured(phase + " ReadChannelAsync", () => image.ReadChannelAsync<T>(c, token).GetAwaiter().GetResult(), processWide: true)
                     : Measured(phase + " ReadChannel", () => image.ReadChannel<T>(c, token)));
                 if (channel is not null && planar is not null && !SameSpan<T>(planar.AsSpan((int)(c * pixels), (int)pixels), channel))
                     Report(FindingKind.Inconsistent, $"{phase}|channel differs", $"Channel {c} of {channels}.");
@@ -616,9 +629,7 @@ public sealed class Harness : IDisposable
                 T[]? read = Guard(phase + " ReadRows", () =>
                 {
                     if (!variant.Async) return Measured(phase + " ReadRows", () => image.ReadRows<T>(c, first, count, token));
-                    var destination = new T[(long)count * width];
-                    image.CopyRowsAsync<T>(c, first, count, destination, token).GetAwaiter().GetResult();
-                    return destination;
+                    return Measured(phase + " ReadRowsAsync", () => image.ReadRowsAsync<T>(c, first, count, token).GetAwaiter().GetResult(), processWide: true);
                 });
                 if (read is not null && planar is not null
                     && !SameSpan<T>(planar.AsSpan((int)(c * pixels + first * width), count * width), read))
@@ -630,24 +641,26 @@ public sealed class Harness : IDisposable
 
         /// <summary>
         /// Runs a read on this thread and checks what it allocated against the limits: its result, twice (a conversion of storage), and
-        /// three blocks of MaxBlockSize (the stored bytes, the decompressed ones, the unshuffled ones), plus a few MiB of buffers.
+        /// three blocks of MaxBlockSize (the stored bytes, the decompressed ones, the unshuffled ones), plus a few MiB of buffers. An
+        /// asynchronous read moves between threads: it is measured on the whole process, where the harness runs alone (one input per
+        /// worker process; the tests of the fuzzer run without others).
         /// </summary>
-        private T[] Measured<T>(string phase, Func<T[]> read) where T : unmanaged
+        private T[] Measured<T>(string phase, Func<T[]> read, bool processWide = false) where T : unmanaged
         {
-            long before = GC.GetAllocatedBytesForCurrentThread();
+            long Allocated() => processWide ? GC.GetTotalAllocatedBytes(precise: true) : GC.GetAllocatedBytesForCurrentThread();
+            long before = Allocated();
             T[] result;
             try
             {
                 result = read();
             }
-            catch (Exception) when (GC.GetAllocatedBytesForCurrentThread() - before > RefusalBudget)
+            catch (Exception) when (Allocated() - before > RefusalBudget)
             {
                 // Whatever the limits, a read that fails must fail before it allocates for what it cannot deliver.
-                Report(FindingKind.Memory, $"{Api(phase)}|allocations before a refusal",
-                    $"{phase} allocated {GC.GetAllocatedBytesForCurrentThread() - before} bytes, then failed ({variant}).");
+                Report(FindingKind.Memory, $"{Api(phase)}|allocations before a refusal", $"{phase} allocated {Allocated() - before} bytes, then failed ({variant}).");
                 throw;
             }
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            long allocated = Allocated() - before;
             if (!variant.DefaultLimits)
             {
                 long bound = 2L * result.Length * Unsafe.SizeOf<T>() + 3 * TightOptions.MaxBlockSize + (8 << 20);
@@ -743,7 +756,15 @@ public sealed class Harness : IDisposable
             if ((saved.DisplayFunction is null) != (read.DisplayFunction is null)) differences.Add("DisplayFunction");
             if ((saved.RgbWorkingSpace is null) != (read.RgbWorkingSpace is null)) differences.Add("RGBWorkingSpace");
             if ((saved.IccProfile is null) != (read.IccProfile is null) || saved.IccProfile?.Length != read.IccProfile?.Length) differences.Add("ICCProfile");
-            if ((saved.Thumbnail is null) != (read.Thumbnail is null)) differences.Add("Thumbnail");
+            if ((saved.Thumbnail is null) != (read.Thumbnail is null)
+                || (saved.Thumbnail is { } a && read.Thumbnail is { } b && (a.Width, a.Height, a.ChannelCount, a.SampleFormat) != (b.Width, b.Height, b.ChannelCount, b.SampleFormat)))
+                differences.Add("Thumbnail");
+            if (saved.ColorFilterArray != read.ColorFilterArray || saved.Resolution != read.Resolution) differences.Add("CFA or resolution values");
+            // The bounds are not compared: a save gives a floating point image without bounds the default ones, 0:1.
+            if (saved.Id != read.Id || saved.Orientation != read.Orientation || saved.ImageType != read.ImageType)
+                differences.Add("attributes");
+            // An unknown element is written back, or left out with the elements of its kind that follow it: never added.
+            if (read.UnknownElements.Count > saved.UnknownElements.Count) differences.Add("unknown elements added");
             if (differences.Count > 0)
                 Report(FindingKind.Inconsistent, $"image changes after save|{string.Join(",", differences)}", $"Image {index}: {string.Join(", ", differences)} differ.");
         }

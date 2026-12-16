@@ -35,7 +35,7 @@ public sealed class FuzzingTests : IDisposable
         {
             Directory.Delete(_work, recursive: true);
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // A link of the sandbox may be busy for a moment: the folder is in the temporary directory.
         }

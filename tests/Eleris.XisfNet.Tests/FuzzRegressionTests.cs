@@ -185,9 +185,9 @@ public class FuzzRegressionTests
     [Fact]
     public void An_external_block_too_small_for_the_image_is_refused_before_the_pixels_are_allocated()
     {
-        // The unit announces 1.4 GB of pixels in a data blocks file of a few bytes: the block is found and measured first.
+        // The unit announces 5.5 GB of pixels in a data blocks file of a few bytes: the block is found and measured first.
         using var folder = new TempFolder();
-        var file = new XisfFile();
+        using var file = new XisfFile();
         file.Images.Add(XisfImage.Create<float>(new float[4], 2, 2));
         file.SaveDistributed(folder.File("unit.xish"), new XisfWriteOptions(MaxInlineBlockSize: 0));
         string header = File.ReadAllText(folder.File("unit.xish")).Replace("geometry=\"2:2:1\"", "geometry=\"65536:4:1316:4\"");

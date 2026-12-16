@@ -25,6 +25,7 @@ public sealed class Engine : IDisposable
     private readonly byte[] _canary;
     private readonly string _workDirectory;
     private int _hangs;
+    private readonly List<Harness> _retired = [];
 
     public Harness Harness { get; private set; }
 
@@ -74,14 +75,21 @@ public sealed class Engine : IDisposable
         }
         if (hung)
         {
-            // The hung thread still uses its harness: the next inputs get a new one, in a directory of their own.
+            // The hung thread still uses its harness: the next inputs get a new one, in a directory of their own. The old one is closed
+            // with the engine. Its thread may still allocate: the process-wide measures of the next inputs are not to be trusted, which is
+            // why a worker of a campaign stops after a hang.
+            _retired.Add(Harness);
             Harness = new Harness(_workDirectory + "-" + (++_hangs).ToString(CultureInfo.InvariantCulture), _canary);
             return [new Finding(FindingKind.Hang, "hang", $"The input did not finish within {Timeout.TotalSeconds} s ({variant}).")];
         }
         return task.Result;
     }
 
-    public void Dispose() => Harness.Dispose();
+    public void Dispose()
+    {
+        Harness.Dispose();
+        foreach (var harness in _retired) harness.Dispose();
+    }
 
     // ---- Variants as text, for the findings ----
 
