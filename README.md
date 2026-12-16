@@ -59,6 +59,17 @@ dotnet build -c Release
 dotnet test -c Release
 ```
 
+## Reading files you do not control
+
+The default limits suit files you trust. For an upload or a download, read with the ready-made set of limits, which bounds the memory and the
+time a file can take and refuses a block that decompresses to more than 1000 times its size (above 16 MiB):
+
+```csharp
+using var file = XisfFile.Open(path, XisfReadOptions.Untrusted);
+```
+
+See [Reading options](docs/files.md#files-you-do-not-control) for the values and [Reliability and limits](docs/reliability.md#limits-for-untrusted-files) for what a hostile file can still do.
+
 ## Contributing and security
 
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). A security problem is

@@ -120,7 +120,7 @@ internal sealed class BlockCompression
     /// to the block, and each asks no more than its codec can produce. Called before anything is allocated for the output, also by the
     /// readers of pixels before they allocate their result: a few bytes cannot make them ask for gigabytes.
     /// </summary>
-    public void CheckFeasible(long storedLength, string context)
+    public void CheckFeasible(long storedLength, string context, XisfReadOptions? options = null)
     {
         if (!IsAvailable) ThrowUnavailable(context);
         IBlockCodec codec = BlockCodecs.Find(Codec)!;
@@ -136,12 +136,20 @@ internal sealed class BlockCompression
         foreach (var (compressed, uncompressed) in Subblocks ?? [(storedLength, UncompressedSize)])
             if (compressed != uncompressed && uncompressed > codec.MaxDecompressedSize(compressed))
                 throw new XisfCompressionException($"{context}: {compressed} bytes of {Codec} data cannot decompress to the {uncompressed} bytes announced.");
+        // The ratio of the whole block: a sub-block of a large block may legitimately be much smaller than the others.
+        long ratio = (options ?? XisfReadOptions.Default).MaxDecompressionRatio;
+        // The block holds at least the decompressed size divided by the ratio, rounded up.
+        if (ratio > 0 && UncompressedSize > XisfReadOptions.MinRatioCheckedSize
+            && storedLength < UncompressedSize / ratio + (UncompressedSize % ratio == 0 ? 0 : 1))
+            throw new XisfLimitExceededException(
+                $"{context}: {storedLength} bytes of {Codec} data decompress to {UncompressedSize} bytes, a ratio above MaxDecompressionRatio ({ratio}).",
+                nameof(XisfReadOptions.MaxDecompressionRatio));
     }
 
     /// <summary>Decompresses the stored bytes of a block.</summary>
-    public byte[] Decompress(ReadOnlySpan<byte> stored, string context)
+    public byte[] Decompress(ReadOnlySpan<byte> stored, string context, XisfReadOptions? options = null)
     {
-        CheckFeasible(stored.Length, context);
+        CheckFeasible(stored.Length, context, options);
         IBlockCodec codec = BlockCodecs.Find(Codec)!;
         // The sizes fit in an int: they add up to UncompressedSize, at most Array.MaxLength, and the compressed ones to stored.Length.
         // Not cleared: every codec fills its destination exactly or throws (an incomplete block is an error), and a sub-block stored

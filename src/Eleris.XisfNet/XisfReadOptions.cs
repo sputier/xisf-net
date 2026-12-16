@@ -35,6 +35,51 @@ public sealed record XisfReadOptions(
     public static XisfReadOptions Default { get; } = new();
 
     /// <summary>
+    /// Limits for files that you do not control. Every limit is far below the default and bounds the memory and the time of a read by
+    /// a figure that does not depend on what the file announces: at most 256 MiB for a block, 512 MiB for the blocks of a file
+    /// together, and, through <see cref="MaxDecompressionRatio"/>, a block that decompresses to more than 16 MiB must not exceed 1000
+    /// times its compressed size. The values are 4 MiB for <see cref="MaxHeaderSize"/>, 32 for <see cref="MaxXmlDepth"/>, 256 MiB for
+    /// <see cref="MaxBlockSize"/> and <see cref="MaxInputBytes"/>, 128 Mi samples for <see cref="MaxPixelCount"/> (a monochrome
+    /// image of 61 megapixels with 16 bits per sample fits), 512 MiB for <see cref="MaxTotalDecodedBytes"/>, 4096 for
+    /// <see cref="MaxBlockIndexElements"/>, 16 for <see cref="MaxExternalResources"/>, 4 Mi characters for
+    /// <see cref="MaxReferenceExpansion"/> and 256 Ki cells for <see cref="MaxTableCells"/>. Checksums are verified. An image of more
+    /// than 128 Mi samples, a block of more than 256 MiB or an extremely compressible image of more than 16 MiB (a constant image,
+    /// for instance) is refused with an <see cref="XisfLimitExceededException"/>: start from this set and raise the limits that your
+    /// application needs, <c>XisfReadOptions.Untrusted with { MaxPixelCount = 500_000_000 }</c>. The signature, the URL resolver and the
+    /// allowed directories are not set: reading a distributed unit still refuses what leaves its directory.
+    /// </summary>
+    public static XisfReadOptions Untrusted { get; } = new(
+        MaxHeaderSize: 4 * 1024 * 1024,
+        MaxBlockSize: 256L * 1024 * 1024,
+        MaxPixelCount: 128L * 1024 * 1024,
+        MaxInputBytes: 256L * 1024 * 1024,
+        MaxTotalDecodedBytes: 512L * 1024 * 1024,
+        MaxXmlDepth: 32)
+    {
+        MaxBlockIndexElements = 4096,
+        MaxExternalResources = 16,
+        MaxReferenceExpansion = 4L * 1024 * 1024,
+        MaxTableCells = 256L * 1024,
+        MaxDecompressionRatio = 1000,
+    };
+
+    /// <summary>
+    /// The largest ratio between the decompressed size of a compressed block and its compressed size, so that a few bytes cannot make the
+    /// reader allocate a lot: a block whose decompressed size exceeds this many times its stored size (all its sub-blocks together)
+    /// is refused with an <see cref="XisfLimitExceededException"/> before anything is allocated for it. A block that decompresses to
+    /// <see cref="MinRatioCheckedSize"/> bytes or less is never refused by this limit, whatever its ratio. Valid data refused by it
+    /// is data more compressible than the ratio: an image of a single value compresses with Zstandard by more than 10 000 times, and
+    /// with zlib or LZ4 by about 1000 and 255 times at most. Zero, the default, disables the cap; <see cref="Untrusted"/> sets 1000.
+    /// </summary>
+    public long MaxDecompressionRatio { get; init; }
+
+    /// <summary>
+    /// The decompressed size, 16 MiB, up to which <see cref="MaxDecompressionRatio"/> does not refuse a block: the memory it can take is
+    /// small, and the constant calibration images that are the likeliest to exceed the ratio are mostly that small.
+    /// </summary>
+    public const long MinRatioCheckedSize = 16L * 1024 * 1024;
+
+    /// <summary>
     /// Fetches the resources of the <c>url(...)</c> locations of a distributed unit. The library never accesses a network or a URL by
     /// itself: without a resolver (the default), a block in a URL throws an <see cref="XisfExternalBlockException"/> when it is read. The
     /// resolver receives an absolute URI, never a <c>file:</c> one, and returns a readable stream of the resource, which the library
@@ -111,6 +156,7 @@ public sealed record XisfReadOptions(
         if (options.MaxBlockIndexElements < 1) throw new ArgumentOutOfRangeException(nameof(options), "MaxBlockIndexElements must be at least 1.");
         if (options.MaxReferenceExpansion < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxReferenceExpansion cannot be negative.");
         if (options.MaxTableCells < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxTableCells cannot be negative.");
+        if (options.MaxDecompressionRatio < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxDecompressionRatio cannot be negative.");
         if (options.MaxExternalResources < 1) throw new ArgumentOutOfRangeException(nameof(options), "MaxExternalResources must be at least 1.");
         if (options.AllowedBlockDirectories is { } directories)
             foreach (string directory in directories)

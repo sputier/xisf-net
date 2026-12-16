@@ -139,6 +139,42 @@ Files opened with `Open` are read through a handle opened for synchronous I/O, w
 
 `XisfReadOptions` is the optional argument of `Open` and `Read`. The limits protect a program that reads files it does not control: every size a file announces is checked before anything is allocated for it.
 
+### Files you do not control
+
+The defaults suit large astronomical images that you trust. For a file that comes from elsewhere (an upload, a download, a shared folder), start from `XisfReadOptions.Untrusted`:
+
+```csharp
+using var file = XisfFile.Open(path, XisfReadOptions.Untrusted);
+
+// Raise only what your application needs; the rest stays.
+var wider = XisfReadOptions.Untrusted with { MaxPixelCount = 500_000_000, MaxBlockSize = 1L << 30, MaxTotalDecodedBytes = 2L << 30 };
+```
+
+| Option | `Untrusted` | Default |
+| --- | --- | --- |
+| `MaxHeaderSize` | 4 MiB | 16 MiB |
+| `MaxXmlDepth` | 32 | 256 |
+| `MaxReferenceExpansion` | 4 Mi characters | 64 Mi characters |
+| `MaxTableCells` | 256 Ki | 4 Mi |
+| `MaxBlockSize` | 256 MiB | 2 147 483 591 |
+| `MaxPixelCount` | 128 Mi samples | 2 147 483 591 |
+| `MaxInputBytes` | 256 MiB | 2 147 483 591 |
+| `MaxTotalDecodedBytes` | 512 MiB | 4 GiB |
+| `MaxBlockIndexElements` | 4096 | 65536 |
+| `MaxExternalResources` | 16 | 256 |
+| `MaxDecompressionRatio` | 1000 | 0 (no cap) |
+
+The checksums are verified, as by default. The defaults themselves do not change. An image fits when it has at most 128 Mi samples (pixels times channels) and its pixels take at most 256 MiB: a monochrome image of 61 megapixels with 16 bits per sample (8 000 by 7 600 pixels), or a 4 096 by 4 096 colour image of 32-bit floats. A larger image is refused with an `XisfLimitExceededException`: raise `MaxPixelCount` and `MaxBlockSize` together, as above. What a file can still make a read allocate is bounded by the figures of [Reliability and limits](reliability.md#memory-and-time).
+
+`MaxDecompressionRatio` bounds how many times larger than its stored bytes a compressed block may decompress. It is what ties the memory a block takes to the size of the file: without it, a block of 20 KB can announce 2 GB. What it refuses, exactly:
+
+- A block that decompresses to 16 MiB or less is never refused by it, whatever its ratio. The memory of such a block is small, and small calibration frames (constant or nearly so) are the likeliest to compress by more than 1000 times.
+- A larger block is refused, with an `XisfLimitExceededException` whose `LimitName` is `MaxDecompressionRatio`, when its decompressed size is more than 1000 times its stored size (all its sub-blocks together, shuffling or not).
+- A valid file is refused only when its data is that compressible. An image of one value of 32 MiB (4096 by 4096 pixels of 16 bits) is 255 times its size with LZ4 and LZ4HC (the most they can do) and is read, about 1028 times with zlib (the most is 1032) and about 32 000 times with Zstandard, and both are refused. A real image, with noise, compresses 1.5 to 4 times. Set `MaxDecompressionRatio` to 0 to accept such images and keep the other limits, or to a higher ratio.
+- The ratio is not checked for blocks that are not compressed: their size is checked against the file.
+
+### All the options
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `MaxHeaderSize` | 16 MiB | The largest XML header. The header of a PixInsight file with a long processing history is about 1 MiB. |
@@ -154,6 +190,7 @@ Files opened with `Open` are read through a handle opened for synchronous I/O, w
 | `MaxExternalResources` | 256 | The most external files and resources of a distributed unit open at once. |
 | `MaxReferenceExpansion` | 64 Mi | The most characters that resolving the `Reference` elements may add to the header, every copy counted. See [References](#references). |
 | `MaxTableCells` | 4 Mi | The most cells of all the tables of the file, copies made by references included. See [Tables](tables.md). |
+| `MaxDecompressionRatio` | 0 | The most times its stored size that a compressed block may decompress to, for blocks of more than 16 MiB; 0 means no cap. See [above](#files-you-do-not-control). |
 
 ```csharp
 var careful = new XisfReadOptions(MaxHeaderSize: 4 << 20, MaxBlockSize: 512 << 20, MaxPixelCount: 100_000_000);
@@ -176,4 +213,4 @@ using var file = XisfFile.Open(path, careful);
 
 A damaged or hostile file fails with an `XisfException` or a `NotSupportedException`, never with an index, overflow or out-of-memory error. The XML header is parsed with DTDs prohibited and no external resolution, so entity expansion and external entities are refused, and elements nested deeper than `MaxXmlDepth` are refused as soon as the parser reaches them, before anything walks the tree. Positions and sizes, 64-bit unsigned in the specification, are checked against the length of the file before any read. A compressed block that announces more bytes than its codec can produce from its data (about 1032 times for zlib) is refused before its output is allocated.
 
-All the blocks that a reading holds in memory count against `MaxTotalDecodedBytes`, so a small file cannot make `Read` allocate more than that, whatever it announces. For files you do not control, lower it with `MaxBlockSize` and `MaxPixelCount`. [Reliability and limits](reliability.md) gives the guarantees in full, and how the reader is fuzzed.
+All the blocks that a reading holds in memory count against `MaxTotalDecodedBytes`, so a small file cannot make `Read` allocate more than that, whatever it announces. For files you do not control, use `XisfReadOptions.Untrusted`. [Reliability and limits](reliability.md) gives the guarantees in full, and how the reader is fuzzed.
