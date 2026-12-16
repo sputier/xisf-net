@@ -56,15 +56,15 @@ public class WriterTests
         var before = DateTimeOffset.UtcNow.AddSeconds(-1);
         using var read = Raw.RoundTrip(Sample(), new XisfWriteOptions { BlockAlignment = 16, MaxInlineBlockSize = 100, CreatorApplication = "Test 1.0" });
         var m = read.Metadata;
-        Assert.InRange(m.Get<DateTimeOffset>("XISF:CreationTime"), before, DateTimeOffset.UtcNow.AddSeconds(1));
-        Assert.Equal("Test 1.0", m.Get<string>("XISF:CreatorApplication"));
-        Assert.StartsWith("Eleris.XisfNet ", m.Get<string>("XISF:CreatorModule"));
-        Assert.False(string.IsNullOrEmpty(m.Get<string>("XISF:CreatorOS")));
+        Assert.InRange(m.GetValue<DateTimeOffset>("XISF:CreationTime"), before, DateTimeOffset.UtcNow.AddSeconds(1));
+        Assert.Equal("Test 1.0", m.GetValue<string>("XISF:CreatorApplication"));
+        Assert.StartsWith("Eleris.XisfNet ", m.GetValue<string>("XISF:CreatorModule"));
+        Assert.False(string.IsNullOrEmpty(m.GetValue<string>("XISF:CreatorOS")));
         Assert.Equal(XisfPropertyType.UInt16, m.Find("XISF:BlockAlignmentSize")!.Type);
-        Assert.Equal(16, m.Get<int>("XISF:BlockAlignmentSize"));
-        Assert.Equal(100, m.Get<int>("XISF:MaxInlineBlockSize"));
-        Assert.Equal("Orion", m.Get<string>("XISF:Title"));
-        Assert.Equal("Eleris.XisfNet", Raw.RoundTrip(new XisfFile()).Metadata.Get<string>("XISF:CreatorApplication"));
+        Assert.Equal(16, m.GetValue<int>("XISF:BlockAlignmentSize"));
+        Assert.Equal(100, m.GetValue<int>("XISF:MaxInlineBlockSize"));
+        Assert.Equal("Orion", m.GetValue<string>("XISF:Title"));
+        Assert.Equal("Eleris.XisfNet", Raw.RoundTrip(new XisfFile()).Metadata.GetValue<string>("XISF:CreatorApplication"));
     }
 
     [Fact]
@@ -76,9 +76,9 @@ public class WriterTests
         Assert.Equal("main", image.Id);
         Assert.Equal(file.Images[0].ReadPixels<ushort>(), image.ReadPixels<ushort>());
         Assert.Equal(file.Images[0].FitsKeywords, image.FitsKeywords);
-        Assert.Equal("M42", image.Properties.Get<string>("Observation:Object:Name"));
-        Assert.Equal(new double[] { 1e-4, 2e-4, 3e-4 }, image.Properties.Get<double[]>("PCL:Noise:Sigmas"));
-        Assert.Equal(3, read.Properties.Get<int>("Processing:Steps"));
+        Assert.Equal("M42", image.Properties.GetValue<string>("Observation:Object:Name"));
+        Assert.Equal(new double[] { 1e-4, 2e-4, 3e-4 }, image.Properties.GetValue<double[]>("PCL:Noise:Sigmas"));
+        Assert.Equal(3, read.Properties.GetValue<int>("Processing:Steps"));
 
         // Saved again without a change, the header is the same but for the creation time.
         byte[] first = Raw.Save(read), second = Raw.Save(Raw.Read(first));

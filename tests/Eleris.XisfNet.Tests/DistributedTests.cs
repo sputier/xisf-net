@@ -35,9 +35,9 @@ public class DistributedTests
     {
         Assert.Equal(2, file.Images.Count);
         Assert.Equal(Samples, file.Images[0].ReadPixels<ushort>());
-        Assert.Equal(Enumerable.Range(0, 1000).Select(i => i * 0.5).ToArray(), file.Images[0].Properties.Get<double[]>("PCL:Noise:Sigmas"));
+        Assert.Equal(Enumerable.Range(0, 1000).Select(i => i * 0.5).ToArray(), file.Images[0].Properties.GetValue<double[]>("PCL:Noise:Sigmas"));
         Assert.Equal(Enumerable.Range(0, 10000).Select(i => i / 10000f).ToArray(), file.Images[1].ReadPixels<float>());
-        Assert.Equal(3, file.Properties.Get<int>("Processing:Steps"));
+        Assert.Equal(3, file.Properties.GetValue<int>("Processing:Steps"));
     }
 
     /// <summary>A header file: the inside of the xisf element, without attached blocks.</summary>
@@ -156,7 +156,7 @@ public class DistributedTests
     {
         { XisfCompressionCodec.Zlib, false },
         { XisfCompressionCodec.Lz4, true },
-        { XisfCompressionCodec.Lz4HC, true },
+        { XisfCompressionCodec.Lz4Hc, true },
         { XisfCompressionCodec.Zstd, false },
         { XisfCompressionCodec.Zstd, true },
     };
@@ -191,7 +191,7 @@ public class DistributedTests
         using (var opened = XisfFile.Open(folder.File("z.xish")))
         {
             AssertSample(opened);
-            Assert.Equal(name.Split(':')[0], opened.Metadata.Get<string>("XISF:CompressionCodecs"));
+            Assert.Equal(name.Split(':')[0], opened.Metadata.GetValue<string>("XISF:CompressionCodecs"));
         }
         AssertSample(await XisfFile.ReadAsync(folder.File("z.xish")));
     }
@@ -205,7 +205,7 @@ public class DistributedTests
         opened.Properties.Set("Processing:Steps", 4);
         opened.SaveDistributed(folder.File("a.xish"));
         using var again = XisfFile.Open(folder.File("a.xish"));
-        Assert.Equal(4, again.Properties.Get<int>("Processing:Steps"));
+        Assert.Equal(4, again.Properties.GetValue<int>("Processing:Steps"));
         Assert.Equal(Samples, again.Images[0].ReadPixels<ushort>());
         Assert.Equal(2, Directory.GetFiles(folder.Path).Length);
     }
@@ -398,7 +398,7 @@ public class DistributedTests
             + Image("path(@header_dir/d.xisb):2", $" checksum=\"sha-1:{sha1}\"")
             + Image("path(@header_dir/d.xisb):2", " checksum=\"sha-1:0000000000000000000000000000000000000000\"")));
         using var file = XisfFile.Open(folder.File("u.xish"));
-        Assert.Equal("Orion Nebula", file.Properties.Get<string>("Observation:Object:Name"));
+        Assert.Equal("Orion Nebula", file.Properties.GetValue<string>("Observation:Object:Name"));
         Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[0].ReadPixels<ushort>());
         Assert.Throws<XisfChecksumException>(() => file.Images[1].ReadPixels<ushort>());
     }
@@ -583,7 +583,7 @@ public class DistributedTests
         using var folder = new TempFolder();
         File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(@header_dir/gone.xisb):1") + "<Property id=\"A\" type=\"Int32\" value=\"5\"/>"));
         using var file = XisfFile.Open(folder.File("u.xish"));
-        Assert.Equal(5, file.Properties.Get<int>("A"));
+        Assert.Equal(5, file.Properties.GetValue<int>("A"));
         var e = Assert.Throws<XisfExternalBlockException>(() => file.Images[0].ReadPixels<ushort>());
         Assert.IsType<FileNotFoundException>(e.InnerException);
         Assert.Equal("@header_dir/gone.xisb", e.Reference);
@@ -954,7 +954,7 @@ public class DistributedTests
         }
         File.WriteAllBytes(folder.File("u.xish"), Header(body.ToString()));
         using var file = XisfFile.Open(folder.File("u.xish"), new XisfReadOptions { MaxExternalResources = 2 });
-        Assert.Equal("value 5", file.Properties.Get<string>("P5"));
+        Assert.Equal("value 5", file.Properties.GetValue<string>("P5"));
     }
 
     [Fact]

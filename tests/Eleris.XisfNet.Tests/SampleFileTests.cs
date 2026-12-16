@@ -60,15 +60,15 @@ public class SampleFileTests
         Assert.Contains(image.FitsKeywords, k => k.Name == "EXPTIME" && k.Value == "300.000" && k.Comment == "Exposure time in seconds");
 
         Assert.Equal(34, image.Properties.Count);
-        Assert.Equal("IC1396", image.Properties.Get<string>("Observation:Object:Name"));
-        Assert.Equal(1u, image.Properties.Get<uint>("Instrument:Camera:XBinning"));
-        Assert.Equal(new DateTimeOffset(2024, 9, 22, 18, 26, 48, 404, TimeSpan.Zero), image.Properties.Get<DateTimeOffset>("Observation:Time:Start"));
-        Assert.Equal(3, image.Properties.Get<double[]>("PCL:Noise:Sigmas").Length);
-        Assert.Equal(3, image.Properties.Get<uint[]>("PCL:Signal:PSFCounts").Length);
+        Assert.Equal("IC1396", image.Properties.GetValue<string>("Observation:Object:Name"));
+        Assert.Equal(1u, image.Properties.GetValue<uint>("Instrument:Camera:XBinning"));
+        Assert.Equal(new DateTimeOffset(2024, 9, 22, 18, 26, 48, 404, TimeSpan.Zero), image.Properties.GetValue<DateTimeOffset>("Observation:Time:Start"));
+        Assert.Equal(3, image.Properties.GetValue<double[]>("PCL:Noise:Sigmas").Length);
+        Assert.Equal(3, image.Properties.GetValue<uint[]>("PCL:Signal:PSFCounts").Length);
 
         Assert.Equal(7, file.Metadata.Count);
-        Assert.Equal("PixInsight 1.9.3", file.Metadata.Get<string>("XISF:CreatorApplication"));
-        Assert.Equal(4096, file.Metadata.Get<int>("XISF:BlockAlignmentSize"));
+        Assert.Equal("PixInsight 1.9.3", file.Metadata.GetValue<string>("XISF:CreatorApplication"));
+        Assert.Equal(4096, file.Metadata.GetValue<int>("XISF:BlockAlignmentSize"));
     }
 
     [SampleFact]
@@ -101,7 +101,7 @@ public class SampleFileTests
         Assert.Equal("rejection_low", image.Id);
         Assert.Equal(XisfChecksumAlgorithm.Sha256, image.DataBlock!.ChecksumAlgorithm);
         Assert.Equal(source.Images[1].ReadChannel<float>(2), image.ReadChannel<float>(2));
-        Assert.Equal(source.Images[1].Properties.Get<string>("PixInsight:ProcessingHistory"), image.Properties.Get<string>("PixInsight:ProcessingHistory"));
+        Assert.Equal(source.Images[1].Properties.GetValue<string>("PixInsight:ProcessingHistory"), image.Properties.GetValue<string>("PixInsight:ProcessingHistory"));
     }
 
     [SampleFact]

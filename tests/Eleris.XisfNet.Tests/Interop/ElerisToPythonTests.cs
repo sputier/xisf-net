@@ -143,7 +143,7 @@ public class ElerisToPythonTests
             cases.Image<ushort>(file, "multi.xisf", [40, 30], 3, id: "red", configure: i => i.Compression = XisfCompression.Zstd),
             cases.Image<float>(file, "multi.xisf", [20, 10], 1, XisfPixelStorage.Normal, id: "mask"),
             cases.Image<byte>(file, "multi.xisf", [9, 8, 7], 1, id: "cube", configure: i => i.Compression = XisfCompression.Zlib),
-            cases.Image<double>(file, "multi.xisf", [16, 16], 4, XisfPixelStorage.Normal, id: "four", configure: i => i.Compression = XisfCompression.Lz4HC),
+            cases.Image<double>(file, "multi.xisf", [16, 16], 4, XisfPixelStorage.Normal, id: "four", configure: i => i.Compression = XisfCompression.Lz4Hc),
             cases.Image<uint>(file, "multi.xisf", [64, 64], 1, id: "wide", configure: i => i.Compression = XisfCompression.None),
         };
         cases.Save("multi.xisf", file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize = 0 }, images);
@@ -156,7 +156,7 @@ public class ElerisToPythonTests
         foreach (var (codec, levels) in new (XisfCompressionCodec, int?[])[]
                  {
                      (XisfCompressionCodec.Zlib, [null, 1, 50, 100]), (XisfCompressionCodec.Lz4, [null, 1, 100]),
-                     (XisfCompressionCodec.Lz4HC, [null, 1, 50, 100]), (XisfCompressionCodec.Zstd, [null, 1, 50, 100]),
+                     (XisfCompressionCodec.Lz4Hc, [null, 1, 50, 100]), (XisfCompressionCodec.Zstd, [null, 1, 50, 100]),
                  })
             foreach (bool shuffle in new[] { false, true })
                 foreach (int? level in levels)
@@ -169,7 +169,7 @@ public class ElerisToPythonTests
         {
             XisfCompressionCodec.Zlib => "zlib",
             XisfCompressionCodec.Lz4 => "lz4",
-            XisfCompressionCodec.Lz4HC => "lz4hc",
+            XisfCompressionCodec.Lz4Hc => "lz4hc",
             _ => "zstd",
         } + (shuffle && InteropData.ItemSize(format) > 1 ? "+sh" : "");
 
@@ -213,7 +213,7 @@ public class ElerisToPythonTests
     {
         using var workspace = new Workspace();
         var cases = new Cases(workspace);
-        foreach (var codec in new[] { XisfCompression.Zlib, XisfCompression.Lz4, XisfCompression.Lz4HC, XisfCompression.Zstd })
+        foreach (var codec in new[] { XisfCompression.Zlib, XisfCompression.Lz4, XisfCompression.Lz4Hc, XisfCompression.Zstd })
         {
             var file = new XisfFile();
             string name = $"noise_{codec.Codec}.xisf";
@@ -276,7 +276,7 @@ public class ElerisToPythonTests
     [InlineData(65535, XisfCompressionCodec.None)]
     [InlineData(0, XisfCompressionCodec.Zstd)]
     [InlineData(0, XisfCompressionCodec.Zlib)]
-    [InlineData(0, XisfCompressionCodec.Lz4HC)]
+    [InlineData(0, XisfCompressionCodec.Lz4Hc)]
     [InlineData(64, XisfCompressionCodec.Lz4)]
     public void Properties_of_every_type_are_read_on_the_image_and_in_the_metadata(int maxInline, XisfCompressionCodec codec)
     {

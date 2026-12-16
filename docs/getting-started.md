@@ -19,7 +19,7 @@ foreach (XisfImage image in file.Images)
     Console.WriteLine($"{image.Id}: {image.Width} x {image.Height}, {image.ChannelCount} channel(s), {image.SampleFormat}, {image.ColorSpace}");
 
 XisfImage light = file.Images[0];
-Console.WriteLine($"Target: {light.Properties.Get<string>("Observation:Object:Name")}");
+Console.WriteLine($"Target: {light.Properties.GetValue<string>("Observation:Object:Name")}");
 Console.WriteLine($"Exposure: {light.FitsKeywords.First(k => k.Name == "EXPTIME").Value} s");
 
 // One channel, or every channel in planar or normal (interleaved) order.

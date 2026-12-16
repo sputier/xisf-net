@@ -7,10 +7,10 @@ A property of XISF is an identifier, a typed value, and an optional comment and 
 ```csharp
 XisfPropertyCollection properties = file.Images[0].Properties;
 
-string target = properties.Get<string>("Observation:Object:Name");
-DateTimeOffset start = properties.Get<DateTimeOffset>("Observation:Time:Start");
-double[] sigmas = properties.Get<double[]>("PCL:Noise:Sigmas");
-long binning = properties.Get<long>("Instrument:Camera:XBinning");   // an Int32 read as a long: numbers convert when they fit
+string target = properties.GetValue<string>("Observation:Object:Name");
+DateTimeOffset start = properties.GetValue<DateTimeOffset>("Observation:Time:Start");
+double[] sigmas = properties.GetValue<double[]>("PCL:Noise:Sigmas");
+long binning = properties.GetValue<long>("Instrument:Camera:XBinning");   // an Int32 read as a long: numbers convert when they fit
 
 if (properties.TryGetValue("Instrument:Filter:Name", out string? filter))
     Console.WriteLine(filter);
@@ -69,7 +69,7 @@ string text = quad.ToString();       // "3.141592653589793238462643383279503": t
 UInt128 bits = quad.Bits;            // or GetBytes() / FromBytes(), little-endian
 
 properties.Set("Lab:Constant", quad).Set("Lab:Counter", (Int128)1 << 100);
-double value = properties.Get<double>("Lab:Constant");   // numbers convert when they fit, as for the other types
+double value = properties.GetValue<double>("Lab:Constant");   // numbers convert when they fit, as for the other types
 ```
 
 Two `XisfFloat128` are equal when their bits are: a NaN equals the same NaN, and `+0` differs from `-0`. An `XisfComplex128` is a pair of them, real part first; it converts from `System.Numerics.Complex` exactly, and to it by rounding each part.

@@ -25,16 +25,16 @@ Each cell must be a value of the type of its column. A number of another type is
 ## Read a table
 
 ```csharp
-XisfTable catalog = file.Images[0].Properties.Get<XisfTable>("MessierCatalog");
+XisfTable catalog = file.Images[0].Properties.GetValue<XisfTable>("MessierCatalog");
 for (int row = 0; row < catalog.RowCount; row++)
 {
-    string name = catalog.Get<string>(row, "name");
-    double distance = catalog.Get<double>(row, "distance");   // a Float32 read as a double
+    string name = catalog.GetValue<string>(row, "name");
+    double distance = catalog.GetValue<double>(row, "distance");   // a Float32 read as a double
     Console.WriteLine($"M{catalog[row, 0]} {name}: {distance} kly");
 }
 ```
 
-`table[row, column]` and `table[row, "field"]` get and set a cell; `Get<T>` converts numbers as `XisfProperty.GetValue<T>` does. `GetRow` gives a read-only view of a row; `InsertRow`, `RemoveRowAt` and `ClearRows` change the rows. `Structure` gives the fields, with `IndexOf` to find a column by its identifier. An empty table has zero rows.
+`table[row, column]` and `table[row, "field"]` get and set a cell; `GetValue<T>` converts numbers as `XisfProperty.GetValue<T>` does. `GetRow` gives a read-only view of a row; `InsertRow`, `RemoveRowAt` and `ClearRows` change the rows. `Structure` gives the fields, with `IndexOf` to find a column by its identifier. An empty table has zero rows.
 
 ## How a table is written
 

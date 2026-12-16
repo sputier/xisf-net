@@ -675,7 +675,7 @@ public class OptionalElementTests
         Assert.Equal(new byte[] { 10, 11 }, back.Thumbnail!.ReadPixels<byte>());
         Assert.Equal("Future", Assert.Single(back.UnknownElements).Name.LocalName);
         Assert.Equal(new byte[] { 1, 2, 3, 4 }, back.ReadPixels<byte>());
-        Assert.Equal(5, back.Properties.Get<int>("A:B"));
+        Assert.Equal(5, back.Properties.GetValue<int>("A:B"));
         Assert.Single(back.FitsKeywords);
     }
 

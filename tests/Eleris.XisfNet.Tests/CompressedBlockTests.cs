@@ -13,7 +13,7 @@ public class CompressedBlockTests
     public static TheoryData<XisfCompressionCodec, bool> Codecs()
     {
         var data = new TheoryData<XisfCompressionCodec, bool>();
-        foreach (var codec in new[] { XisfCompressionCodec.Zlib, XisfCompressionCodec.Lz4, XisfCompressionCodec.Lz4HC, XisfCompressionCodec.Zstd })
+        foreach (var codec in new[] { XisfCompressionCodec.Zlib, XisfCompressionCodec.Lz4, XisfCompressionCodec.Lz4Hc, XisfCompressionCodec.Zstd })
             foreach (bool shuffle in new[] { false, true })
                 data.Add(codec, shuffle);
         return data;
@@ -23,7 +23,7 @@ public class CompressedBlockTests
     {
         XisfCompressionCodec.Zlib => "zlib",
         XisfCompressionCodec.Lz4 => "lz4",
-        XisfCompressionCodec.Lz4HC => "lz4hc",
+        XisfCompressionCodec.Lz4Hc => "lz4hc",
         _ => "zstd",
     };
 
@@ -86,7 +86,7 @@ public class CompressedBlockTests
 
     [Theory]
     [InlineData(XisfCompressionCodec.Zlib)]
-    [InlineData(XisfCompressionCodec.Lz4HC)]
+    [InlineData(XisfCompressionCodec.Lz4Hc)]
     [InlineData(XisfCompressionCodec.Zstd)]
     [InlineData(XisfCompressionCodec.Lz4)]
     public void Every_level_of_the_scale_round_trips(XisfCompressionCodec codec)
@@ -127,7 +127,7 @@ public class CompressedBlockTests
     public void A_higher_level_does_not_make_the_block_larger_for_zlib_and_zstd()
     {
         var samples = Samples<ushort>(60 * 40 * 2);
-        foreach (var codec in new[] { XisfCompressionCodec.Zlib, XisfCompressionCodec.Zstd, XisfCompressionCodec.Lz4HC })
+        foreach (var codec in new[] { XisfCompressionCodec.Zlib, XisfCompressionCodec.Zstd, XisfCompressionCodec.Lz4Hc })
         {
             long Size(int level)
             {
@@ -145,7 +145,7 @@ public class CompressedBlockTests
     {
         byte[] noise = new byte[5000];
         new Random(3).NextBytes(noise);
-        foreach (var codec in new[] { XisfCompressionCodec.Zlib, XisfCompressionCodec.Lz4, XisfCompressionCodec.Lz4HC, XisfCompressionCodec.Zstd })
+        foreach (var codec in new[] { XisfCompressionCodec.Zlib, XisfCompressionCodec.Lz4, XisfCompressionCodec.Lz4Hc, XisfCompressionCodec.Zstd })
         {
             var file = new XisfFile();
             file.Images.Add(XisfImage.Create<byte>(noise, 100, 50));
@@ -187,8 +187,8 @@ public class CompressedBlockTests
         file.Images.Add(XisfImage.Create<ushort>(Samples<ushort>(2400), 60, 40));
         byte[] bytes = Raw.Save(file, new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zstd, 26, true) });
         using var read = Raw.Read(bytes);
-        Assert.Equal("zstd+sh", read.Metadata.Get<string>("XISF:CompressionCodecs"));
-        Assert.Equal(26, read.Metadata.Get<int>("XISF:CompressionLevel"));
+        Assert.Equal("zstd+sh", read.Metadata.GetValue<string>("XISF:CompressionCodecs"));
+        Assert.Equal(26, read.Metadata.GetValue<int>("XISF:CompressionLevel"));
 
         // Saved again without compression, the description of the previous file is gone.
         read.Images[0].Compression = XisfCompression.None;
@@ -200,7 +200,7 @@ public class CompressedBlockTests
         var lz4 = new XisfFile();
         lz4.Images.Add(XisfImage.Create<ushort>(Samples<ushort>(2400), 60, 40));
         using var lz4Read = Raw.Read(Raw.Save(lz4, new XisfWriteOptions { Compression = XisfCompression.Lz4 }));
-        Assert.Equal("lz4+sh", lz4Read.Metadata.Get<string>("XISF:CompressionCodecs"));
+        Assert.Equal("lz4+sh", lz4Read.Metadata.GetValue<string>("XISF:CompressionCodecs"));
         Assert.False(lz4Read.Metadata.TryGetValue<int>("XISF:CompressionLevel", out _));
     }
 
@@ -213,7 +213,7 @@ public class CompressedBlockTests
         byte[] bytes = Raw.Save(file, new XisfWriteOptions { Compression = XisfCompression.Zstd, MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
         Assert.Contains("compression=\"zstd+sh:6400:8\"", Raw.HeaderOf(bytes));
         using var read = Raw.Read(bytes);
-        Assert.Equal(vector, read.Properties.Get<double[]>("V"));
+        Assert.Equal(vector, read.Properties.GetValue<double[]>("V"));
     }
 
     [Fact]
@@ -233,7 +233,7 @@ public class CompressedBlockTests
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<float>(samples, 60, 40));
         using var stream = new MemoryStream();
-        await file.SaveAsync(stream, new XisfWriteOptions { Compression = XisfCompression.Lz4HC });
+        await file.SaveAsync(stream, new XisfWriteOptions { Compression = XisfCompression.Lz4Hc });
         using var read = Raw.Read(stream.ToArray());
         Assert.Equal("lz4hc+sh:9600:4", read.Images[0].DataBlock!.Compression);
         Assert.Equal(samples, await read.Images[0].ReadPixelsAsync<float>());
@@ -431,7 +431,7 @@ public class CompressedBlockTests
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<ushort>(Samples<ushort>(2400), 60, 40));
         using var read = Raw.Read(Raw.Save(file, new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zlib, 50) }));
-        Assert.Equal(50, read.Metadata.Get<int>("XISF:CompressionLevel"));
+        Assert.Equal(50, read.Metadata.GetValue<int>("XISF:CompressionLevel"));
     }
 
     // ---- Malformed data ----
@@ -537,7 +537,7 @@ public class CompressedBlockTests
             using var file = Raw.Read(Raw.File(
                 $"<Image geometry=\"8:1:1\" sampleFormat=\"UInt8\" location=\"attachment:2048:8\" compression=\"{codec}\"/><Property id=\"P\" type=\"Int32\" value=\"5\"/>",
                 (2048, new byte[8])));
-            Assert.Equal(5, file.Properties.Get<int>("P"));
+            Assert.Equal(5, file.Properties.GetValue<int>("P"));
             Assert.False(file.Images[0].DataBlock is null);
             Assert.Throws<XisfCompressionException>(() => file.Images[0].ReadPixels<byte>());
             // Saved again, the block is copied as it was stored.

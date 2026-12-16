@@ -104,7 +104,7 @@ public class PropertyTests
         string header = Raw.HeaderOf(Raw.Save(file));
         Assert.Contains("value=\"2025-08-22T11:08:07.1234567-05:00\"", header);
         Assert.Contains("XISF:CreationTime\" type=\"TimePoint\"", header);
-        var read = Raw.RoundTrip(file).Properties.Get<DateTimeOffset>("T:Time");
+        var read = Raw.RoundTrip(file).Properties.GetValue<DateTimeOffset>("T:Time");
         Assert.Equal(time, read);
         Assert.Equal(time.Offset, read.Offset);
     }
@@ -121,17 +121,17 @@ public class PropertyTests
             + "<Property id=\"M:M\" type=\"I16Matrix\" rows=\"2\" columns=\"1\" location=\"embedded\"><Data encoding=\"hex\">0100feff</Data></Property>";
         using var file = Raw.Read(Raw.File(body));
         var p = file.Properties;
-        Assert.True(p.Get<bool>("B:One"));
-        Assert.False(p.Get<bool>("B:False"));
-        Assert.Equal(double.NegativeInfinity, p.Get<double>("F:Inf"));
-        Assert.True(float.IsNaN(p.Get<float>("F:NaN")));
-        Assert.Equal(1500.0, p.Get<double>("F:Exp"));
-        Assert.Equal(new Complex(1.5, -2), p.Get<Complex>("C:C"));
-        Assert.Equal(new DateTimeOffset(2024, 9, 22, 18, 26, 48, 404, TimeSpan.Zero), p.Get<DateTimeOffset>("T:T"));
-        Assert.Equal("text", p.Get<string>("S:S"));
-        Assert.Equal("from a block", p.Get<string>("S:Block"));
-        Assert.Equal(new ushort[] { 1, 512 }, p.Get<ushort[]>("V:Big"));
-        Assert.Equal(new short[,] { { 1 }, { -2 } }, p.Get<short[,]>("M:M"));
+        Assert.True(p.GetValue<bool>("B:One"));
+        Assert.False(p.GetValue<bool>("B:False"));
+        Assert.Equal(double.NegativeInfinity, p.GetValue<double>("F:Inf"));
+        Assert.True(float.IsNaN(p.GetValue<float>("F:NaN")));
+        Assert.Equal(1500.0, p.GetValue<double>("F:Exp"));
+        Assert.Equal(new Complex(1.5, -2), p.GetValue<Complex>("C:C"));
+        Assert.Equal(new DateTimeOffset(2024, 9, 22, 18, 26, 48, 404, TimeSpan.Zero), p.GetValue<DateTimeOffset>("T:T"));
+        Assert.Equal("text", p.GetValue<string>("S:S"));
+        Assert.Equal("from a block", p.GetValue<string>("S:Block"));
+        Assert.Equal(new ushort[] { 1, 512 }, p.GetValue<ushort[]>("V:Big"));
+        Assert.Equal(new short[,] { { 1 }, { -2 } }, p.GetValue<short[,]>("M:M"));
     }
 
     [Fact]
@@ -144,15 +144,15 @@ public class PropertyTests
             + "<Property id=\"G\" type=\"Complex\" value=\"(1,2)\"/>";
         using var file = Raw.Read(Raw.File(body));
         var p = file.Properties;
-        Assert.Equal((ushort)0xff39, p.Get<ushort>("A"));
-        Assert.Equal(5, p.Get<int>("B"));
-        Assert.Equal((byte)15, p.Get<byte>("C"));
-        Assert.Equal(45678L, p.Get<long>("D"));
-        Assert.Equal(ulong.MaxValue, p.Get<ulong>("E"));
-        Assert.Equal((sbyte)-128, p.Get<sbyte>("F"));
+        Assert.Equal((ushort)0xff39, p.GetValue<ushort>("A"));
+        Assert.Equal(5, p.GetValue<int>("B"));
+        Assert.Equal((byte)15, p.GetValue<byte>("C"));
+        Assert.Equal(45678L, p.GetValue<long>("D"));
+        Assert.Equal(ulong.MaxValue, p.GetValue<ulong>("E"));
+        Assert.Equal((sbyte)-128, p.GetValue<sbyte>("F"));
         // Section 8.4.4.2: Complex is the alternate name of Complex64.
         Assert.Equal(XisfPropertyType.Complex64, p.Find("G")!.Type);
-        Assert.Equal(new Complex(1, 2), p.Get<Complex>("G"));
+        Assert.Equal(new Complex(1, 2), p.GetValue<Complex>("G"));
     }
 
     [Theory]
@@ -182,9 +182,9 @@ public class PropertyTests
         Assert.Contains("id=\"A:Inf\" type=\"Float32\" value=\"+Inf\"", header);
         Assert.Contains("id=\"A:MinusInf\" type=\"Float64\" value=\"-Inf\"", header);
         var read = Raw.Read(Raw.Save(file)).Properties;
-        Assert.True(double.IsNaN(read.Get<double>("A:NaN")));
-        Assert.Equal(float.PositiveInfinity, read.Get<float>("A:Inf"));
-        Assert.Equal(double.NegativeInfinity, read.Get<double>("A:MinusInf"));
+        Assert.True(double.IsNaN(read.GetValue<double>("A:NaN")));
+        Assert.Equal(float.PositiveInfinity, read.GetValue<float>("A:Inf"));
+        Assert.Equal(double.NegativeInfinity, read.GetValue<double>("A:MinusInf"));
     }
 
     [Fact]
@@ -195,7 +195,7 @@ public class PropertyTests
         properties.Set("Instrument:Sensor:Temperature", -10.0).Set("Instrument:Camera:XBinning", 2).Set("Image:FrameNumber", 7)
             .Set("XISF:CompressionLevel", 50).Set("Observation:Center:RA", 83.8f).Set("Custom:Value", -10.0);
         Assert.Equal(XisfPropertyType.Float32, properties.Find("Instrument:Sensor:Temperature")!.Type);
-        Assert.Equal(-10f, properties.Get<float>("Instrument:Sensor:Temperature"));
+        Assert.Equal(-10f, properties.GetValue<float>("Instrument:Sensor:Temperature"));
         Assert.Equal(XisfPropertyType.Int32, properties.Find("Instrument:Camera:XBinning")!.Type);
         Assert.Equal(XisfPropertyType.UInt32, properties.Find("Image:FrameNumber")!.Type);
         Assert.Equal(XisfPropertyType.Int32, properties.Find("XISF:CompressionLevel")!.Type);
@@ -219,8 +219,8 @@ public class PropertyTests
     {
         // Section 11.1.6 gives a String property no value attribute, but some writers use one: it is read when the element has no text.
         using var file = Raw.Read(Raw.File("<Property id=\"A\" type=\"String\" value=\"M42\"/><Property id=\"B\" type=\"String\" value=\"x\">text</Property>"));
-        Assert.Equal("M42", file.Properties.Get<string>("A"));
-        Assert.Equal("text", file.Properties.Get<string>("B"));
+        Assert.Equal("M42", file.Properties.GetValue<string>("A"));
+        Assert.Equal("text", file.Properties.GetValue<string>("B"));
         Assert.DoesNotContain("value=", Raw.HeaderOf(Raw.Save(file)).Split("<Metadata")[0]);
     }
 
@@ -257,18 +257,18 @@ public class PropertyTests
             + "<Property id=\"Q:Text\" type=\"IsoString\">some text</Property>";
         using var file = Raw.Read(Raw.File(body));
         Assert.All(file.Properties, p => Assert.Equal(XisfPropertyType.Unknown, p.Type));
-        Assert.Equal("1.5", file.Properties.Get<string>("Q:Quad"));
-        Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, file.Properties.Get<byte[]>("Q:Bytes"));
-        Assert.Equal("some text", file.Properties.Get<string>("Q:Text"));
+        Assert.Equal("1.5", file.Properties.GetValue<string>("Q:Quad"));
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, file.Properties.GetValue<byte[]>("Q:Bytes"));
+        Assert.Equal("some text", file.Properties.GetValue<string>("Q:Text"));
 
         using var read = Raw.RoundTrip(file, new XisfWriteOptions { MaxInlineBlockSize = 0 });
         Assert.Equal("Float256", read.Properties.Find("Q:Quad")!.TypeName);
         Assert.Equal("c", read.Properties.Find("Q:Quad")!.Comment);
-        Assert.Equal("1.5", read.Properties.Get<string>("Q:Quad"));
-        Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, read.Properties.Get<byte[]>("Q:Bytes"));
+        Assert.Equal("1.5", read.Properties.GetValue<string>("Q:Quad"));
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, read.Properties.GetValue<byte[]>("Q:Bytes"));
         Assert.Equal(XisfByteOrder.BigEndian, read.Properties.Find("Q:Bytes")!.DataBlock!.ByteOrder);
         Assert.Equal(XisfBlockLocation.Attachment, read.Properties.Find("Q:Bytes")!.DataBlock!.Location);
-        Assert.Equal("some text", read.Properties.Get<string>("Q:Text"));
+        Assert.Equal("some text", read.Properties.GetValue<string>("Q:Text"));
     }
 
     [Fact]
@@ -280,10 +280,10 @@ public class PropertyTests
         using var file = Raw.RoundTrip(Raw.Read(Raw.File(body)));
         Assert.Equal(XisfPropertyType.UI8Vector, file.Properties.Find("A")!.Type);
         Assert.Equal("ByteArray", file.Properties.Find("A")!.TypeName);
-        Assert.Equal(new byte[] { 1, 2 }, file.Properties.Get<byte[]>("A"));
-        Assert.Equal(1.5, file.Properties.Get<double>("B"));
-        Assert.Equal(new double[,] { { 1 } }, file.Properties.Get<double[,]>("C"));
-        Assert.Equal(new uint[] { 7 }, file.Properties.Get<uint[]>("D"));
+        Assert.Equal(new byte[] { 1, 2 }, file.Properties.GetValue<byte[]>("A"));
+        Assert.Equal(1.5, file.Properties.GetValue<double>("B"));
+        Assert.Equal(new double[,] { { 1 } }, file.Properties.GetValue<double[,]>("C"));
+        Assert.Equal(new uint[] { 7 }, file.Properties.GetValue<uint[]>("D"));
     }
 
     [Fact]
@@ -294,7 +294,7 @@ public class PropertyTests
         byte[] bytes = Raw.Save(file);
         var element = XDocument.Parse(Raw.HeaderOf(bytes)).Root!.Elements().First(e => (string?)e.Attribute("id") == "S:Control");
         Assert.Equal("inline:base64", (string?)element.Attribute("location"));
-        Assert.Equal("a\u0000b", Raw.Read(bytes).Properties.Get<string>("S:Control"));
+        Assert.Equal("a\u0000b", Raw.Read(bytes).Properties.GetValue<string>("S:Control"));
     }
 
     [Fact]
@@ -340,13 +340,13 @@ public class PropertyTests
             .Set("A:One", 1.5, "replaced");
         Assert.Equal(2, properties.Count);
         Assert.Equal("A:One", properties[0].Id);
-        Assert.Equal(1.5, properties.Get<double>("A:One"));
+        Assert.Equal(1.5, properties.GetValue<double>("A:One"));
         Assert.Equal("replaced", properties[0].Comment);
         Assert.True(properties.TryGetValue("A:Two", out string? two));
         Assert.Equal("two", two);
         Assert.False(properties.TryGetValue("A:Two", out int _));
         Assert.False(properties.TryGetValue("A:Three", out int _));
-        Assert.Throws<KeyNotFoundException>(() => properties.Get<int>("A:Three"));
+        Assert.Throws<KeyNotFoundException>(() => properties.GetValue<int>("A:Three"));
         Assert.True(properties.Contains("A:Two"));
         Assert.True(properties.Remove("A:Two"));
         Assert.False(properties.Remove("A:Two"));
@@ -359,6 +359,6 @@ public class PropertyTests
     {
         using var file = Raw.Read(Raw.File("<Property id=\"A\" type=\"Int32\" value=\"1\"/><Property id=\"A\" type=\"Int32\" value=\"2\"/>"));
         Assert.Equal([1, 2], file.Properties.Select(p => p.GetValue<int>()));
-        Assert.Equal(1, file.Properties.Get<int>("A"));
+        Assert.Equal(1, file.Properties.GetValue<int>("A"));
     }
 }

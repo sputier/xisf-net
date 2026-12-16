@@ -229,24 +229,24 @@ public class WideTypeTests
             + "3fff0000000000000000000000000000c0000000000000000000000000000000</Property>";
         using var file = Raw.Read(Raw.File(body));
         var p = file.Properties;
-        Assert.Equal(Int128.MinValue, p.Get<Int128>("A"));
-        Assert.Equal(UInt128.MaxValue, p.Get<UInt128>("B"));
-        Assert.Equal((Int128)5, p.Get<Int128>("C"));
-        Assert.Equal((UInt128)15, p.Get<UInt128>("D"));
-        Assert.True(p.Get<XisfFloat128>("E").IsNaN);
+        Assert.Equal(Int128.MinValue, p.GetValue<Int128>("A"));
+        Assert.Equal(UInt128.MaxValue, p.GetValue<UInt128>("B"));
+        Assert.Equal((Int128)5, p.GetValue<Int128>("C"));
+        Assert.Equal((UInt128)15, p.GetValue<UInt128>("D"));
+        Assert.True(p.GetValue<XisfFloat128>("E").IsNaN);
         Assert.Equal(XisfPropertyType.Float128, p.Find("F")!.Type);
         Assert.Equal("Quad", p.Find("F")!.TypeName);
-        Assert.Equal(2.5, p.Get<double>("F"));
-        Assert.Equal(new XisfComplex128(XisfFloat128.Parse("1e-4000"), XisfFloat128.NegativeInfinity), p.Get<XisfComplex128>("G"));
-        Assert.Equal(new Int128[] { 0xff01 }, p.Get<Int128[]>("H"));
-        Assert.Equal(new XisfFloat128[] { 1.0 }, p.Get<XisfFloat128[]>("I"));
-        Assert.Equal(new XisfComplex128[,] { { new(1.0, -2.0) } }, p.Get<XisfComplex128[,]>("J"));
+        Assert.Equal(2.5, p.GetValue<double>("F"));
+        Assert.Equal(new XisfComplex128(XisfFloat128.Parse("1e-4000"), XisfFloat128.NegativeInfinity), p.GetValue<XisfComplex128>("G"));
+        Assert.Equal(new Int128[] { 0xff01 }, p.GetValue<Int128[]>("H"));
+        Assert.Equal(new XisfFloat128[] { 1.0 }, p.GetValue<XisfFloat128[]>("I"));
+        Assert.Equal(new XisfComplex128[,] { { new(1.0, -2.0) } }, p.GetValue<XisfComplex128[,]>("J"));
 
         // Written back little-endian, the alternate name kept.
         using var read = Raw.RoundTrip(file);
         Assert.Equal("Quad", read.Properties.Find("F")!.TypeName);
-        Assert.Equal(new Int128[] { 0xff01 }, read.Properties.Get<Int128[]>("H"));
-        Assert.Equal(new XisfComplex128[,] { { new(1.0, -2.0) } }, read.Properties.Get<XisfComplex128[,]>("J"));
+        Assert.Equal(new Int128[] { 0xff01 }, read.Properties.GetValue<Int128[]>("H"));
+        Assert.Equal(new XisfComplex128[,] { { new(1.0, -2.0) } }, read.Properties.GetValue<XisfComplex128[,]>("J"));
     }
 
     [Theory]
@@ -306,8 +306,8 @@ public class WideTypeTests
         file.Properties.Set("A:Values", values);
         file.Properties.Set("A:Complex", values.Select(v => new XisfComplex128(v, v)).ToArray());
         using var read = Raw.RoundTrip(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = new XisfCompression(XisfCompressionCodec.Zstd, Shuffle: true) });
-        Assert.Equal(values, read.Properties.Get<XisfFloat128[]>("A:Values"));
-        Assert.Equal(1000, read.Properties.Get<XisfComplex128[]>("A:Complex").Length);
+        Assert.Equal(values, read.Properties.GetValue<XisfFloat128[]>("A:Values"));
+        Assert.Equal(1000, read.Properties.GetValue<XisfComplex128[]>("A:Complex").Length);
         Assert.NotNull(read.Properties.Find("A:Values")!.DataBlock!.Compression);
     }
 }

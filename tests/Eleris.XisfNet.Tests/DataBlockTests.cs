@@ -305,7 +305,7 @@ public class DataBlockTests
     {
         using var file = Raw.Read(Raw.File(Image("attachment:2048:8", "compression=\"rar:whatever:3\"") + "<Property id=\"A\" type=\"Int32\" value=\"1\"/>",
             (2048, Pixels)));
-        Assert.Equal(1, file.Properties.Get<int>("A"));
+        Assert.Equal(1, file.Properties.GetValue<int>("A"));
         Assert.Contains("rar", Assert.Throws<XisfCompressionException>(() => file.Images[0].ReadPixels<ushort>()).Message);
     }
 
@@ -428,7 +428,7 @@ public class DataBlockTests
 
         using var read = Raw.Read(bytes);
         Assert.Equal(new byte[] { 1, 2, 3 }, read.Images[1].ReadPixels<byte>());
-        Assert.Equal(new double[] { 1, 2 }, read.Images[0].Properties.Get<double[]>("A:Small"));
+        Assert.Equal(new double[] { 1, 2 }, read.Images[0].Properties.GetValue<double[]>("A:Small"));
     }
 
     [Fact]

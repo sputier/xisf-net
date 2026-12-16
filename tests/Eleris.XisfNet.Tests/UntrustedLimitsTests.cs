@@ -113,7 +113,7 @@ public class UntrustedLimitsTests
     public static TheoryData<XisfCompressionCodec, bool> Codecs()
     {
         var data = new TheoryData<XisfCompressionCodec, bool>();
-        foreach (var codec in new[] { XisfCompressionCodec.Zlib, XisfCompressionCodec.Lz4, XisfCompressionCodec.Lz4HC, XisfCompressionCodec.Zstd })
+        foreach (var codec in new[] { XisfCompressionCodec.Zlib, XisfCompressionCodec.Lz4, XisfCompressionCodec.Lz4Hc, XisfCompressionCodec.Zstd })
             foreach (bool shuffle in new[] { false, true })
                 data.Add(codec, shuffle);
         return data;
@@ -172,7 +172,7 @@ public class UntrustedLimitsTests
             Assert.Equal(samples, Raw.Read(bytes, XisfReadOptions.Untrusted).Images[0].ReadPixels<ushort>());
         }
         // What the documentation says: LZ4 never exceeds 255 times, zlib and Zstandard can.
-        if (codec is XisfCompressionCodec.Lz4 or XisfCompressionCodec.Lz4HC) Assert.False(refused);
+        if (codec is XisfCompressionCodec.Lz4 or XisfCompressionCodec.Lz4Hc) Assert.False(refused);
         if (codec is XisfCompressionCodec.Zstd) Assert.True(refused);
         // The cap off, on the untrusted limits otherwise: read.
         Assert.Equal(samples, Raw.Read(bytes, XisfReadOptions.Untrusted with { MaxDecompressionRatio = 0 }).Images[0].ReadPixels<ushort>());

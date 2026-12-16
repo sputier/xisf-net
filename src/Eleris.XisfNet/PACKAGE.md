@@ -14,7 +14,7 @@ using (var file = XisfFile.Open("masterLight.xisf"))
 {
     XisfImage image = file.Images[0];
     Console.WriteLine($"{image.Width} x {image.Height} x {image.ChannelCount}, {image.SampleFormat}");
-    Console.WriteLine(image.Properties.Get<string>("Observation:Object:Name"));
+    Console.WriteLine(image.Properties.GetValue<string>("Observation:Object:Name"));
     float[] red = image.ReadChannel<float>(0);
 }
 

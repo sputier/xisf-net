@@ -258,6 +258,6 @@ public class ImageTests
         File.WriteAllBytes(folder.File("a.xisf"), bytes);
         Assert.Throws<OperationCanceledException>(() => XisfFile.Open(folder.File("a.xisf"), cancellationToken: cancel.Token));
         using var opened = XisfFile.Open(folder.File("a.xisf"), cancellationToken: CancellationToken.None);
-        Assert.Equal(1, opened.Properties.Get<int>("A"));
+        Assert.Equal(1, opened.Properties.GetValue<int>("A"));
     }
 }

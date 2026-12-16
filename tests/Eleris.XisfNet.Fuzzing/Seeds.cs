@@ -150,7 +150,7 @@ public static class Seeds
         // Every codec, with and without byte shuffling, every checksum.
         var checksums = Enum.GetValues<XisfChecksumAlgorithm>();
         int k = 0;
-        foreach (var codec in new[] { XisfCompressionCodec.Zlib, XisfCompressionCodec.Lz4, XisfCompressionCodec.Lz4HC, XisfCompressionCodec.Zstd })
+        foreach (var codec in new[] { XisfCompressionCodec.Zlib, XisfCompressionCodec.Lz4, XisfCompressionCodec.Lz4Hc, XisfCompressionCodec.Zstd })
         {
             foreach (bool shuffle in new[] { false, true })
             {
@@ -164,7 +164,7 @@ public static class Seeds
         }
 
         // Compression sub-blocks: the writer makes them for blocks over 1 GiB; the limit, internal, is lowered through reflection.
-        foreach (var codec in new[] { XisfCompressionCodec.Zstd, XisfCompressionCodec.Lz4, XisfCompressionCodec.Zlib, XisfCompressionCodec.Lz4HC })
+        foreach (var codec in new[] { XisfCompressionCodec.Zstd, XisfCompressionCodec.Lz4, XisfCompressionCodec.Zlib, XisfCompressionCodec.Lz4Hc })
         {
             var options = WithSubblocks(new XisfWriteOptions { Compression = new XisfCompression(codec, Shuffle: codec != XisfCompressionCodec.Zlib), ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, MaxInlineBlockSize = 0 }, 700);
             var ramp = XisfImage.Create<ushort>(Samples(40 * 30, i => (ushort)(i / 3)), 40, 30);
@@ -206,7 +206,7 @@ public static class Seeds
         optional.IccProfile = new XisfIccProfile(Samples(300, i => (byte)i));
         optional.Thumbnail = XisfThumbnail.Create<byte>(Samples(8 * 6 * 3, i => (byte)i), 8, 6, 3);
         yield return ("optional", One("optional", FileOf(optional)));
-        yield return ("optional-lz4", One("optional-lz4", FileOf(optional), new XisfWriteOptions { Compression = XisfCompression.Lz4HC, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha3_512 }));
+        yield return ("optional-lz4", One("optional-lz4", FileOf(optional), new XisfWriteOptions { Compression = XisfCompression.Lz4Hc, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha3_512 }));
 
         // Several dimensions, one sample, many channels.
         yield return ("volume", One("volume", FileOf(XisfImage.Create<float>(Samples(4 * 3 * 2 * 2, i => (float)i), [4, 3, 2], 2))));

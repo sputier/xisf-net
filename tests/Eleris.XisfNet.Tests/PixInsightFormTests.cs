@@ -63,7 +63,7 @@ public class PixInsightFormTests
         Assert.Equal(thumbnail, thumb.ReadPixels<byte>());
 
         Assert.Equal(profile, image.IccProfile!.ToArray());
-        Assert.Equal("2026-03-15T15:58:38Z", file.Metadata.Get<string>("XISF:CreationTime"));
+        Assert.Equal("2026-03-15T15:58:38Z", file.Metadata.GetValue<string>("XISF:CreationTime"));
     }
 
     [Fact]

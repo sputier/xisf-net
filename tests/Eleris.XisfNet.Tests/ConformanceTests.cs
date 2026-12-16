@@ -220,8 +220,8 @@ public class ConformanceTests
             Assert.Null(e.Attribute("compression"));
         }
         var read = Raw.Read(Raw.Save(file, options)).Properties;
-        Assert.Empty(read.Get<double[]>("A:Vector"));
-        Assert.Equal(0, read.Get<int[,]>("A:Matrix").GetLength(0));
+        Assert.Empty(read.GetValue<double[]>("A:Vector"));
+        Assert.Equal(0, read.GetValue<int[,]>("A:Matrix").GetLength(0));
     }
 
     [Fact]

@@ -44,7 +44,7 @@ After `Dispose`, the images of a file opened with `Open` cannot read their pixel
 using var file = XisfFile.Open("masterLight.xisf");
 Console.WriteLine($"XISF {file.Version}, header of {file.HeaderSize} bytes, {file.Images.Count} images");
 Console.WriteLine(file.HeaderComments[0]);                                   // Created with PixInsight software...
-Console.WriteLine(file.Metadata.Get<string>("XISF:CreatorApplication"));    // PixInsight 1.9.3
+Console.WriteLine(file.Metadata.GetValue<string>("XISF:CreatorApplication"));    // PixInsight 1.9.3
 ```
 
 Elements and attributes that the library does not know never make it fail: they are kept, in `UnknownElements` of the file and of each image, and written back. An attached block of an unknown element is copied to its new place; one whose location cannot be read is dropped when the file is saved, with the whole unknown element that holds it: what would be left of the element could be read as something else. For the same reason, when an unknown optional element of an image (a `Thumbnail`, an `ICCProfile`...) is left out, the unknown elements of its kind that follow it are left out too.

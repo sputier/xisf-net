@@ -67,7 +67,7 @@ stream.Position = 0;
 using var read = XisfFile.Read(stream);
 var back = read.Images[0];
 if (back.ReadChannel<float>(2)[7] != pixels[23]) return 1;
-if (back.Properties.Get<string>("Observation:Object:Name") != "M42") return 2;
+if (back.Properties.GetValue<string>("Observation:Object:Name") != "M42") return 2;
 Console.WriteLine("package OK on " + System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
 return 0;
 """

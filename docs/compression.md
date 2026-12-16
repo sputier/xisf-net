@@ -17,8 +17,8 @@ A single image can differ from the file with `XisfImage.Compression`: `image.Com
 
 | Part | Meaning |
 | --- | --- |
-| `Codec` | `Zlib`, `Lz4`, `Lz4HC`, `Zstd`, or `None` |
-| `Shuffle` | Byte shuffling before compressing (`+sh`). The ready-made `XisfCompression.Lz4`, `Lz4HC` and `Zstd` turn it on, `XisfCompression.Zlib` does not |
+| `Codec` | `Zlib`, `Lz4`, `Lz4Hc`, `Zstd`, or `None` |
+| `Shuffle` | Byte shuffling before compressing (`+sh`). The ready-made `XisfCompression.Lz4`, `Lz4Hc` and `Zstd` turn it on, `XisfCompression.Zlib` does not |
 | `Level` | 1 to 100, or `null` for the default level of the codec |
 
 A block that does not get smaller is written uncompressed, with no `compression` attribute, so asking for compression never makes a file larger (apart from the time spent trying). Shuffling has no effect on data of 1-byte items, and then the plain codec is written.
@@ -28,7 +28,7 @@ A block that does not get smaller is written uncompressed, with no `compression`
 | Codec | Speed to write | Size | Use it for |
 | --- | --- | --- | --- |
 | `Lz4` | fastest | largest | Files written often, for which time matters more than disk space |
-| `Lz4HC` | slow at high levels | between LZ4 and zstd | Files read by software that supports LZ4 only; reading is as fast as `Lz4` |
+| `Lz4Hc` | slow at high levels | between LZ4 and zstd | Files read by software that supports LZ4 only; reading is as fast as `Lz4` |
 | `Zstd` | fast to medium | small | The best general choice |
 | `Zlib` | slow | small | Maximum compatibility: every XISF reader supports it |
 
@@ -41,7 +41,7 @@ The level is on the codec-independent scale of XISF (1 for the fastest, 100 for 
 | Codec | Range of the codec | Default (no level) | Level 1 | Level 50 | Level 100 |
 | --- | --- | --- | --- | --- | --- |
 | `Zlib` | 1 to 9 | 6 | 1 | 5 | 9 |
-| `Lz4HC` | 1 to 12 | 9 | 1 | 6 | 12 |
+| `Lz4Hc` | 1 to 12 | 9 | 1 | 6 | 12 |
 | `Zstd` | 1 to 9 | 3 | 1 | 5 | 9 |
 | `Lz4` | none | none | the level is ignored | | |
 
