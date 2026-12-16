@@ -810,6 +810,18 @@ public class OptionalElementTests
         Assert.Equal((string?)kept.Attribute("location"), (string?)back.Attribute("location"));
     }
 
+    [Theory]
+    [InlineData("<ColorFilterArray pattern=\"RGGB\" width=\"2\" height=\"2\"/>", "ColorFilterArray")]
+    [InlineData("<Thumbnail geometry=\"1:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">0a</Thumbnail>", "Thumbnail")]
+    public void A_thumbnail_with_a_child_that_section_11_12_forbids_is_read_but_not_saved(string child, string name)
+    {
+        using var file = ReadWith($"<Thumbnail geometry=\"2:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">0a0b{child}</Thumbnail>");
+        Assert.Null(file.Images[0].Thumbnail);
+        var error = Assert.Throws<InvalidOperationException>(() => Seeds.Save(file));
+        Assert.Contains(name, error.Message);
+        Assert.Contains("11.12", error.Message);
+    }
+
     [Fact]
     public void The_hexadecimal_blocks_of_an_unknown_element_are_written_in_lowercase()
     {

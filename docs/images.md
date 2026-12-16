@@ -91,7 +91,7 @@ The samples are copied into the image. An image in memory holds at most 2 GB of 
 | `Id`, `Uuid` | `id`, `uuid` | Text. An `Id` is `[_a-zA-Z][_a-zA-Z0-9]*` and, to be saved, unique among the images of the file; a `Uuid` is the canonical text of a version 4 UUID (`Guid.NewGuid().ToString()`), written in lowercase (section 11.5.2) |
 | `DataBlock` | `location`... | How the pixels were stored in the file read: location, byte order, checksum, compression |
 
-Other attributes that XISF 1.0 does not define are kept and written back as they were. Child elements that it does not define are kept in `UnknownElements`, but a save refuses them (section 9.5: core elements hold only the elements of the specification); remove them before saving (see [Optional elements](#optional-elements)).
+Other attributes that XISF 1.0 does not define are kept and written back as they were. Child elements that it does not define are kept in `UnknownElements`, but a save refuses them (section 9.5: core elements hold only the elements of the specification), as it refuses a thumbnail that holds a `ColorFilterArray` or a `Thumbnail` (section 11.12); remove them before saving (see [Optional elements](#optional-elements)).
 
 Setting a `ColorSpace`, `PixelStorage`, `Orientation`, `Compression`, `Id`, `Uuid`, `ImageType` or `Offset` outside the rules above throws an `ArgumentException` (an `ArgumentOutOfRangeException` for a number or an enumeration value) named `value`: the mistake is reported where it is made. The lists `FitsKeywords` and `UnknownElements`, like `XisfFile.Images`, refuse a null item with an `ArgumentNullException`.
 

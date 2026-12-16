@@ -441,8 +441,15 @@ internal static partial class XisfWriter
         // that follow are left out too: the next one would otherwise be the first of its kind, and be read in its place.
         // The kinds by local name, as the reader matches them (an element without namespace is an XISF one).
         var leftOut = new HashSet<string>(StringComparer.Ordinal);
+        string owner = image.Id is { } named ? $"The image '{XisfText.Shorten(named)}'" : "An image";
         foreach (var unknown in image.UnknownElements)
-            XisfNames.CheckCoreContent(unknown, includeSelf: true, image.Id is { } named ? $"The image '{XisfText.Shorten(named)}'" : "An image");
+        {
+            XisfNames.CheckCoreContent(unknown, includeSelf: true, owner);
+            // Section 11.12: a thumbnail holds no ColorFilterArray, Thumbnail or Reference to a thumbnail (references are expanded on read).
+            if (XisfNames.Is(unknown, "Thumbnail") && unknown.Elements().FirstOrDefault(c => XisfNames.Is(c, "ColorFilterArray") || XisfNames.Is(c, "Thumbnail")) is { } child)
+                throw new InvalidOperationException(
+                    $"{owner} has a Thumbnail with a {child.Name.LocalName} element, which section 11.12 does not allow: remove it from UnknownElements before saving.");
+        }
         foreach (var unknown in image.UnknownElements)
         {
             bool kind = OptionalElements.IsKind(unknown);
