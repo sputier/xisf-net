@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Xml.Linq;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -21,7 +22,7 @@ public class ConformanceTests
     {
         // Section 11.5: "An Image element cannot serialize pixel data as an inline XISF data block."
         var image = XisfImage.Create<ushort>([1, 2, 3, 4], 2, 2);
-        var element = ImageElement(Raw.Save(WithImage(image)));
+        var element = ImageElement(Seeds.Save(WithImage(image)));
         Assert.Equal("embedded", (string?)element.Attribute("location"));
         var data = element.Element(XName.Get("Data", Raw.Ns))!;
         Assert.Equal("base64", (string?)data.Attribute("encoding"));
@@ -34,7 +35,7 @@ public class ConformanceTests
         // Section 10.6: for an embedded block, "the compression attribute shall be an attribute of the child Data element".
         var image = XisfImage.Create<ushort>(new ushort[1000], 1000, 1);
         var options = new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, Compression = XisfCompression.Zstd };
-        var element = ImageElement(Raw.Save(WithImage(image), options));
+        var element = ImageElement(Seeds.Save(WithImage(image), options));
         Assert.Equal("embedded", (string?)element.Attribute("location"));
         Assert.Null(element.Attribute("compression"));
         var data = element.Element(XName.Get("Data", Raw.Ns))!;
@@ -74,7 +75,7 @@ public class ConformanceTests
     public void The_header_begins_with_the_declaration_the_specification_requires()
     {
         // Section 9.5: the header begins with <?xml version="1.0" encoding="UTF-8"?>, root xisf version 1.0 in the XISF namespace.
-        string xml = Raw.HeaderOf(Raw.Save(new XisfFile()));
+        string xml = Raw.HeaderOf(Seeds.Save(new XisfFile()));
         Assert.StartsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?>", xml);
         var root = XDocument.Parse(xml).Root!;
         Assert.Equal("1.0", (string?)root.Attribute("version"));
@@ -94,9 +95,9 @@ public class ConformanceTests
         // Section 11.5.1: bounds are required for Float32 and Float64; the representable range of complex images is undefined.
         var complex = XisfImage.Create<Complex>(new Complex[4], 2, 2);
         Assert.Null(complex.Bounds);
-        Assert.Null(ImageElement(Raw.Save(WithImage(complex))).Attribute("bounds"));
+        Assert.Null(ImageElement(Seeds.Save(WithImage(complex))).Attribute("bounds"));
         var real = XisfImage.Create<float>(new float[4], 2, 2);
-        Assert.Equal("0:1", (string?)ImageElement(Raw.Save(WithImage(real))).Attribute("bounds"));
+        Assert.Equal("0:1", (string?)ImageElement(Seeds.Save(WithImage(real))).Attribute("bounds"));
     }
 
     public static TheoryData<Action<XisfImage>, string> InvalidImages() => new()
@@ -140,7 +141,7 @@ public class ConformanceTests
     {
         // A reader keeps them as read; a save refuses them until they are corrected.
         using var file = Raw.Read(Raw.File($"<Image {attribute} geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"embedded\"><Data encoding=\"hex\">01</Data></Image>"));
-        var e = Assert.Throws<InvalidOperationException>(() => Raw.Save(file));
+        var e = Assert.Throws<InvalidOperationException>(() => Seeds.Save(file));
         Assert.Contains(message, e.Message);
     }
 
@@ -151,14 +152,14 @@ public class ConformanceTests
         image.Id = "_Light_01";
         image.Uuid = "0a2b2f8e-6f0e-4c2a-9a52-1c1fd31f4a77";
         image.Offset = 100;
-        var element = ImageElement(Raw.Save(WithImage(image)));
+        var element = ImageElement(Seeds.Save(WithImage(image)));
         Assert.Equal("_Light_01", (string?)element.Attribute("id"));
         Assert.Equal("100", (string?)element.Attribute("offset"));
         foreach (string type in new[] { "Bias", "Dark", "Flat", "Light", "MasterBias", "MasterDark", "MasterFlat", "MasterLight", "DefectMap",
             "RejectionMapHigh", "RejectionMapLow", "BinaryRejectionMapHigh", "BinaryRejectionMapLow", "SlopeMap", "WeightMap" })
         {
             image.ImageType = type;
-            Assert.Equal(type, (string?)ImageElement(Raw.Save(WithImage(image))).Attribute("imageType"));
+            Assert.Equal(type, (string?)ImageElement(Seeds.Save(WithImage(image))).Attribute("imageType"));
         }
     }
 
@@ -170,7 +171,7 @@ public class ConformanceTests
         file.Images.Add(XisfImage.Create<byte>([1], 1, 1));
         file.Images.Add(XisfImage.Create<byte>([2], 1, 1));
         file.Images[0].Id = file.Images[1].Id = "same";
-        Assert.Contains("unique", Assert.Throws<InvalidOperationException>(() => Raw.Save(file)).Message);
+        Assert.Contains("unique", Assert.Throws<InvalidOperationException>(() => Seeds.Save(file)).Message);
 
         // Read as they are: a reader of a file that breaks the rule does not lose it.
         string twice = "<Image id=\"x\" geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"embedded\"><Data encoding=\"hex\">01</Data></Image>";
@@ -185,7 +186,7 @@ public class ConformanceTests
         image.FitsKeywords.Add(new XisfFitsKeyword("exptime ", "300", "Exposure time"));
         image.FitsKeywords.Add(new XisfFitsKeyword("HISTORY", "calibrated"));
         image.FitsKeywords.Add(new XisfFitsKeyword("COMMENT", "", "a comment"));
-        var keywords = ImageElement(Raw.Save(WithImage(image))).Elements(XName.Get("FITSKeyword", Raw.Ns))
+        var keywords = ImageElement(Seeds.Save(WithImage(image))).Elements(XName.Get("FITSKeyword", Raw.Ns))
             .Select(e => ((string)e.Attribute("name")!, (string)e.Attribute("value")!, (string)e.Attribute("comment")!)).ToList();
         Assert.Equal(("EXPTIME", "300", "Exposure time"), keywords[0]);
         Assert.Equal(("HISTORY", "", "calibrated"), keywords[1]);
@@ -235,14 +236,14 @@ public class ConformanceTests
         var file = new XisfFile();
         file.Properties.Set("A:Vector", Array.Empty<double>()).Set("A:Matrix", new int[0, 3]);
         var options = new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, Compression = XisfCompression.Zstd };
-        var root = XDocument.Parse(Raw.HeaderOf(Raw.Save(file, options))).Root!;
+        var root = XDocument.Parse(Raw.HeaderOf(Seeds.Save(file, options))).Root!;
         foreach (var e in root.Elements(XName.Get("Property", Raw.Ns)))
         {
             Assert.Equal("inline:base64", (string?)e.Attribute("location"));
             Assert.Equal("", e.Value);
             Assert.Null(e.Attribute("compression"));
         }
-        var read = Raw.Read(Raw.Save(file, options)).Properties;
+        var read = Raw.Read(Seeds.Save(file, options)).Properties;
         Assert.Empty(read.GetValue<double[]>("A:Vector"));
         Assert.Equal(0, read.GetValue<int[,]>("A:Matrix").GetLength(0));
     }

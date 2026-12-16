@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json.Nodes;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Interop;
 
@@ -21,7 +22,7 @@ public class ElerisToPythonTests
             int count = channels;
             foreach (int d in dimensions) count *= d;
             planar ??= InteropData.Samples<T>(count, ++_data);
-            var image = XisfImage.Create<T>(storage == XisfPixelStorage.Planar ? planar : InteropData.Interleave(planar, channels), dimensions, channels, storage);
+            var image = XisfImage.Create<T>(storage == XisfPixelStorage.Planar ? planar : Seeds.Interleave(planar, channels), dimensions, channels, storage);
             image.Id = id;
             if (channels == 3) image.ColorSpace = XisfColorSpace.Rgb;
             configure?.Invoke(image);
@@ -45,7 +46,7 @@ public class ElerisToPythonTests
         public byte[] Save(string name, XisfFile file, XisfWriteOptions options, IReadOnlyList<JsonObject> images, JsonObject? metadata = null,
             string? expectedCodec = null, bool damage = false)
         {
-            byte[] bytes = Raw.Save(file, options);
+            byte[] bytes = Seeds.Save(file, options);
             using (var read = Raw.Read(bytes))
             {
                 for (int i = 0; i < images.Count; i++)
@@ -171,7 +172,7 @@ public class ElerisToPythonTests
             XisfCompressionCodec.Lz4 => "lz4",
             XisfCompressionCodec.Lz4Hc => "lz4hc",
             _ => "zstd",
-        } + (shuffle && InteropData.ItemSize(format) > 1 ? "+sh" : "");
+        } + (shuffle && SampleFormats.Size(format) > 1 ? "+sh" : "");
 
     [InteropTheory]
     [MemberData(nameof(Codecs))]
@@ -217,12 +218,12 @@ public class ElerisToPythonTests
         {
             var file = new XisfFile();
             string name = $"noise_{codec.Codec}.xisf";
-            var image = cases.Image(file, name, [64, 64], 1, planar: InteropData.Noise(4096, 5));
+            var image = cases.Image(file, name, [64, 64], 1, planar: Seeds.Noise(4096, 5));
             cases.Save(name, file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = codec }, [image], expectedCodec: "");
 
             // Sub-blocks: a block of noise followed by blocks that shrink.
             var mixed = new byte[8192];
-            InteropData.Noise(2048, 6).CopyTo(mixed, 0);
+            Seeds.Noise(2048, 6).CopyTo(mixed, 0);
             for (int i = 2048; i < mixed.Length; i++) mixed[i] = (byte)(i / 64);
             file = new XisfFile();
             name = $"mixed_{codec.Codec}.xisf";

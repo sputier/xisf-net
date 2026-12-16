@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Xml.Linq;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -86,7 +87,7 @@ public class TableTests
         table.AddRow(1, "NGC 1952");
         table.AddRow(2, "");
         file.Properties.Set("MessierCatalog", table);
-        var root = XDocument.Parse(Raw.HeaderOf(Raw.Save(file))).Root!;
+        var root = XDocument.Parse(Raw.HeaderOf(Seeds.Save(file))).Root!;
         var element = root.Element(Ns + "Table")!;
         Assert.Equal("MessierCatalog", (string?)element.Attribute("id"));
         Assert.Equal("The Messier Catalog", (string?)element.Attribute("caption"));
@@ -167,7 +168,7 @@ public class TableTests
         var image = XisfImage.Create<byte>(new byte[1], 1, 1);
         image.Properties.Set("obsvar_2016", table);
         file.Images.Add(image);
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, Compression = new XisfCompression(XisfCompressionCodec.Lz4Hc) });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, Compression = new XisfCompression(XisfCompressionCodec.Lz4Hc) });
         var cell = XDocument.Parse(Raw.HeaderOf(bytes)).Descendants(Ns + "Cell").First(c => c.Attribute("length") is not null);
         Assert.StartsWith("attachment:", (string?)cell.Attribute("location"));
         Assert.StartsWith("lz4hc:5000", (string?)cell.Attribute("compression"));
@@ -191,7 +192,7 @@ public class TableTests
         var table = read.Properties.GetValue<XisfTable>("Empty");
         Assert.Equal(0, table.RowCount);
         Assert.Equal(1, table.ColumnCount);
-        Assert.Contains("rows=\"0\"", Raw.HeaderOf(Raw.Save(read)));
+        Assert.Contains("rows=\"0\"", Raw.HeaderOf(Seeds.Save(read)));
     }
 
     [Fact]
@@ -202,7 +203,7 @@ public class TableTests
         using var file = Raw.Read(Raw.File(body));
         Assert.Empty(file.Properties);
         Assert.Equal("Table", file.UnknownElements.Single().Name.LocalName);
-        string header = Raw.HeaderOf(Raw.Save(file));
+        string header = Raw.HeaderOf(Seeds.Save(file));
         Assert.Contains("type=\"Float256\"", header);
         Assert.Contains("value=\"2.5\"", header);
     }
@@ -251,7 +252,7 @@ public class TableTests
         Assert.Equal(XisfPropertyType.Unknown, file.Properties.Find("A")!.Type);
         Assert.Equal(XisfPropertyType.Unknown, file.Images[0].Properties.Find("B")!.Type);
         Assert.Equal(XisfPropertyType.Unknown, file.Metadata.Find("C")!.Type);
-        Assert.Contains("id=\"A\" type=\"Table\"", Raw.HeaderOf(Raw.Save(file)));
+        Assert.Contains("id=\"A\" type=\"Table\"", Raw.HeaderOf(Seeds.Save(file)));
     }
 
     [Fact]
@@ -316,7 +317,7 @@ public class TableTests
         var table = new XisfTable(new XisfTableStructure(new XisfTableField("v", XisfPropertyType.UI8Vector)));
         for (int i = 0; i < 4; i++) table.AddRow(new byte[10000]);
         file.Properties.Set("T", table);
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 });
         Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions { MaxTotalDecodedBytes = 30000 }));
         Assert.Equal(4, Raw.Read(bytes, new XisfReadOptions { MaxTotalDecodedBytes = 50000 }).Properties.GetValue<XisfTable>("T").RowCount);
     }
@@ -327,12 +328,12 @@ public class TableTests
         var table = new XisfTable(new XisfTableStructure(new XisfTableField("a", XisfPropertyType.Int32)));
         var file = new XisfFile();
         file.Metadata.Set("T", table);
-        var e = Assert.Throws<InvalidOperationException>(() => Raw.Save(file));
+        var e = Assert.Throws<InvalidOperationException>(() => Seeds.Save(file));
         Assert.Contains("section 11.3", e.Message);
 
         file = new XisfFile();
         file.Properties.Set(new XisfProperty("T", table, format: "width:3"));
-        e = Assert.Throws<InvalidOperationException>(() => Raw.Save(file));
+        e = Assert.Throws<InvalidOperationException>(() => Seeds.Save(file));
         Assert.Contains("has a format", e.Message);
     }
 

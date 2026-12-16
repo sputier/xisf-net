@@ -1,4 +1,5 @@
 using Eleris.XisfNet.Compression;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Compression;
 
@@ -63,7 +64,7 @@ public class ByteShufflingTests
     {
         for (int length = 0; length <= 3 * itemSize + 2; length++)
         {
-            var source = TestData.Random(length, length + itemSize);
+            var source = Seeds.Noise(length, length + itemSize);
             var shuffled = new byte[length];
             var restored = new byte[length];
             ByteShuffling.Shuffle(source, shuffled, itemSize);

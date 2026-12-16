@@ -1,4 +1,5 @@
 using Eleris.XisfNet.Compression;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -105,7 +106,7 @@ public class UntrustedLimitsTests
     {
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<byte>(new byte[64 * 64], 64, 64));
-        byte[] bytes = Raw.Save(file);
+        byte[] bytes = Seeds.Save(file);
         var e = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, XisfReadOptions.Default with { MaxPixelCount = 100 }));
         Assert.Equal("MaxPixelCount", e.LimitName);
         Assert.Contains("MaxPixelCount (100)", e.Message);
@@ -196,7 +197,7 @@ public class UntrustedLimitsTests
     {
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<ushort>(samples, side, side, 1));
-        return Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = new XisfCompression(codec, null, shuffle) });
+        return Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = new XisfCompression(codec, null, shuffle) });
     }
 
     [Theory]
@@ -261,7 +262,7 @@ public class UntrustedLimitsTests
         Array.Fill(samples, (ushort)7);
         var file = new XisfFile();
         for (int i = 0; i < 40; i++) file.Images.Add(XisfImage.Create<ushort>(samples, 2048, 4096, 1));
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = new XisfCompression(XisfCompressionCodec.Zstd) });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = new XisfCompression(XisfCompressionCodec.Zstd) });
         Assert.True(bytes.Length < 200_000, $"{bytes.Length} bytes");
 
         long before = GC.GetAllocatedBytesForCurrentThread();

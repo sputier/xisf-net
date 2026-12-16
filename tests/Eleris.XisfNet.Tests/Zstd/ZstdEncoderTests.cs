@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Eleris.XisfNet.Compression;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Zstd;
 
@@ -62,7 +63,7 @@ public class ZstdEncoderTests
     [Fact]
     public void Incompressible_data_is_stored_in_raw_blocks_with_little_overhead()
     {
-        byte[] data = ZstdTestData.Random(300_000, 7);
+        byte[] data = Seeds.Noise(300_000, 7);
         var statistics = new ZstdDecodeStatistics();
         byte[] frame = ZstdEncoder.Compress(data, 5);
 
@@ -97,7 +98,7 @@ public class ZstdEncoderTests
         }
 
         // RLE literals: a second block made of excerpts of the first one, separated by one repeated byte.
-        byte[] first = ZstdTestData.Random(ZstdTables.MaxBlockSize, 8);
+        byte[] first = Seeds.Noise(ZstdTables.MaxBlockSize, 8);
         var rng = new Random(9);
         var rle = new List<byte>(first);
         for (int i = 0; i < 300; i++)
@@ -116,7 +117,7 @@ public class ZstdEncoderTests
         ZstdDecoder.Decompress(ZstdEncoder.Compress(deBruijn), new byte[deBruijn.Length], statistics);
 
         // RLE sequence tables: a counter byte then the same 63-byte motif, over and over, gives matches of the same length.
-        byte[] motif = ZstdTestData.Random(63, 16);
+        byte[] motif = Seeds.Noise(63, 16);
         byte[] periodic = [.. Enumerable.Range(0, 250).SelectMany(k => new[] { (byte)k }.Concat(motif))];
         ZstdDecoder.Decompress(ZstdEncoder.Compress(periodic), new byte[periodic.Length], statistics);
 
@@ -156,7 +157,7 @@ public class ZstdEncoderTests
     {
         // Level 1 has a 512 KiB window: the same chunk 600 KB later cannot be matched, the frame still decodes.
         byte[] chunk = ZstdTestData.Text(100_000, 10);
-        byte[] data = [.. chunk, .. ZstdTestData.Random(600_000, 11), .. chunk];
+        byte[] data = [.. chunk, .. Seeds.Noise(600_000, 11), .. chunk];
 
         byte[] frame = ZstdEncoder.Compress(data, 1, checksum: true);
 
@@ -197,7 +198,7 @@ public class ZstdEncoderTests
     [Fact]
     public void A_destination_too_small_is_refused_with_an_argument_exception()
     {
-        byte[] data = ZstdTestData.Random(1000, 14);
+        byte[] data = Seeds.Noise(1000, 14);
 
         var e = Assert.Throws<ArgumentException>(() => ZstdEncoder.Compress(data, new byte[500]));
         Assert.Equal("destination", e.ParamName);

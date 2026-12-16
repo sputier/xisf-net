@@ -1,15 +1,14 @@
 using System.Numerics;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
 /// <summary>Issue #5: images, their geometry, sample formats, storage, attributes, FITS keywords and pixel access.</summary>
 public class ImageTests
 {
-    private static T[] Samples<T>(int count, Func<int, T> make) => Enumerable.Range(0, count).Select(make).ToArray();
-
     private static void RoundTrip<T>(Func<int, T> make, XisfSampleFormat format) where T : unmanaged
     {
-        T[] samples = Samples(4 * 3 * 2, make);
+        T[] samples = Seeds.Samples(4 * 3 * 2, make);
         var image = XisfImage.Create<T>(samples, [4, 3], 2);
         Assert.Equal(format, image.SampleFormat);
         var file = new XisfFile();
@@ -61,7 +60,7 @@ public class ImageTests
         // From a file, attached: the same, lazily and with asynchronous I/O.
         var file = new XisfFile();
         file.Images.Add(fromNormal);
-        using var opened = XisfFile.Open(new MemoryStream(Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 })));
+        using var opened = XisfFile.Open(new MemoryStream(Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 })));
         Assert.Equal(planar, opened.Images[0].ReadPixels<ushort>());
         Assert.Equal(new ushort[] { 20, 21 }, await opened.Images[0].ReadChannelAsync<ushort>(1));
         Assert.Equal(normal, await opened.Images[0].ReadPixelsAsync<ushort>(XisfPixelStorage.Normal));
@@ -70,10 +69,10 @@ public class ImageTests
     [Fact]
     public void Changing_the_pixel_storage_of_an_image_opened_from_a_file_reorders_it_when_saved()
     {
-        var samples = Samples(3000, i => (float)i);
+        var samples = Seeds.Samples(3000, i => (float)i);
         var created = new XisfFile();
         created.Images.Add(XisfImage.Create<float>(samples, 100, 10, 3));
-        using var opened = XisfFile.Open(new MemoryStream(Raw.Save(created)));
+        using var opened = XisfFile.Open(new MemoryStream(Seeds.Save(created)));
         opened.Images[0].PixelStorage = XisfPixelStorage.Normal;
 
         using var saved = Raw.RoundTrip(opened);
@@ -87,7 +86,7 @@ public class ImageTests
         var line = XisfImage.Create<byte>(new byte[] { 1, 2, 3, 4, 5 }, [5], 1);
         Assert.Equal(5, line.Width);
         Assert.Equal(1, line.Height);
-        var volume = XisfImage.Create<ushort>(Samples(2 * 3 * 4 * 2, i => (ushort)i), [2, 3, 4], 2);
+        var volume = XisfImage.Create<ushort>(Seeds.Samples(2 * 3 * 4 * 2, i => (ushort)i), [2, 3, 4], 2);
         Assert.Equal(24, volume.PixelCount);
         Assert.Equal(48, volume.SampleCount);
 
@@ -98,7 +97,7 @@ public class ImageTests
         Assert.Equal([5], read.Images[0].Dimensions);
         Assert.Equal([2, 3, 4], read.Images[1].Dimensions);
         Assert.Equal(2, read.Images[1].ChannelCount);
-        Assert.Equal(Samples(48, i => (ushort)i), read.Images[1].ReadPixels<ushort>());
+        Assert.Equal(Seeds.Samples(48, i => (ushort)i), read.Images[1].ReadPixels<ushort>());
     }
 
     [Fact]
@@ -160,7 +159,7 @@ public class ImageTests
         Assert.Equal(0, image.Offset);
 
         // A floating point image is written with bounds, required by XISF; 0 to 1 when it has none.
-        Assert.Contains("bounds=\"0:1\"", Raw.HeaderOf(Raw.Save(file)));
+        Assert.Contains("bounds=\"0:1\"", Raw.HeaderOf(Seeds.Save(file)));
         Assert.Equal(new XisfBounds(0, 1), XisfImage.Create<double>(new double[1], 1, 1).Bounds);
         Assert.Null(XisfImage.Create<byte>(new byte[1], 1, 1).Bounds);
     }
@@ -239,7 +238,7 @@ public class ImageTests
     {
         var created = new XisfFile();
         created.Images.Add(XisfImage.Create<byte>(new byte[3 << 20], 1024, 1024, 3));
-        using var opened = XisfFile.Open(new MemoryStream(Raw.Save(created)));
+        using var opened = XisfFile.Open(new MemoryStream(Seeds.Save(created)));
         using var cancel = new CancellationTokenSource();
         cancel.Cancel();
         Assert.Throws<OperationCanceledException>(() => opened.Images[0].ReadPixels<byte>(cancellationToken: cancel.Token));

@@ -1,5 +1,6 @@
 using System.Text;
 using Eleris.XisfNet.Compression;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -61,7 +62,7 @@ public class FuzzRegressionTests
     public void The_kinds_left_out_are_matched_with_or_without_namespace()
     {
         // The first Thumbnail has no namespace, the second the XISF one: the reader takes both for the same kind, so must the writer.
-        byte[] bytes = Raw.Header(
+        byte[] bytes = Seeds.Monolithic(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?><xisf version=\"1.0\"><Image geometry=\"2:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">0102"
             + "<Thumbnail><ICCProfile location=\"attachment:4096:1000000\"/></Thumbnail>"
             + $"<Thumbnail xmlns=\"{Raw.Ns}\"/></Image></xisf>");
@@ -91,7 +92,7 @@ public class FuzzRegressionTests
         using var file = Raw.Read(bytes);
         Assert.Single(file.Images[0].UnknownElements);
 
-        byte[] saved = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 256 });
+        byte[] saved = Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 256 });
         Assert.Contains("location=\"embedded\"", Raw.HeaderOf(saved));
         using var again = Raw.Read(saved);
         Assert.Equal(pixels, again.Images[0].ReadPixels<byte>());
@@ -145,7 +146,7 @@ public class FuzzRegressionTests
     public void A_stray_Data_element_without_namespace_is_removed_too()
     {
         // The reader takes elements without namespace for XISF ones: so must the writer when it removes a stray Data element.
-        byte[] bytes = Raw.Header(
+        byte[] bytes = Seeds.Monolithic(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?><xisf version=\"1.0\"><Image geometry=\"5:5:1\" sampleFormat=\"UInt8\" location=\"attachment:512:25\"><Data/></Image></xisf>",
             (512, new byte[25]));
         using var again = Raw.RoundTrip(Raw.Read(bytes), new XisfWriteOptions { MaxInlineBlockSize = 256 });

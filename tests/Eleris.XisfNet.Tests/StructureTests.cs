@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using System.Xml.Linq;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -12,7 +13,7 @@ public class StructureTests
     [Fact]
     public void A_minimal_file_is_read_with_its_header()
     {
-        byte[] bytes = Raw.Header(
+        byte[] bytes = Seeds.Monolithic(
             $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><!--\nmade by hand\n--><xisf version=\"1.0\" xmlns=\"{Raw.Ns}\" xmlns:x=\"urn:x\">{GrayImage}</xisf>");
         using var file = Raw.Read(bytes);
 
@@ -76,27 +77,23 @@ public class StructureTests
     [InlineData("<?xml version=\"1.0\"?><!DOCTYPE xisf SYSTEM \"http://example.com/evil.dtd\"><xisf version=\"1.0\"/>")]
     public void Invalid_XML_and_DTDs_are_refused(string xml)
     {
-        var e = Assert.Throws<XisfException>(() => Raw.Read(Raw.Header(xml)));
+        var e = Assert.Throws<XisfException>(() => Raw.Read(Seeds.Monolithic(xml)));
         Assert.Contains("XML", e.Message);
     }
 
     [Fact]
     public void The_root_element_and_the_version_are_checked()
     {
-        Assert.Contains("root element", Assert.Throws<XisfException>(() => Raw.Read(Raw.Header("<fits version=\"1.0\"/>"))).Message);
-        Assert.Contains("version", Assert.Throws<XisfException>(() => Raw.Read(Raw.Header($"<xisf xmlns=\"{Raw.Ns}\"/>"))).Message);
-        Assert.Contains("2.0", Assert.Throws<XisfException>(() => Raw.Read(Raw.Header($"<xisf version=\"2.0\" xmlns=\"{Raw.Ns}\"/>"))).Message);
+        Assert.Contains("root element", Assert.Throws<XisfException>(() => Raw.Read(Seeds.Monolithic("<fits version=\"1.0\"/>"))).Message);
+        Assert.Contains("version", Assert.Throws<XisfException>(() => Raw.Read(Seeds.Monolithic($"<xisf xmlns=\"{Raw.Ns}\"/>"))).Message);
+        Assert.Contains("2.0", Assert.Throws<XisfException>(() => Raw.Read(Seeds.Monolithic($"<xisf version=\"2.0\" xmlns=\"{Raw.Ns}\"/>"))).Message);
     }
 
     [Fact]
     public void A_header_padded_with_zeros_and_a_reserved_field_are_tolerated()
     {
         byte[] xml = Encoding.UTF8.GetBytes($"<xisf version=\"1.0\" xmlns=\"{Raw.Ns}\">{GrayImage}</xisf>");
-        var bytes = new byte[16 + xml.Length + 20];
-        "XISF0100"u8.CopyTo(bytes);
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8), (uint)(xml.Length + 20));
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(12), 7);
-        xml.CopyTo(bytes, 16);
+        byte[] bytes = [.. Seeds.Preamble(xml.Length + 20, reserved: 7), .. xml, .. new byte[20]];
 
         using var file = Raw.Read(bytes);
         Assert.Single(file.Images);
@@ -105,7 +102,7 @@ public class StructureTests
     [Fact]
     public void Elements_without_a_namespace_are_accepted()
     {
-        using var file = Raw.Read(Raw.Header("<xisf version=\"1.0\"><Image geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">2a</Image></xisf>"));
+        using var file = Raw.Read(Seeds.Monolithic("<xisf version=\"1.0\"><Image geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">2a</Image></xisf>"));
         Assert.Equal(new byte[] { 42 }, file.Images[0].ReadPixels<byte>());
     }
 
@@ -119,7 +116,7 @@ public class StructureTests
         Assert.Equal(["Other", "Future"], file.UnknownElements.Select(e => e.Name.LocalName));
         Assert.Equal("Fancy", Assert.Single(file.Images[0].UnknownElements).Name.LocalName);
 
-        string header = Raw.HeaderOf(Raw.Save(file));
+        string header = Raw.HeaderOf(Seeds.Save(file));
         Assert.Contains("future=\"yes\"", header);
         Assert.Contains("<Fancy horizontal=\"72\" unit=\"inch\" />", header.Replace("\"/>", "\" />"));
         Assert.Contains("<Other ref=\"a\" />", header.Replace("\"/>", "\" />"));
@@ -132,7 +129,7 @@ public class StructureTests
         byte[] icc = Enumerable.Range(0, 5000).Select(i => (byte)(i * 7)).ToArray();
         byte[] bytes = Raw.File(GrayImage + "<ICCProfile location=\"attachment:4096:5000\"/>", (4096, icc));
         using var file = Raw.Read(bytes);
-        byte[] saved = Raw.Save(file);
+        byte[] saved = Seeds.Save(file);
 
         var root = XDocument.Parse(Raw.HeaderOf(saved)).Root!;
         string location = (string)root.Elements().Single(e => e.Name.LocalName == "ICCProfile").Attribute("location")!;
@@ -162,7 +159,7 @@ public class StructureTests
     {
         var created = new XisfFile();
         created.Images.Add(XisfImage.Create<float>(new float[5000], 100, 50));
-        byte[] bytes = Raw.Save(created);
+        byte[] bytes = Seeds.Save(created);
 
         using (var stream = new MemoryStream(bytes))
         using (var file = await XisfFile.OpenAsync(stream))
@@ -183,7 +180,7 @@ public class StructureTests
     {
         var created = new XisfFile();
         created.Images.Add(XisfImage.Create<byte>(new byte[] { 9, 8, 7 }, 3, 1));
-        byte[] bytes = Raw.Save(created, new XisfWriteOptions { MaxInlineBlockSize = 0 });
+        byte[] bytes = Seeds.Save(created, new XisfWriteOptions { MaxInlineBlockSize = 0 });
         var stream = new MemoryStream();
         stream.Write(new byte[100]);
         stream.Write(bytes);
@@ -212,7 +209,7 @@ public class StructureTests
         image.Properties.Set("A:Vector", new double[] { 1, 2, 3 }).Set("A:Text", "text");
         image.FitsKeywords.Add(new XisfFitsKeyword("OBJECT", "'M42'"));
         created.Images.Add(image);
-        byte[] bytes = Raw.Save(created, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, MaxInlineBlockSize = 16 });
+        byte[] bytes = Seeds.Save(created, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, MaxInlineBlockSize = 16 });
 
         var random = new Random(1234);
         for (int round = 0; round < 400; round++)

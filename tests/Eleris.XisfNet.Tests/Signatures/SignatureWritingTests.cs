@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Signatures;
 
@@ -36,7 +37,7 @@ public class SignatureWritingTests
         foreach (var hash in new[] { HashAlgorithmName.SHA256, HashAlgorithmName.SHA384, HashAlgorithmName.SHA512 })
             foreach (bool c14n10 in new[] { false, true })
             {
-                byte[] bytes = Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(key) { HashAlgorithm = hash, UseCanonicalXml10 = c14n10 } });
+                byte[] bytes = Seeds.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(key) { HashAlgorithm = hash, UseCanonicalXml10 = c14n10 } });
                 using var file = Raw.Read(bytes);
                 Assert.Equal(XisfSignaturePlacement.Detached, file.Signature!.Placement);
                 Assert.Equal(c14n10 ? "http://www.w3.org/TR/2001/REC-xml-c14n-20010315" : "http://www.w3.org/2006/12/xml-c14n11", file.Signature.CanonicalizationMethod);
@@ -51,7 +52,7 @@ public class SignatureWritingTests
     public void The_header_has_the_form_of_the_specification()
     {
         using var key = RSA.Create(2048);
-        string header = Raw.HeaderOf(Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(key) }));
+        string header = Raw.HeaderOf(Seeds.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(key) }));
         Assert.Contains("<xisf version=\"1.0\"", header);
         Assert.Contains(" id=\"XISFRootElement\"", header);
         Assert.Matches("</xisf><Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\"><SignedInfo>.*<Reference URI=\"#XISFRootElement\"><DigestMethod", header);
@@ -66,7 +67,7 @@ public class SignatureWritingTests
     public void A_certificate_is_written_and_given_back()
     {
         using var certificate = MakeCertificate();
-        byte[] bytes = Raw.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha512, Signing = new XisfSigningOptions(certificate) });
+        byte[] bytes = Seeds.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha512, Signing = new XisfSigningOptions(certificate) });
         using var file = Raw.Read(bytes);
         Assert.Equal(1, file.Signature!.CertificateCount);
         var result = file.VerifySignature(new XisfSignatureVerificationOptions
@@ -83,7 +84,7 @@ public class SignatureWritingTests
     public void Changed_pixels_of_a_signed_file_fail_their_checksum()
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        byte[] bytes = Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(key) });
+        byte[] bytes = Seeds.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(key) });
         bytes[^1] ^= 1;
         using var file = XisfFile.Open(new MemoryStream(bytes));
         Assert.Equal(XisfSignatureStatus.Valid, file.VerifySignature(new XisfSignatureVerificationOptions { PublicKey = key }).Status);
@@ -95,8 +96,8 @@ public class SignatureWritingTests
     {
         using var first = RSA.Create(2048);
         using var second = ECDsa.Create(ECCurve.NamedCurves.nistP384);
-        using var read = Raw.Read(Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(first) }));
-        using var again = Raw.Read(Raw.Save(read, new XisfWriteOptions { Signing = new XisfSigningOptions(second) { RootId = "root" } }));
+        using var read = Raw.Read(Seeds.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(first) }));
+        using var again = Raw.Read(Seeds.Save(read, new XisfWriteOptions { Signing = new XisfSigningOptions(second) { RootId = "root" } }));
         Assert.Equal("#root", again.Signature!.References[0].Uri);
         Assert.Equal(XisfSignatureStatus.Valid, again.VerifySignature(new XisfSignatureVerificationOptions { PublicKey = second }).Status);
         Assert.Equal(XisfSignatureFailure.NoKey, again.VerifySignature(new XisfSignatureVerificationOptions { PublicKey = first }).Failure);
@@ -124,24 +125,24 @@ public class SignatureWritingTests
     public void Weak_or_unsupported_signing_settings_are_refused()
     {
         using var small = RSA.Create(1024);
-        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(small) }));
+        RefusedOption(() => Seeds.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(small) }));
         using var rsa = RSA.Create(2048);
-        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, Signing = new XisfSigningOptions(rsa) }));
-        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { HashAlgorithm = HashAlgorithmName.SHA1 } }));
-        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { HashAlgorithm = HashAlgorithmName.MD5 } }));
-        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { RootId = "a:b" } }));
-        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { RootId = "" } }));
+        RefusedOption(() => Seeds.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, Signing = new XisfSigningOptions(rsa) }));
+        RefusedOption(() => Seeds.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { HashAlgorithm = HashAlgorithmName.SHA1 } }));
+        RefusedOption(() => Seeds.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { HashAlgorithm = HashAlgorithmName.MD5 } }));
+        RefusedOption(() => Seeds.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { RootId = "a:b" } }));
+        RefusedOption(() => Seeds.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { RootId = "" } }));
         using var brainpool = ECDsa.Create(ECCurve.NamedCurves.brainpoolP256r1);
-        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(brainpool) }));
+        RefusedOption(() => Seeds.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(brainpool) }));
         if (!OperatingSystem.IsMacOS())
         {
             using var dsa = DSA.Create(2048);
-            RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(dsa) }));
+            RefusedOption(() => Seeds.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(dsa) }));
         }
         var disposed = RSA.Create(2048);
         var unusable = new XisfSigningOptions(disposed);
         disposed.Dispose();
-        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = unusable }));
+        RefusedOption(() => Seeds.Save(Sample(), new XisfWriteOptions { Signing = unusable }));
         Assert.Throws<ArgumentNullException>(() => new XisfSigningOptions((AsymmetricAlgorithm)null!));
     }
 
@@ -151,7 +152,7 @@ public class SignatureWritingTests
         // An unknown element pointing to an external block: the library cannot compute its checksum.
         using var read = Raw.Read(Raw.File("<External location=\"url(http://example.com/data.bin)\"/>"));
         using var rsa = RSA.Create(2048);
-        var e = Assert.Throws<InvalidOperationException>(() => Raw.Save(read, new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) }));
+        var e = Assert.Throws<InvalidOperationException>(() => Seeds.Save(read, new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) }));
         Assert.Contains("checksum", e.Message);
     }
 
@@ -172,7 +173,7 @@ public class SignatureWritingReviewTests
     {
         using var read = Raw.Read(Raw.File("<External location=\"url(http://example.com/data.bin)\" checksum=\"sha-1:0000000000000000000000000000000000000000\"/>"));
         using var rsa = RSA.Create(2048);
-        var e = Assert.Throws<InvalidOperationException>(() => Raw.Save(read, new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) }));
+        var e = Assert.Throws<InvalidOperationException>(() => Seeds.Save(read, new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) }));
         Assert.Contains("SHA-1", e.Message);
     }
 
@@ -186,7 +187,7 @@ public class SignatureWritingReviewTests
         {
             var file = new XisfFile();
             file.Properties.Set("I", i);
-            using var read = Raw.Read(Raw.Save(file, new XisfWriteOptions { Signing = signing }));
+            using var read = Raw.Read(Seeds.Save(file, new XisfWriteOptions { Signing = signing }));
             Assert.Equal(XisfSignatureStatus.Valid, read.VerifySignature(new XisfSignatureVerificationOptions { TrustValidator = s => s.Certificate!.Thumbprint == certificate.Thumbprint }).Status);
         }
         using var publicOnly = X509CertificateLoader.LoadCertificate(certificate.RawData);

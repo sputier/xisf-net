@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using Eleris.XisfNet.Compression;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -139,6 +140,6 @@ public class HardeningTests
         Assert.Empty(file.UnknownElements);
         Assert.Empty(image.FitsKeywords);
         Assert.Empty(image.UnknownElements);
-        Raw.Save(file);
+        Seeds.Save(file);
     }
 }

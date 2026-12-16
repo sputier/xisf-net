@@ -1,4 +1,5 @@
 using Eleris.XisfNet.Compression;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Compression;
 
@@ -50,7 +51,7 @@ public class Lz4EncoderTests
     {
         for (int length = 0; length <= 300; length++)
         {
-            foreach (var data in new[] { TestData.Random(length, length), TestData.Zeros(length), TestData.Repetitive(length) })
+            foreach (var data in new[] { Seeds.Noise(length, length), TestData.Zeros(length), TestData.Repetitive(length) })
             {
                 AssertRoundTrip(data, Fast(data));
                 foreach (int level in new[] { 1, 4, 9, 12 }) AssertRoundTrip(data, HighCompression(data, level));
@@ -64,7 +65,7 @@ public class Lz4EncoderTests
     [InlineData(65537)]
     public void Matches_around_the_window_distance_round_trip_at_the_deepest_levels(int spacing)
     {
-        var data = TestData.Random(spacing * 3 + 500, spacing);
+        var data = Seeds.Noise(spacing * 3 + 500, spacing);
         for (int i = 0; i < 3; i++) data.AsSpan(0, 64).CopyTo(data.AsSpan(i * spacing + 64 * (i > 0 ? 1 : 0)));
         foreach (int level in new[] { 9, 12 }) AssertRoundTrip(data, HighCompression(data, level));
         AssertRoundTrip(data, Fast(data));
@@ -96,7 +97,7 @@ public class Lz4EncoderTests
     [Fact]
     public void Incompressible_data_stays_within_the_announced_worst_case()
     {
-        var data = TestData.Random(100_000, 7);
+        var data = Seeds.Noise(100_000, 7);
         Assert.True(Fast(data).Length <= Lz4Codec.MaxCompressedLength(data.Length));
         Assert.True(HighCompression(data, 12).Length <= Lz4Codec.MaxCompressedLength(data.Length));
     }

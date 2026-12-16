@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Zstd;
 
@@ -33,13 +34,6 @@ internal static class ZstdTestData
         var sb = new StringBuilder(size + 100);
         while (sb.Length < size) sb.Append(words[rng.Next(words.Length)]).Append(rng.Next(9) == 0 ? ".\n" : " ");
         return Encoding.ASCII.GetBytes(sb.ToString(0, size));
-    }
-
-    public static byte[] Random(int size, int seed)
-    {
-        var data = new byte[size];
-        new Random(seed).NextBytes(data);
-        return data;
     }
 
     /// <summary>Bytes with a skewed distribution: few matches, but Huffman coding pays.</summary>
@@ -97,14 +91,14 @@ internal static class ZstdTestData
         yield return ("short text", Encoding.ASCII.GetBytes("XISF: Extensible Image Serialization Format."));
         yield return ("text 50k", Text(50_000, 1));
         yield return ("text 300k", Text(300_000, 2));
-        yield return ("random 5k", Random(5000, 3));
-        yield return ("random 140k", Random(140_000, 4));
+        yield return ("random 5k", Seeds.Noise(5000, 3));
+        yield return ("random 140k", Seeds.Noise(140_000, 4));
         yield return ("skewed 70k", Skewed(70_000, 5));
         yield return ("zeros 300k", new byte[300_000]);
         yield return ("pattern 200k", Pattern(200_000, 6));
         yield return ("image16 noisy", Image16(200, 150, 7, 15));
         yield return ("image16 smooth 600k", Image16(600, 500, 8, 1.5));
-        yield return ("zeros then random", [.. new byte[131_072], .. Random(1000, 9), .. new byte[5000]]);
+        yield return ("zeros then random", [.. new byte[131_072], .. Seeds.Noise(1000, 9), .. new byte[5000]]);
         yield return ("block boundary pattern", [.. Pattern(131_072 + 17, 10)]);
     }
 }

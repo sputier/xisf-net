@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Eleris.XisfNet.Blocks;
 using Eleris.XisfNet.Compression;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -56,7 +57,7 @@ public class CompressedBlockTests
         T[] samples = Samples<T>(60 * 40 * 2);
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<T>(samples, 60, 40, 2));
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize = 0, Compression = new XisfCompression(codec, level, shuffle) });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize = 0, Compression = new XisfCompression(codec, level, shuffle) });
 
         using var read = Raw.Read(bytes);
         var block = read.Images[0].DataBlock!;
@@ -135,7 +136,7 @@ public class CompressedBlockTests
             {
                 var file = new XisfFile();
                 file.Images.Add(XisfImage.Create<ushort>(samples, 60, 40, 2));
-                using var read = Raw.Read(Raw.Save(file, new XisfWriteOptions { Compression = new XisfCompression(codec, level, true) }));
+                using var read = Raw.Read(Seeds.Save(file, new XisfWriteOptions { Compression = new XisfCompression(codec, level, true) }));
                 return read.Images[0].DataBlock!.Size;
             }
             Assert.True(Size(100) <= Size(1) + 16, codec.ToString());
@@ -151,7 +152,7 @@ public class CompressedBlockTests
         {
             var file = new XisfFile();
             file.Images.Add(XisfImage.Create<byte>(noise, 100, 50));
-            byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = new XisfCompression(codec, null, true) });
+            byte[] bytes = Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = new XisfCompression(codec, null, true) });
             using var read = Raw.Read(bytes);
             Assert.Null(read.Images[0].DataBlock!.Compression);
             Assert.Equal(5000, read.Images[0].DataBlock!.Size);
@@ -169,14 +170,14 @@ public class CompressedBlockTests
         file.Images.Add(XisfImage.Create<ushort>(Samples<ushort>(2400), 60, 40));
         file.Images[1].Compression = XisfCompression.None;
         file.Images[2].Compression = new XisfCompression(XisfCompressionCodec.Zstd, 90, true);
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = XisfCompression.Zlib });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = XisfCompression.Zlib });
 
         using var read = Raw.Read(bytes);
         Assert.Equal("zlib:4800", read.Images[0].DataBlock!.CompressionAttribute);
         Assert.Null(read.Images[1].DataBlock!.Compression);
         Assert.Equal("zstd+sh:4800:2", read.Images[2].DataBlock!.CompressionAttribute);
         // A compression that was not set for the file applies to the image alone.
-        using var alone = Raw.Read(Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 }));
+        using var alone = Raw.Read(Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 }));
         Assert.Null(alone.Images[0].DataBlock!.Compression);
         Assert.Equal("zstd+sh:4800:2", alone.Images[2].DataBlock!.CompressionAttribute);
         Assert.Equal(read.Images[2].ReadPixels<ushort>(), read.Images[0].ReadPixels<ushort>());
@@ -187,21 +188,21 @@ public class CompressedBlockTests
     {
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<ushort>(Samples<ushort>(2400), 60, 40));
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zstd, 26, true) });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zstd, 26, true) });
         using var read = Raw.Read(bytes);
         Assert.Equal("zstd+sh", read.Metadata.GetValue<string>("XISF:CompressionCodecs"));
         Assert.Equal(26, read.Metadata.GetValue<int>("XISF:CompressionLevel"));
 
         // Saved again without compression, the description of the previous file is gone.
         read.Images[0].Compression = XisfCompression.None;
-        using var again = Raw.Read(Raw.Save(read));
+        using var again = Raw.Read(Seeds.Save(read));
         Assert.False(again.Metadata.TryGetValue<string>("XISF:CompressionCodecs", out _));
         Assert.False(again.Metadata.TryGetValue<int>("XISF:CompressionLevel", out _));
 
         // lz4 has no level.
         var lz4 = new XisfFile();
         lz4.Images.Add(XisfImage.Create<ushort>(Samples<ushort>(2400), 60, 40));
-        using var lz4Read = Raw.Read(Raw.Save(lz4, new XisfWriteOptions { Compression = XisfCompression.Lz4 }));
+        using var lz4Read = Raw.Read(Seeds.Save(lz4, new XisfWriteOptions { Compression = XisfCompression.Lz4 }));
         Assert.Equal("lz4+sh", lz4Read.Metadata.GetValue<string>("XISF:CompressionCodecs"));
         Assert.False(lz4Read.Metadata.TryGetValue<int>("XISF:CompressionLevel", out _));
     }
@@ -212,7 +213,7 @@ public class CompressedBlockTests
         double[] vector = Enumerable.Range(0, 800).Select(i => 1000.0 + i * 0.5).ToArray();
         var file = new XisfFile();
         file.Properties.Set(new XisfProperty("V", vector));
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { Compression = XisfCompression.Zstd, MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { Compression = XisfCompression.Zstd, MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
         Assert.Contains("compression=\"zstd+sh:6400:8\"", Raw.HeaderOf(bytes));
         using var read = Raw.Read(bytes);
         Assert.Equal(vector, read.Properties.GetValue<double[]>("V"));
@@ -222,9 +223,9 @@ public class CompressedBlockTests
     public void Compression_options_are_validated()
     {
         var file = new XisfFile();
-        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Save(file, new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zlib, 0) }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Save(file, new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zlib, 101) }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Save(file, new XisfWriteOptions { Compression = new XisfCompression((XisfCompressionCodec)99) }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Seeds.Save(file, new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zlib, 0) }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Seeds.Save(file, new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zlib, 101) }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Seeds.Save(file, new XisfWriteOptions { Compression = new XisfCompression((XisfCompressionCodec)99) }));
         Assert.Throws<ArgumentOutOfRangeException>(() => XisfImage.Create<byte>(new byte[4], 2, 2).Compression = new XisfCompression(XisfCompressionCodec.Zlib, -1));
     }
 
@@ -247,15 +248,15 @@ public class CompressedBlockTests
         var samples = Samples<ushort>(2400);
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<ushort>(samples, 60, 40));
-        byte[] first = Raw.Save(file, new XisfWriteOptions { Compression = XisfCompression.Lz4 });
+        byte[] first = Seeds.Save(file, new XisfWriteOptions { Compression = XisfCompression.Lz4 });
         foreach (var opened in new[] { Raw.Read(first), XisfFile.Open(new MemoryStream(first)) })
         {
             using (opened)
             {
-                using var second = Raw.Read(Raw.Save(opened, new XisfWriteOptions { Compression = XisfCompression.Zstd }));
+                using var second = Raw.Read(Seeds.Save(opened, new XisfWriteOptions { Compression = XisfCompression.Zstd }));
                 Assert.StartsWith("zstd+sh", second.Images[0].DataBlock!.CompressionAttribute);
                 Assert.Equal(samples, second.Images[0].ReadPixels<ushort>());
-                using var third = Raw.Read(Raw.Save(opened));
+                using var third = Raw.Read(Seeds.Save(opened));
                 Assert.Null(third.Images[0].DataBlock!.Compression);
                 Assert.Equal(samples, third.Images[0].ReadPixels<ushort>());
             }
@@ -409,7 +410,7 @@ public class CompressedBlockTests
         var samples = Samples<ushort>(60 * 40 * 3);
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<ushort>(samples, 60, 40, 3));
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha512, MaxInlineBlockSize = 0, Compression = new XisfCompression(codec, null, shuffle), MaxSubblockSize = 1001 });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha512, MaxInlineBlockSize = 0, Compression = new XisfCompression(codec, null, shuffle), MaxSubblockSize = 1001 });
         Assert.Contains("subblocks=\"", Raw.HeaderOf(bytes));
         foreach (var read in new[] { Raw.Read(bytes), XisfFile.Open(new MemoryStream(bytes)) })
         {
@@ -432,7 +433,7 @@ public class CompressedBlockTests
     {
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<ushort>(Samples<ushort>(2400), 60, 40));
-        using var read = Raw.Read(Raw.Save(file, new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zlib, 50) }));
+        using var read = Raw.Read(Seeds.Save(file, new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zlib, 50) }));
         Assert.Equal(50, read.Metadata.GetValue<int>("XISF:CompressionLevel"));
     }
 
@@ -543,7 +544,7 @@ public class CompressedBlockTests
             Assert.False(file.Images[0].DataBlock is null);
             Assert.Throws<XisfCompressionException>(() => file.Images[0].ReadPixels<byte>());
             // Saved again, the block is copied as it was stored.
-            using var again = Raw.Read(Raw.Save(file));
+            using var again = Raw.Read(Seeds.Save(file));
             Assert.Equal(codec, again.Images[0].DataBlock!.CompressionAttribute);
         }
     }

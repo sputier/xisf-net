@@ -1,4 +1,5 @@
 using Eleris.XisfNet.Compression;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Compression;
 
@@ -41,14 +42,14 @@ public class Lz4DecoderTests
     [Fact]
     public void A_literal_length_of_48_is_15_plus_33()
     {
-        var text = TestData.Random(48, 1);
+        var text = Seeds.Noise(48, 1);
         Assert.Equal(text, Decode([0xF0, 33, .. text], 48));
     }
 
     [Fact]
     public void A_literal_length_of_280_uses_a_255_byte()
     {
-        var text = TestData.Random(280, 2);
+        var text = Seeds.Noise(280, 2);
         Assert.Equal(text, Decode([0xF0, 255, 10, .. text], 280));
     }
 
@@ -101,7 +102,7 @@ public class Lz4DecoderTests
     [Fact]
     public void A_match_with_the_largest_offset_of_65535_is_decoded()
     {
-        var text = TestData.Random(65535, 3);
+        var text = Seeds.Noise(65535, 3);
         var block = new byte[Lz4Codec.MaxCompressedLength(text.Length * 2)];
         var both = text.Concat(text).ToArray();
         int size = Lz4Codec.CompressHighCompression(both, block, 9);

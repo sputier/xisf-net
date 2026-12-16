@@ -40,9 +40,6 @@ public class DistributedTests
         Assert.Equal(3, file.Properties.GetValue<int>("Processing:Steps"));
     }
 
-    /// <summary>A header file: the inside of the xisf element, without attached blocks.</summary>
-    private static byte[] Header(string body) => Raw.HeaderFile(body);
-
     private static string Image(string location, string extra = "") =>
         $"<Image geometry=\"2:2:1\" sampleFormat=\"UInt16\" location=\"{location}\"{extra}/>";
 
@@ -274,7 +271,7 @@ public class DistributedTests
         File.WriteAllBytes(folder.File(Path.Combine("sub", "raw.bin")), Small);
         File.WriteAllBytes(folder.File("data.xisb"), Xisb((0x1f, Small), (0, null), (0xabcdef0123, Small)));
         string absolute = new XText(folder.File("raw.bin")).ToString();
-        File.WriteAllBytes(folder.File("u.xish"), Header(
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(
             Image("path(@header_dir/raw.bin)") + Image("path(raw.bin)") + Image("path(sub/raw.bin)") + Image(@"path(@header_dir\sub\raw.bin)")
             + Image($"path({absolute})") + Image("path(@header_dir/data.xisb):0x1f") + Image("path(@header_dir/data.xisb):31")
             + Image("path(data.xisb):0xABCDEF0123")));
@@ -295,7 +292,7 @@ public class DistributedTests
         // Section 10.3: the id is an unsigned integer in a form of section 8.3; without prefix, a decimal number.
         using var folder = new TempFolder();
         File.WriteAllBytes(folder.File("d.xisb"), Xisb((0x10, Small), (10, [9, 0, 9, 0, 9, 0, 9, 0])));
-        File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(@header_dir/d.xisb):10") + Image("path(@header_dir/d.xisb):0x10")));
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(Image("path(@header_dir/d.xisb):10") + Image("path(@header_dir/d.xisb):0x10")));
         var file = XisfFile.Read(folder.File("u.xish"));
         Assert.Equal(new ushort[] { 9, 9, 9, 9 }, file.Images[0].ReadPixels<ushort>());
         Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[1].ReadPixels<ushort>());
@@ -312,7 +309,7 @@ public class DistributedTests
     [InlineData("18446744073709551616")]
     public void Malformed_index_ids_are_refused(string id)
     {
-        var e = Assert.Throws<XisfException>(() => XisfFile.Read(new MemoryStream(Header(Image($"path(@header_dir/d.xisb):{id}")))));
+        var e = Assert.Throws<XisfException>(() => XisfFile.Read(new MemoryStream(Raw.HeaderFile(Image($"path(@header_dir/d.xisb):{id}")))));
         Assert.Contains("index id", e.Message);
     }
 
@@ -328,7 +325,7 @@ public class DistributedTests
         Small.CopyTo(xisb, 200);
         using var folder = new TempFolder();
         File.WriteAllBytes(folder.File("d.xisb"), xisb);
-        File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(@header_dir/d.xisb):0x0") + Image("path(@header_dir/d.xisb):5")));
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(Image("path(@header_dir/d.xisb):0x0") + Image("path(@header_dir/d.xisb):5")));
         using var file = XisfFile.Open(folder.File("u.xish"));
         Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[0].ReadPixels<ushort>());
         Assert.Contains("no element with the id 5", Assert.Throws<XisfException>(() => file.Images[1].ReadPixels<ushort>()).Message);
@@ -339,7 +336,7 @@ public class DistributedTests
     {
         using var folder = new TempFolder();
         File.WriteAllBytes(folder.File("d.xisb"), Xisb((1, Small)));
-        byte[] header = Header(Image("path(@header_dir/d.xisb):1"));
+        byte[] header = Raw.HeaderFile(Image("path(@header_dir/d.xisb):1"));
         File.WriteAllBytes(folder.File("u.xish"), [0xEF, 0xBB, 0xBF, .. header]);
         Assert.Equal(new ushort[] { 1, 2, 3, 4 }, XisfFile.Read(folder.File("u.xish")).Images[0].ReadPixels<ushort>());
 
@@ -365,7 +362,7 @@ public class DistributedTests
     {
         // Section 10.1: attached blocks do not occur in a distributed unit.
         using var folder = new TempFolder();
-        File.WriteAllBytes(folder.File("u.xish"), Header(Image("attachment:0:8")));
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(Image("attachment:0:8")));
         var e = Assert.Throws<XisfException>(() => XisfFile.Read(folder.File("u.xish")));
         Assert.Contains("header file cannot have attached blocks", e.Message);
     }
@@ -382,7 +379,7 @@ public class DistributedTests
         Small.CopyTo(xisb, 100);
         using var folder = new TempFolder();
         File.WriteAllBytes(folder.File("d.xisb"), xisb);
-        File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(@header_dir/d.xisb):7")));
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(Image("path(@header_dir/d.xisb):7")));
         Assert.Equal(new ushort[] { 1, 2, 3, 4 }, XisfFile.Read(folder.File("u.xish")).Images[0].ReadPixels<ushort>());
     }
 
@@ -393,7 +390,7 @@ public class DistributedTests
         byte[] text = Encoding.UTF8.GetBytes("Orion Nebula");
         File.WriteAllBytes(folder.File("d.xisb"), Xisb((1, text), (2, Small)));
         string sha1 = Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(Small));
-        File.WriteAllBytes(folder.File("u.xish"), Header(
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(
             "<Property id=\"Observation:Object:Name\" type=\"String\" location=\"path(@header_dir/d.xisb):1\"/>"
             + Image("path(@header_dir/d.xisb):2", $" checksum=\"sha-1:{sha1}\"")
             + Image("path(@header_dir/d.xisb):2", " checksum=\"sha-1:0000000000000000000000000000000000000000\"")));
@@ -414,7 +411,7 @@ public class DistributedTests
         BinaryPrimitives.WriteUInt64LittleEndian(xisb.AsSpan(72 + 24), 9);   // block 2: 9, the header says 8
         using var folder = new TempFolder();
         File.WriteAllBytes(folder.File("d.xisb"), xisb);
-        File.WriteAllBytes(folder.File("u.xish"), Header(
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(
             Image("path(@header_dir/d.xisb):1", " compression=\"zlib:8\"") + Image("path(@header_dir/d.xisb):2", " compression=\"zlib:8\"")));
         using var file = XisfFile.Open(folder.File("u.xish"));
         Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[0].ReadPixels<ushort>());
@@ -426,7 +423,7 @@ public class DistributedTests
     {
         using var folder = new TempFolder();
         File.WriteAllBytes(folder.File("raw.bin"), new byte[7]);
-        File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(raw.bin)")));
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(Image("path(raw.bin)")));
         using var file = XisfFile.Open(folder.File("u.xish"));
         Assert.Contains("need 8 bytes", Assert.Throws<XisfException>(() => file.Images[0].ReadPixels<ushort>()).Message);
     }
@@ -441,7 +438,7 @@ public class DistributedTests
     [InlineData("path(raw.bin")]
     public void A_malformed_external_location_is_refused(string location)
     {
-        Assert.Throws<XisfException>(() => Raw.Read(Header(Image(location))));
+        Assert.Throws<XisfException>(() => Raw.Read(Raw.HeaderFile(Image(location))));
     }
 
     // ---- url(...) ----
@@ -474,7 +471,7 @@ public class DistributedTests
         }
     }
 
-    private static readonly byte[] UrlUnit = Header(
+    private static readonly byte[] UrlUnit = Raw.HeaderFile(
         Image("url(https://example.com/data/d.xisb):2") + Image("url(https://example.com/raw.bin)") + Image("url(https://example.com/data/d.xisb):1"));
 
     private static Dictionary<string, byte[]> UrlResources() => new()
@@ -518,7 +515,7 @@ public class DistributedTests
     public void File_and_relative_URLs_are_refused_without_calling_the_resolver(string location)
     {
         var resolver = new Resolver(new Dictionary<string, byte[]>());
-        using var file = XisfFile.Open(new MemoryStream(Header(Image(location))), new XisfReadOptions { UrlResolver = resolver.Resolve });
+        using var file = XisfFile.Open(new MemoryStream(Raw.HeaderFile(Image(location))), new XisfReadOptions { UrlResolver = resolver.Resolve });
         Assert.Throws<XisfExternalBlockException>(() => file.Images[0].ReadPixels<ushort>());
         Assert.Empty(resolver.Asked);
     }
@@ -541,7 +538,7 @@ public class DistributedTests
     public void A_URL_resource_that_cannot_seek_is_bound_by_MaxInputBytes()
     {
         var resolver = new Resolver(new Dictionary<string, byte[]> { ["https://example.com/raw.bin"] = new byte[5000] }, seekable: false);
-        using var file = XisfFile.Open(new MemoryStream(Header(Image("url(https://example.com/raw.bin)"))),
+        using var file = XisfFile.Open(new MemoryStream(Raw.HeaderFile(Image("url(https://example.com/raw.bin)"))),
             new XisfReadOptions { MaxInputBytes = 1000, UrlResolver = resolver.Resolve });
         Assert.Equal("MaxInputBytes", Assert.Throws<XisfLimitExceededException>(() => file.Images[0].ReadPixels<ushort>()).LimitName);
     }
@@ -581,7 +578,7 @@ public class DistributedTests
     public void A_missing_data_blocks_file_makes_its_blocks_unavailable_not_the_header()
     {
         using var folder = new TempFolder();
-        File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(@header_dir/gone.xisb):1") + "<Property id=\"A\" type=\"Int32\" value=\"5\"/>"));
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(Image("path(@header_dir/gone.xisb):1") + "<Property id=\"A\" type=\"Int32\" value=\"5\"/>"));
         using var file = XisfFile.Open(folder.File("u.xish"));
         Assert.Equal(5, file.Properties.GetValue<int>("A"));
         var e = Assert.Throws<XisfExternalBlockException>(() => file.Images[0].ReadPixels<ushort>());
@@ -626,7 +623,7 @@ public class DistributedTests
     {
         using var folder = new TempFolder();
         File.WriteAllBytes(folder.File("d.xisb"), xisb);
-        File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(d.xisb):1")));
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(Image("path(d.xisb):1")));
         using var file = XisfFile.Open(folder.File("u.xish"));
         var e = Assert.ThrowsAny<XisfException>(() => file.Images[0].ReadPixels<ushort>());
         Assert.IsNotType<XisfExternalBlockException>(e);
@@ -639,7 +636,7 @@ public class DistributedTests
         var xisb = Xisb([.. Enumerable.Range(1, 100).Select(i => ((ulong)i, (byte[]?)Small))]);
         using var folder = new TempFolder();
         File.WriteAllBytes(folder.File("d.xisb"), xisb);
-        File.WriteAllBytes(folder.File("u.xish"), Header(Image("path(d.xisb):1")));
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(Image("path(d.xisb):1")));
         Assert.Single(XisfFile.Read(folder.File("u.xish")).Images);
         var e = Assert.Throws<XisfLimitExceededException>(() => XisfFile.Read(folder.File("u.xish"), new XisfReadOptions { MaxBlockIndexElements = 99 }));
         Assert.Equal("MaxBlockIndexElements", e.LimitName);
@@ -651,7 +648,7 @@ public class DistributedTests
     {
         using var folder = new TempFolder();
         File.WriteAllBytes(folder.File("d.xisb"), Xisb((1, new byte[3000]), (2, new byte[3000])));
-        File.WriteAllBytes(folder.File("u.xish"), Header(
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(
             "<Property id=\"A\" type=\"UI8Vector\" length=\"3000\" location=\"path(d.xisb):1\"/>"
             + "<Property id=\"B\" type=\"UI8Vector\" length=\"3000\" location=\"path(d.xisb):2\"/>"));
         Assert.Equal("MaxTotalDecodedBytes",
@@ -708,7 +705,7 @@ public class DistributedTests
         File.WriteAllBytes(Path.Combine(outer.Path, "outside.bin"), Small);
         File.WriteAllBytes(Path.Combine(headerDirectory, "raw.bin"), Small);
         string header = Path.Combine(headerDirectory, "u.xish");
-        File.WriteAllBytes(header, Header(Image($"path({new XText(reference)})")));
+        File.WriteAllBytes(header, Raw.HeaderFile(Image($"path({new XText(reference)})")));
 
         using var file = XisfFile.Open(header);
         var e = Assert.Throws<XisfExternalBlockException>(() => file.Images[0].ReadPixels<ushort>());
@@ -721,7 +718,7 @@ public class DistributedTests
         using var outer = new TempFolder();
         using var other = new TempFolder();
         File.WriteAllBytes(other.File("raw.bin"), Small);
-        File.WriteAllBytes(outer.File("u.xish"), Header(Image($"path({new XText(other.File("raw.bin"))})") + Image("path(../" + Path.GetFileName(other.Path) + "/raw.bin)")));
+        File.WriteAllBytes(outer.File("u.xish"), Raw.HeaderFile(Image($"path({new XText(other.File("raw.bin"))})") + Image("path(../" + Path.GetFileName(other.Path) + "/raw.bin)")));
 
         using (var file = XisfFile.Open(outer.File("u.xish")))
         {
@@ -760,7 +757,7 @@ public class DistributedTests
             Assert.True(OperatingSystem.IsWindows(), "A symbolic link could not be created.");
             return;
         }
-        File.WriteAllBytes(Path.Combine(unit, "u.xish"), Header(Image("path(link/raw.bin)")));
+        File.WriteAllBytes(Path.Combine(unit, "u.xish"), Raw.HeaderFile(Image("path(link/raw.bin)")));
 
         using (var file = XisfFile.Open(Path.Combine(unit, "u.xish")))
             Assert.Contains("link", Assert.Throws<XisfExternalBlockException>(() => file.Images[0].ReadPixels<ushort>()).Message);
@@ -769,7 +766,7 @@ public class DistributedTests
 
         // A link that stays inside is followed.
         if (!TryLink(Path.Combine(unit, "same"), unit)) return;
-        File.WriteAllBytes(Path.Combine(unit, "v.xish"), Header(Image("path(same/inside.bin)")));
+        File.WriteAllBytes(Path.Combine(unit, "v.xish"), Raw.HeaderFile(Image("path(same/inside.bin)")));
         using var inside = XisfFile.Open(Path.Combine(unit, "v.xish"));
         Assert.Equal(new ushort[] { 1, 2, 3, 4 }, inside.Images[0].ReadPixels<ushort>());
     }
@@ -790,7 +787,7 @@ public class DistributedTests
         {
             return; // file symbolic links need a privilege on Windows; directory links are tested with junctions above
         }
-        File.WriteAllBytes(Path.Combine(unit, "u.xish"), Header(Image("path(file.bin)") + Image("path(dangling.bin)")));
+        File.WriteAllBytes(Path.Combine(unit, "u.xish"), Raw.HeaderFile(Image("path(file.bin)") + Image("path(dangling.bin)")));
         using var file = XisfFile.Open(Path.Combine(unit, "u.xish"));
         Assert.Contains("link", Assert.Throws<XisfExternalBlockException>(() => file.Images[0].ReadPixels<ushort>()).Message);
         Assert.Throws<XisfExternalBlockException>(() => file.Images[1].ReadPixels<ushort>());
@@ -801,7 +798,7 @@ public class DistributedTests
     {
         using var folder = new TempFolder();
         string longName = new('a', 300);
-        File.WriteAllBytes(folder.File("u.xish"), Header(
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(
             Image($"path({new string('a', 5000)})") + Image($"path({longName}/{longName}/{longName}.bin)") + Image("inline:hex", ">0100020003000400</Image><X")
                 .Replace("/><X", "/>")));
         using var file = XisfFile.Open(folder.File("u.xish"));
@@ -827,7 +824,7 @@ public class DistributedTests
             File.WriteAllBytes(folder.File($"img{i}.bin"), Small);
             body.Append(Image($"path(img{i}.bin)"));
         }
-        File.WriteAllBytes(folder.File("u.xish"), Header(body.ToString()));
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(body.ToString()));
         var options = new XisfReadOptions { MaxExternalResources = 3 };
         using (var file = XisfFile.Open(folder.File("u.xish"), options))
         {
@@ -841,7 +838,7 @@ public class DistributedTests
         if (OperatingSystem.IsWindows())
         {
             // The same file written with two cases is opened once.
-            File.WriteAllBytes(folder.File("v.xish"), Header(Image("path(img0.bin)") + Image("path(IMG0.BIN)")));
+            File.WriteAllBytes(folder.File("v.xish"), Raw.HeaderFile(Image("path(img0.bin)") + Image("path(IMG0.BIN)")));
             using var file = XisfFile.Open(folder.File("v.xish"), new XisfReadOptions { MaxExternalResources = 1 });
             Assert.Equal(file.Images[0].ReadPixels<ushort>(), file.Images[1].ReadPixels<ushort>());
         }
@@ -867,7 +864,7 @@ public class DistributedTests
         var tooBig = new ResourceStream(new byte[5000], seekable: false);
         var given = new Queue<Stream>([unreadable, tooBig]);
         var options = new XisfReadOptions { MaxInputBytes = 1000, UrlResolver = (_, _) => ValueTask.FromResult(given.Dequeue()) };
-        using var file = XisfFile.Open(new MemoryStream(Header(Image("url(https://example.com/a)") + Image("url(https://example.com/b)"))), options);
+        using var file = XisfFile.Open(new MemoryStream(Raw.HeaderFile(Image("url(https://example.com/a)") + Image("url(https://example.com/b)"))), options);
         Assert.Throws<XisfExternalBlockException>(() => file.Images[0].ReadPixels<ushort>());
         Assert.Throws<XisfLimitExceededException>(() => file.Images[1].ReadPixels<ushort>());
         Assert.True(tooBig.Disposed);
@@ -880,7 +877,7 @@ public class DistributedTests
         "XISB0100"u8.CopyTo(xisb);
         Node(xisb, 16, 0, 16);
         var resolver = new Resolver(new Dictionary<string, byte[]> { ["https://example.com/d.xisb"] = xisb });
-        using var file = XisfFile.Open(new MemoryStream(Header(Image("url(https://example.com/d.xisb):1") + Image("url(https://example.com/d.xisb):2"))),
+        using var file = XisfFile.Open(new MemoryStream(Raw.HeaderFile(Image("url(https://example.com/d.xisb):1") + Image("url(https://example.com/d.xisb):2"))),
             new XisfReadOptions { UrlResolver = resolver.Resolve });
         Assert.Contains("loops", Assert.Throws<XisfException>(() => file.Images[0].ReadPixels<ushort>()).Message);
         long position = resolver.Given.Single().Position;
@@ -936,7 +933,7 @@ public class DistributedTests
             ["https://example.com/Block.bin"] = Small,
             ["https://example.com/block.bin"] = [9, 0, 8, 0, 7, 0, 6, 0],
         });
-        using var file = XisfFile.Open(new MemoryStream(Header(Image("url(https://example.com/Block.bin)") + Image("url(https://example.com/block.bin)"))),
+        using var file = XisfFile.Open(new MemoryStream(Raw.HeaderFile(Image("url(https://example.com/Block.bin)") + Image("url(https://example.com/block.bin)"))),
             new XisfReadOptions { UrlResolver = resolver.Resolve });
         Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[0].ReadPixels<ushort>());
         Assert.Equal(new ushort[] { 9, 8, 7, 6 }, file.Images[1].ReadPixels<ushort>());
@@ -952,7 +949,7 @@ public class DistributedTests
             File.WriteAllBytes(folder.File($"p{i}.bin"), Encoding.UTF8.GetBytes($"value {i}"));
             body.Append($"<Property id=\"P{i}\" type=\"String\" location=\"path(p{i}.bin)\"/>");
         }
-        File.WriteAllBytes(folder.File("u.xish"), Header(body.ToString()));
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(body.ToString()));
         using var file = XisfFile.Open(folder.File("u.xish"), new XisfReadOptions { MaxExternalResources = 2 });
         Assert.Equal("value 5", file.Properties.GetValue<string>("P5"));
     }

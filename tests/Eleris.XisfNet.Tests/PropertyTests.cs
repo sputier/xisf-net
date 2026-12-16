@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Xml.Linq;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -101,7 +102,7 @@ public class PropertyTests
         var time = new DateTimeOffset(2025, 8, 22, 11, 8, 7, TimeSpan.FromHours(-5)).AddTicks(1234567);
         var file = new XisfFile();
         file.Properties.Set("T:Time", time);
-        string header = Raw.HeaderOf(Raw.Save(file));
+        string header = Raw.HeaderOf(Seeds.Save(file));
         Assert.Contains("value=\"2025-08-22T11:08:07.1234567-05:00\"", header);
         Assert.Contains("XISF:CreationTime\" type=\"TimePoint\"", header);
         var read = Raw.RoundTrip(file).Properties.GetValue<DateTimeOffset>("T:Time");
@@ -177,11 +178,11 @@ public class PropertyTests
         file.Properties.Set("A:NaN", double.NaN);
         file.Properties.Set("A:Inf", float.PositiveInfinity);
         file.Properties.Set("A:MinusInf", double.NegativeInfinity);
-        string header = Raw.HeaderOf(Raw.Save(file));
+        string header = Raw.HeaderOf(Seeds.Save(file));
         Assert.Contains("id=\"A:NaN\" type=\"Float64\" value=\"NaN\"", header);
         Assert.Contains("id=\"A:Inf\" type=\"Float32\" value=\"+Inf\"", header);
         Assert.Contains("id=\"A:MinusInf\" type=\"Float64\" value=\"-Inf\"", header);
-        var read = Raw.Read(Raw.Save(file)).Properties;
+        var read = Raw.Read(Seeds.Save(file)).Properties;
         Assert.True(double.IsNaN(read.GetValue<double>("A:NaN")));
         Assert.Equal(float.PositiveInfinity, read.GetValue<float>("A:Inf"));
         Assert.Equal(double.NegativeInfinity, read.GetValue<double>("A:MinusInf"));
@@ -211,7 +212,7 @@ public class PropertyTests
         // Read from a file with another type: kept as written.
         using var file = Raw.Read(Raw.File("<Property id=\"Instrument:ExposureTime\" type=\"Float64\" value=\"300\"/>"));
         Assert.Equal(XisfPropertyType.Float64, file.Properties.Find("Instrument:ExposureTime")!.Type);
-        Assert.Contains("type=\"Float64\"", Raw.HeaderOf(Raw.Save(file)));
+        Assert.Contains("type=\"Float64\"", Raw.HeaderOf(Seeds.Save(file)));
     }
 
     [Fact]
@@ -221,7 +222,7 @@ public class PropertyTests
         using var file = Raw.Read(Raw.File("<Property id=\"A\" type=\"String\" value=\"M42\"/><Property id=\"B\" type=\"String\" value=\"x\">text</Property>"));
         Assert.Equal("M42", file.Properties.GetValue<string>("A"));
         Assert.Equal("text", file.Properties.GetValue<string>("B"));
-        Assert.DoesNotContain("value=", Raw.HeaderOf(Raw.Save(file)).Split("<Metadata")[0]);
+        Assert.DoesNotContain("value=", Raw.HeaderOf(Seeds.Save(file)).Split("<Metadata")[0]);
     }
 
     [Theory]
@@ -291,7 +292,7 @@ public class PropertyTests
     {
         var file = new XisfFile();
         file.Properties.Set("S:Control", "a\u0000b");
-        byte[] bytes = Raw.Save(file);
+        byte[] bytes = Seeds.Save(file);
         var element = XDocument.Parse(Raw.HeaderOf(bytes)).Root!.Elements().First(e => (string?)e.Attribute("id") == "S:Control");
         Assert.Equal("inline:base64", (string?)element.Attribute("location"));
         Assert.Equal("a\u0000b", Raw.Read(bytes).Properties.GetValue<string>("S:Control"));

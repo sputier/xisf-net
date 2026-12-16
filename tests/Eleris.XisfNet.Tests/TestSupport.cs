@@ -1,45 +1,23 @@
 using System.Buffers.Binary;
 using System.Text;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
 /// <summary>Builds XISF files byte by byte, valid or not, for the tests of the reader.</summary>
 internal static class Raw
 {
-    public const string Ns = "http://www.pixinsight.com/xisf";
+    public const string Ns = Seeds.Ns;
 
     /// <summary>A file of a header (the inside of the xisf element) and blocks at given positions.</summary>
-    public static byte[] File(string body, params (long Position, byte[] Data)[] blocks) =>
-        Header($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><xisf version=\"1.0\" xmlns=\"{Ns}\">{body}</xisf>", blocks);
+    public static byte[] File(string body, params (long Position, byte[] Data)[] blocks) => Seeds.Monolithic(Seeds.Xml(body), blocks);
 
     /// <summary>An XISF header file (.xish): the XML header, alone (section 9.3).</summary>
-    public static byte[] HeaderFile(string body) =>
-        Encoding.UTF8.GetBytes($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><xisf version=\"1.0\" xmlns=\"{Ns}\">{body}</xisf>");
-
-    /// <summary>A file of a complete XML header and blocks at given positions.</summary>
-    public static byte[] Header(string xml, params (long Position, byte[] Data)[] blocks)
-    {
-        byte[] header = Encoding.UTF8.GetBytes(xml);
-        long length = 16 + header.Length;
-        foreach (var (position, data) in blocks) length = Math.Max(length, position + data.Length);
-        var file = new byte[length];
-        "XISF0100"u8.CopyTo(file);
-        BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(8), (uint)header.Length);
-        header.CopyTo(file, 16);
-        foreach (var (position, data) in blocks) data.CopyTo(file, position);
-        return file;
-    }
+    public static byte[] HeaderFile(string body) => Encoding.UTF8.GetBytes(Seeds.Xml(body));
 
     public static XisfFile Read(byte[] bytes, XisfReadOptions? options = null) => XisfFile.Read(new MemoryStream(bytes), options);
 
-    public static byte[] Save(XisfFile file, XisfWriteOptions? options = null)
-    {
-        using var stream = new MemoryStream();
-        file.Save(stream, options);
-        return stream.ToArray();
-    }
-
-    public static XisfFile RoundTrip(XisfFile file, XisfWriteOptions? options = null) => Read(Save(file, options));
+    public static XisfFile RoundTrip(XisfFile file, XisfWriteOptions? options = null) => Read(Seeds.Save(file, options));
 
     /// <summary>The XML header of a monolithic file, or the whole of an XISF header file (.xish), which holds only its XML header.</summary>
     public static string HeaderOf(byte[] file)
@@ -84,8 +62,54 @@ internal sealed class TempFolder : IDisposable
         {
             Directory.Delete(Path, recursive: true);
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            // A file of the folder may be busy for a moment: the folder is in the temporary directory.
         }
+    }
+}
+
+/// <summary>
+/// Timings that a busy machine does not turn into failures: a test never compares a time with a fixed duration, only the times of two
+/// pieces of work of the same run, each taken as the best of several runs (a pause of the machine slows a run, never the best of five).
+/// </summary>
+internal static class Timing
+{
+    /// <summary>The shortest duration of <paramref name="runs"/> runs of <paramref name="work"/>, after one run that is not counted.</summary>
+    public static TimeSpan Best(Action work, int runs = 5)
+    {
+        work();
+        var best = TimeSpan.MaxValue;
+        for (int i = 0; i < runs; i++)
+        {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            work();
+            var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start);
+            if (elapsed < best) best = elapsed;
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// Fails when the work for <paramref name="large"/> items costs more than <paramref name="maxRatio"/> times the work for
+    /// <paramref name="small"/> items although it is longer than <paramref name="floor"/>: for a size ratio of 4, a cost in proportion to the
+    /// size gives 4, a cost in the square of the size gives 16.
+    /// </summary>
+    public static void AssertScales(Action<int> work, int small, int large, double maxRatio, TimeSpan floor)
+    {
+        var fast = Best(() => work(small), runs: 3);
+        var slow = Best(() => work(large), runs: 3);
+        double ratio = slow / fast;
+        Assert.True(slow < floor || ratio <= maxRatio,
+            $"{large} items took {slow.TotalMilliseconds:F0} ms and {small} items {fast.TotalMilliseconds:F1} ms: a ratio of {ratio:F1} for a size ratio of {(double)large / small:F0}.");
+    }
+
+    /// <summary>Fails when <paramref name="work"/> costs more than <paramref name="maxRatio"/> times <paramref name="baseline"/>.</summary>
+    public static void AssertNoMoreThan(Action work, Action baseline, double maxRatio)
+    {
+        var reference = Best(baseline);
+        var measured = Best(work);
+        Assert.True(measured <= reference * maxRatio,
+            $"The work took {measured.TotalMilliseconds:F1} ms, the reference {reference.TotalMilliseconds:F1} ms: more than {maxRatio:F0} times.");
     }
 }

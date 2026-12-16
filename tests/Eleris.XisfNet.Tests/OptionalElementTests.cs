@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Xml.Linq;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -28,7 +29,7 @@ public class OptionalElementTests
     {
         var file = new XisfFile();
         file.Images.Add(image);
-        return XDocument.Parse(Raw.HeaderOf(Raw.Save(file, options))).Root!.Elements().Single(e => e.Name.LocalName == "Image");
+        return XDocument.Parse(Raw.HeaderOf(Seeds.Save(file, options))).Root!.Elements().Single(e => e.Name.LocalName == "Image");
     }
 
     private static XElement Child(XElement image, string name) => image.Elements().Single(e => e.Name.LocalName == name);
@@ -403,7 +404,7 @@ public class OptionalElementTests
         image.IccProfile = new XisfIccProfile(profile);
         var file = new XisfFile();
         file.Images.Add(image);
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 
         using (var opened = await XisfFile.OpenAsync(new MemoryStream(bytes)))
             Assert.Equal(profile, opened.Images[0].IccProfile!.ToArray());
@@ -722,7 +723,7 @@ public class OptionalElementTests
         Assert.Null(image.IccProfile);
         Assert.Null(image.Thumbnail);
         Assert.Equal(2, image.UnknownElements.Count);
-        var saved = Raw.Save(file);
+        var saved = Seeds.Save(file);
         var root = XDocument.Parse(Raw.HeaderOf(saved)).Root!.Elements().Single(e => e.Name.LocalName == "Image");
         string[] parts = ((string)Child(root, "ICCProfile").Attribute("location")!).Split(':');
         Assert.Equal(data, saved.AsSpan(int.Parse(parts[1]), int.Parse(parts[2])).ToArray());

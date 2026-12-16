@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Eleris.XisfNet.Compression;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Compression;
 
@@ -17,14 +18,14 @@ public class FastPathTests
     {
         foreach (int length in Lengths(itemSize))
         {
-            var source = TestData.Random(length, length * 31 + itemSize);
+            var source = Seeds.Noise(length, length * 31 + itemSize);
             var expected = new byte[length];
             var actual = new byte[length];
-            ByteShuffling.ShuffleScalar(source, expected, itemSize);
+            ReferenceShuffling.Shuffle(source, expected, itemSize);
             ByteShuffling.Shuffle(source, actual, itemSize);
             Assert.True(expected.AsSpan().SequenceEqual(actual), $"shuffle, item size {itemSize}, length {length}");
 
-            ByteShuffling.UnshuffleScalar(source, expected, itemSize);
+            ReferenceShuffling.Unshuffle(source, expected, itemSize);
             ByteShuffling.Unshuffle(source, actual, itemSize);
             Assert.True(expected.AsSpan().SequenceEqual(actual), $"unshuffle, item size {itemSize}, length {length}");
         }
@@ -38,7 +39,7 @@ public class FastPathTests
     {
         foreach (int length in Lengths(itemSize))
         {
-            var source = TestData.Random(length, length + 7);
+            var source = Seeds.Noise(length, length + 7);
             var buffer = new byte[length + 64];
             buffer.AsSpan().Fill(0xCD);
             ByteShuffling.Shuffle(source, buffer.AsSpan(32, length), itemSize);
@@ -60,7 +61,7 @@ public class FastPathTests
             var slice = source.AsSpan(0, source.Length - 3);
             var expected = new byte[slice.Length];
             var actual = new byte[slice.Length];
-            ByteShuffling.ShuffleScalar(slice, expected, itemSize);
+            ReferenceShuffling.Shuffle(slice, expected, itemSize);
             ByteShuffling.Shuffle(slice, actual, itemSize);
             Assert.True(expected.AsSpan().SequenceEqual(actual), $"item size {itemSize}");
             ByteShuffling.Unshuffle(actual, expected, itemSize);
@@ -79,7 +80,7 @@ public class FastPathTests
                 foreach (int room in new[] { 0, 1, 7, 8, 15, 16, 40 })
                 {
                     int position = offset + 3;
-                    var history = TestData.Random(position, offset * 131 + length);
+                    var history = Seeds.Noise(position, offset * 131 + length);
                     var expected = new byte[position + length + room];
                     history.CopyTo(expected, 0);
                     expected.AsSpan(position + length).Fill(0xEE);
@@ -106,7 +107,7 @@ public class FastPathTests
             for (int length = 1; length <= 64; length++)
             {
                 backing.AsSpan().Fill(0x5A);
-                TestData.Random(offset, offset).CopyTo(backing, 100);
+                Seeds.Noise(offset, offset).CopyTo(backing, 100);
                 // The buffer ends right after the match; the guard bytes after it must stay.
                 var buffer = backing.AsSpan(100, offset + length);
                 LzCopy.Match(buffer, offset, offset, length);
@@ -122,7 +123,7 @@ public class FastPathTests
         {
             foreach (int room in new[] { 0, 1, 15, 16, 17, 32 })
             {
-                var source = TestData.Random(length + room, length * 7 + room);
+                var source = Seeds.Noise(length + room, length * 7 + room);
                 var destination = new byte[length + room];
                 LzCopy.Literals(source, 0, destination, 0, length);
                 Assert.True(source.AsSpan(0, length).SequenceEqual(destination.AsSpan(0, length)), $"length {length}, room {room}");
@@ -169,7 +170,7 @@ public class FastPathTests
             int sequences = rng.Next(1, 30);
             for (int s = 0; s < sequences; s++)
             {
-                var literals = TestData.Random(rng.Next(expected.Count == 0 ? 1 : 0, 41), rng.Next());
+                var literals = Seeds.Noise(rng.Next(expected.Count == 0 ? 1 : 0, 41), rng.Next());
                 expected.AddRange(literals);
                 int offset = rng.Next(1, Math.Min(40, expected.Count) + 1);
                 int length = rng.Next(4, 71);
@@ -177,7 +178,7 @@ public class FastPathTests
                 written = Lz4Sequences.WriteSequence(block, written, literals, offset, length);
             }
             // The last literals: none to 20, so that matches also end the block 0 to 20 bytes before its end.
-            var last = TestData.Random(rng.Next(0, 21), rng.Next());
+            var last = Seeds.Noise(rng.Next(0, 21), rng.Next());
             expected.AddRange(last);
             written = Lz4Sequences.WriteLastLiterals(block, written, last);
 
@@ -195,7 +196,7 @@ public class FastPathTests
         {
             for (int length = 4; length <= 40; length++)
             {
-                var literals = TestData.Random(offset, offset + length);
+                var literals = Seeds.Noise(offset, offset + length);
                 var block = new byte[200];
                 int written = Lz4Sequences.WriteSequence(block, 0, literals, offset, length);
                 var expected = new byte[offset + length];
@@ -249,7 +250,7 @@ public class FastPathTests
             foreach (int length in new[] { 40, 41, 100, 1000, 5000 })
             {
                 var data = new byte[length];
-                var pattern = TestData.Random(period, period);
+                var pattern = Seeds.Noise(period, period);
                 for (int i = 0; i < length; i++) data[i] = pattern[i % period];
                 byte[] frame = ZstdEncoder.Compress(data, 3);
                 var output = new byte[length + 40];
@@ -271,7 +272,7 @@ public class FastPathTests
             {
                 for (int length = 1; length <= 50; length++)
                 {
-                    var history = TestData.Random(offset, offset * 97 + length);
+                    var history = Seeds.Noise(offset, offset * 97 + length);
                     var expected = new byte[offset + length];
                     history.CopyTo(expected, 0);
                     for (int i = offset; i < expected.Length; i++) expected[i] = expected[i - offset];
@@ -351,7 +352,7 @@ public class FastPathTests
         var runs = new byte[300_000];
         var rng = new Random(4);
         for (int i = 0; i < runs.Length;) { byte v = (byte)rng.Next(4); int n = rng.Next(1, 200); for (int k = 0; k < n && i < runs.Length; k++) runs[i++] = v; }
-        var inputs = new[] { TestData.Random(5, 1), TestData.Random(7, 2), TestData.Repetitive(9), TestData.Random(300_000, 3), runs, TestData.Image16(200_000, 5) };
+        var inputs = new[] { Seeds.Noise(5, 1), Seeds.Noise(7, 2), TestData.Repetitive(9), Seeds.Noise(300_000, 3), runs, TestData.Image16(200_000, 5) };
         for (int level = ZstdEncoder.MinLevel; level <= ZstdEncoder.MaxLevel; level++)
         {
             foreach (var data in inputs)

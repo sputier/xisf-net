@@ -70,15 +70,19 @@ public class WideTypeTests
     }
 
     [Fact]
-    public void Float128_text_of_extreme_numbers_is_read_and_written_quickly()
+    public void Float128_text_of_extreme_numbers_costs_about_what_ordinary_numbers_cost()
     {
-        // A header full of such values must not cost seconds per thousand.
-        string[] texts = ["1e4900", "-1e-4900", "1.18973149535723176508575932662800702e4932", "6.5e-4966", "1.5"];
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        for (int i = 0; i < 400; i++)
-            foreach (string text in texts)
-                _ = XisfFloat128.Parse(text).ToString();
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"{watch.Elapsed}");
+        // Powers of ten are computed once and kept: a header full of numbers near the limits of the range must not cost seconds per
+        // thousand. Without the cache, an exponent of 4900 costs hundreds of times an exponent of 300.
+        string[] extreme = ["1e4900", "-1e-4900", "1.18973149535723176508575932662800702e4932", "6.5e-4966", "1.5"];
+        string[] ordinary = ["1.5e300", "-2.5e-300", "3.14159265358979e10", "6.5e-20", "1.5"];
+        static void Run(string[] texts)
+        {
+            for (int i = 0; i < 100; i++)
+                foreach (string text in texts)
+                    _ = XisfFloat128.Parse(text).ToString();
+        }
+        Timing.AssertNoMoreThan(() => Run(extreme), () => Run(ordinary), maxRatio: 40);
     }
 
     [Fact]

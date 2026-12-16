@@ -45,7 +45,8 @@ public static class Seeds
 
     // ---- Written by the library ----
 
-    private static T[] Samples<T>(int count, Func<int, T> make) => Enumerable.Range(0, count).Select(make).ToArray();
+    /// <summary>An array of <paramref name="count"/> values computed from their index.</summary>
+    public static T[] Samples<T>(int count, Func<int, T> make) => Enumerable.Range(0, count).Select(make).ToArray();
 
     private static XisfImage Image(XisfSampleFormat format, int width, int height, int channels, XisfPixelStorage layout = XisfPixelStorage.Planar)
     {
@@ -63,7 +64,8 @@ public static class Seeds
         };
     }
 
-    private static byte[] Save(XisfFile file, XisfWriteOptions? options = null)
+    /// <summary>The bytes of a file saved by the library.</summary>
+    public static byte[] Save(XisfFile file, XisfWriteOptions? options = null)
     {
         using var stream = new MemoryStream();
         file.Save(stream, options);
@@ -321,6 +323,16 @@ public static class Seeds
     /// <summary>The XML of a header around <paramref name="body"/>.</summary>
     public static string Xml(string body) => $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><xisf version=\"1.0\" xmlns=\"{Ns}\">{body}</xisf>";
 
+    /// <summary>The 16 bytes that open a monolithic file: the signature, the length of the XML header, a reserved field.</summary>
+    public static byte[] Preamble(int headerLength, uint reserved = 0)
+    {
+        var preamble = new byte[16];
+        "XISF0100"u8.CopyTo(preamble);
+        BinaryPrimitives.WriteUInt32LittleEndian(preamble.AsSpan(8), (uint)headerLength);
+        BinaryPrimitives.WriteUInt32LittleEndian(preamble.AsSpan(12), reserved);
+        return preamble;
+    }
+
     /// <summary>A file of the monolithic layout: the preamble, the XML header, and blocks at given positions.</summary>
     public static byte[] Monolithic(string xml, params (long Position, byte[] Data)[] blocks)
     {
@@ -328,18 +340,37 @@ public static class Seeds
         long length = 16 + header.Length;
         foreach (var (position, data) in blocks) length = Math.Max(length, position + data.Length);
         var file = new byte[length];
-        "XISF0100"u8.CopyTo(file);
-        BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(8), (uint)header.Length);
+        Preamble(header.Length).CopyTo(file, 0);
         header.CopyTo(file, 16);
         foreach (var (position, data) in blocks) data.CopyTo(file, position);
         return file;
     }
 
-    private static byte[] Zlib(ReadOnlySpan<byte> data)
+    /// <summary>A zlib stream of the bytes.</summary>
+    public static byte[] Zlib(ReadOnlySpan<byte> data)
     {
         using var output = new MemoryStream();
         using (var zlib = new ZLibStream(output, CompressionLevel.Optimal)) zlib.Write(data);
         return output.ToArray();
+    }
+
+    /// <summary>Bytes of a seeded random generator: the same for the same seed, and no codec makes them smaller.</summary>
+    public static byte[] Noise(int length, int seed)
+    {
+        var data = new byte[length];
+        new Random(seed).NextBytes(data);
+        return data;
+    }
+
+    /// <summary>Planar samples (channel after channel) as the samples of the normal storage (the channels of a pixel together).</summary>
+    public static T[] Interleave<T>(T[] planar, int channels)
+    {
+        int pixels = planar.Length / channels;
+        var normal = new T[planar.Length];
+        for (int c = 0; c < channels; c++)
+            for (int i = 0; i < pixels; i++)
+                normal[i * channels + c] = planar[c * pixels + i];
+        return normal;
     }
 
     private static string Sha1(byte[] data) => "sha-1:" + Convert.ToHexStringLower(SHA1.HashData(data));

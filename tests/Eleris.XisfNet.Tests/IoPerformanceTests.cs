@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Xml.Linq;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -18,18 +19,11 @@ public class IoPerformanceTests
         body.Append("<x:Other xmlns:x=\"urn:other\" x:attr=\"1\"><x:Child/></x:Other></Image>");
         string xml = $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><!--first--><xisf version=\"1.0\" xmlns=\"{Raw.Ns}\">{body}</xisf>";
 
-        using var file = Raw.Read(Raw.Header(xml));
+        using var file = Raw.Read(Seeds.Monolithic(xml));
         var expected = XDocument.Parse(xml, LoadOptions.PreserveWhitespace);
         Assert.Equal(expected.ToString(SaveOptions.DisableFormatting), file.HeaderDocument!.ToString(SaveOptions.DisableFormatting));
         Assert.Equal("<instance id=\"1\"/>\n  two lines", file.Images[0].Properties.Find("PixInsight:History")!.Value);
         Assert.Equal("<raw> & text", file.Images[0].Properties.Find("A:B")!.Value);
-    }
-
-    private static byte[] Pixels(int count)
-    {
-        var pixels = new byte[count * 2];
-        new Random(5).NextBytes(pixels);
-        return pixels;
     }
 
     private static byte[] FileWithChecksum(byte[] stored, string algorithm, string digest, bool big = false) =>
@@ -45,10 +39,10 @@ public class IoPerformanceTests
     [Fact]
     public void A_block_copied_with_the_same_checksum_keeps_its_verified_digest()
     {
-        byte[] pixels = Pixels(5000);
+        byte[] pixels = Seeds.Noise(5000 * 2, 5);
         string digest = Convert.ToHexStringLower(SHA1.HashData(pixels));
         using var file = XisfFile.Open(new MemoryStream(FileWithChecksum(pixels, "sha-1", digest.ToUpperInvariant())));
-        byte[] saved = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
+        byte[] saved = Seeds.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
         Assert.Equal("sha-1:" + digest, ChecksumOf(saved));
         Assert.Equal(pixels, ReadBytes(saved));
     }
@@ -62,17 +56,17 @@ public class IoPerformanceTests
     [Fact]
     public void A_damaged_block_is_not_copied_with_its_digest()
     {
-        byte[] pixels = Pixels(5000);
+        byte[] pixels = Seeds.Noise(5000 * 2, 5);
         string digest = Convert.ToHexStringLower(SHA1.HashData(pixels));
         pixels[100] ^= 1;
         byte[] bytes = FileWithChecksum(pixels, "sha-1", digest);
 
         using (var file = XisfFile.Open(new MemoryStream(bytes)))
-            Assert.Throws<XisfChecksumException>(() => Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 }));
+            Assert.Throws<XisfChecksumException>(() => Seeds.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 }));
 
         // Without verification, the digest of the file is not trusted: the one written is that of the bytes written.
         using var unverified = XisfFile.Open(new MemoryStream(bytes), new XisfReadOptions { VerifyChecksums = false });
-        byte[] saved = Raw.Save(unverified, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
+        byte[] saved = Seeds.Save(unverified, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
         Assert.Equal("sha-1:" + Convert.ToHexStringLower(SHA1.HashData(pixels)), ChecksumOf(saved));
         Assert.Equal(pixels, ReadBytes(saved));
     }
@@ -80,21 +74,21 @@ public class IoPerformanceTests
     [Fact]
     public void A_block_whose_bytes_change_or_whose_algorithm_differs_gets_a_new_digest()
     {
-        byte[] pixels = Pixels(5000);
+        byte[] pixels = Seeds.Noise(5000 * 2, 5);
 
         // Big-endian: written little-endian, so its digest is computed again.
         byte[] big = (byte[])pixels.Clone();
         for (int i = 0; i < big.Length; i += 2) (big[i], big[i + 1]) = (big[i + 1], big[i]);
         using (var file = XisfFile.Open(new MemoryStream(FileWithChecksum(big, "sha-1", Convert.ToHexStringLower(SHA1.HashData(big)), big: true))))
         {
-            byte[] saved = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
+            byte[] saved = Seeds.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
             Assert.Equal("sha-1:" + Convert.ToHexStringLower(SHA1.HashData(pixels)), ChecksumOf(saved));
         }
 
         // Another algorithm: computed, and the source is still verified while it is copied.
         using (var file = XisfFile.Open(new MemoryStream(FileWithChecksum(pixels, "sha-1", Convert.ToHexStringLower(SHA1.HashData(pixels))))))
         {
-            byte[] saved = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
+            byte[] saved = Seeds.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
             Assert.Equal("sha-256:" + Convert.ToHexStringLower(SHA256.HashData(pixels)), ChecksumOf(saved));
         }
     }
@@ -102,7 +96,7 @@ public class IoPerformanceTests
     [Fact]
     public async Task The_asynchronous_copy_reuses_the_verified_digest_too()
     {
-        byte[] pixels = Pixels(300_000);
+        byte[] pixels = Seeds.Noise(300_000 * 2, 5);
         string digest = Convert.ToHexStringLower(SHA256.HashData(pixels));
         using var folder = new TempFolder();
         string source = folder.File("source.xisf"), target = folder.File("copy.xisf");
@@ -116,7 +110,7 @@ public class IoPerformanceTests
     [Fact]
     public void A_digest_verified_before_the_save_is_computed_again_from_the_bytes_copied()
     {
-        byte[] pixels = Pixels(5000);
+        byte[] pixels = Seeds.Noise(5000 * 2, 5);
         byte[] bytes = FileWithChecksum(pixels, "sha-1", Convert.ToHexStringLower(SHA1.HashData(pixels)));
         var stream = new MemoryStream();
         stream.Write(bytes);
@@ -129,7 +123,7 @@ public class IoPerformanceTests
         stream.WriteByte((byte)(pixels[10] ^ 0xFF));
         pixels[10] ^= 0xFF;
         stream.Position = 0;
-        byte[] saved = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
+        byte[] saved = Seeds.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
         Assert.Equal("sha-1:" + Convert.ToHexStringLower(SHA1.HashData(pixels)), ChecksumOf(saved));
         Assert.Equal(pixels, ReadBytes(saved));
     }
@@ -139,7 +133,7 @@ public class IoPerformanceTests
     [InlineData(true)]
     public void A_file_cut_short_after_it_was_opened_fails_with_an_XisfException(bool compressed)
     {
-        byte[] pixels = Pixels(800_000);
+        byte[] pixels = Seeds.Noise(800_000 * 2, 5);
         byte[] stored = pixels;
         string compression = "";
         if (compressed)
