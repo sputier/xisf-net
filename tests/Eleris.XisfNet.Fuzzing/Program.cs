@@ -11,6 +11,7 @@ using Eleris.XisfNet.Fuzzing;
 //   seeds --out DIR                   writes the seed corpus
 // Exit status: 0 when nothing was found, 1 when something was, 3 after a hang (the worker cannot stop the hung thread).
 
+PowerThrottling.Disable();
 var arguments = new Arguments(args);
 string corpus = arguments.Get("corpus") ?? Path.Combine(AppContext.BaseDirectory, "Corpus");
 switch (arguments.Command)
@@ -387,5 +388,35 @@ internal static class Campaign
             $"{DateTime.UtcNow:O} {hours:F2} h, {total} inputs ({total / Math.Max(1, (DateTime.UtcNow - started).TotalSeconds):F0}/s), {distinct} distinct findings, {restarts} restarts");
         File.AppendAllText(log, line + Environment.NewLine);
         Console.WriteLine(line);
+    }
+}
+
+/// <summary>
+/// Windows slows down the processes it takes for background work (EcoQoS): a campaign started from a service or a detached shell would
+/// run several times slower. Its processes ask not to be throttled.
+/// </summary>
+internal static partial class PowerThrottling
+{
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct State
+    {
+        public uint Version;
+        public uint ControlMask;
+        public uint StateMask;
+    }
+
+    private const int ProcessPowerThrottlingClass = 4;
+    private const uint ExecutionSpeed = 1;
+
+    [System.Runtime.InteropServices.LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool SetProcessInformation(IntPtr process, int informationClass, ref State information, uint size);
+
+    public static void Disable()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var state = new State { Version = 1, ControlMask = ExecutionSpeed, StateMask = 0 };
+        SetProcessInformation(Process.GetCurrentProcess().Handle, ProcessPowerThrottlingClass, ref state,
+            (uint)System.Runtime.InteropServices.Marshal.SizeOf<State>());
     }
 }
