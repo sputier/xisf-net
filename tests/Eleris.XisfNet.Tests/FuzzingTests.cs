@@ -18,12 +18,12 @@ public sealed class FuzzingCollection;
 [Collection(nameof(FuzzingCollection))]
 public sealed class FuzzingTests : IDisposable
 {
-    private readonly string _work = Path.Combine(Path.GetTempPath(), "xisfnet-fuzz-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly TempFolder _work = new();
     private readonly Engine _engine;
 
     public FuzzingTests()
     {
-        _engine = new Engine(_work, Corpus);
+        _engine = new Engine(_work.Path, Corpus);
     }
 
     private static string Corpus => Path.Combine(AppContext.BaseDirectory, "Corpus");
@@ -31,14 +31,7 @@ public sealed class FuzzingTests : IDisposable
     public void Dispose()
     {
         _engine.Dispose();
-        try
-        {
-            Directory.Delete(_work, recursive: true);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // A link of the sandbox may be busy for a moment: the folder is in the temporary directory.
-        }
+        _work.Dispose();
     }
 
     private static IEnumerable<Variant> Variants(FuzzInput input)

@@ -1,4 +1,5 @@
 using Eleris.XisfNet.Compression;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Compression;
 
@@ -36,7 +37,7 @@ public class Lz4RobustnessTests
     public void Mutated_valid_blocks_either_decode_or_throw_the_dedicated_exception()
     {
         var rng = new Random(77);
-        var inputs = new[] { TestData.Repetitive(5000), TestData.Image16(3000, 1), TestData.Random(500, 2), TestData.Zeros(3000) };
+        var inputs = new[] { TestData.Repetitive(5000), TestData.Image16(3000, 1), Seeds.Noise(500, 2), TestData.Zeros(3000) };
         foreach (var input in inputs)
         {
             var buffer = new byte[Lz4Codec.MaxCompressedLength(input.Length)];

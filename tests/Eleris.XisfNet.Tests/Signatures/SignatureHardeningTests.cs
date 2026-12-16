@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using static Eleris.XisfNet.Tests.Signatures.TestSigner;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Signatures;
 
@@ -231,7 +232,7 @@ public class SignatureHardeningTests
     {
         string root = Root("<Image geometry=\"4:1:1\" sampleFormat=\"UInt8\" location=\"attachment:4096:4\"/>");
         string header = Header(root);
-        using var file = Raw.Read(Raw.Header(header, (4096, new byte[4])));
+        using var file = Raw.Read(Seeds.Monolithic(header, (4096, new byte[4])));
         AssertResult(XisfSignatureStatus.Invalid, XisfSignatureFailure.UnprotectedDataBlock, file.VerifySignature(new XisfSignatureVerificationOptions { PublicKey = Key }));
     }
 
@@ -248,7 +249,7 @@ public class SignatureHardeningTests
         byte[] data = [1, 2, 3, 4];
         string digest = Convert.ToHexStringLower(SHA1.HashData(data));
         string root = Root($"<Image geometry=\"4:1:1\" sampleFormat=\"UInt8\" location=\"attachment:4096:4\" checksum=\"sha-1:{digest}\"/>");
-        using var file = Raw.Read(Raw.Header(Header(root), (4096, data)));
+        using var file = Raw.Read(Seeds.Monolithic(Header(root), (4096, data)));
         AssertResult(XisfSignatureStatus.CannotVerify, XisfSignatureFailure.WeakAlgorithm, file.VerifySignature(new XisfSignatureVerificationOptions { PublicKey = Key }));
         Assert.Equal(XisfSignatureStatus.Valid, file.VerifySignature(new XisfSignatureVerificationOptions { PublicKey = Key, AllowSha1 = true }).Status);
     }
@@ -358,7 +359,7 @@ public class SignatureReviewTests
     public void A_minimum_key_size_below_1024_is_refused_with_the_reading_options_and_without_a_signature()
     {
         // Issue #41: MinKeySize used to be checked only when a signature was verified.
-        byte[] bytes = Raw.Save(new XisfFile());
+        byte[] bytes = Seeds.Save(new XisfFile());
         var options = new XisfReadOptions { SignatureVerification = new XisfSignatureVerificationOptions { MinKeySize = 512 } };
         Assert.Equal("options", Assert.Throws<ArgumentOutOfRangeException>(() => XisfFile.Read(new MemoryStream(bytes), options)).ParamName);
         using var file = XisfFile.Read(new MemoryStream(bytes));
@@ -384,9 +385,9 @@ public class SignatureReviewTests
     {
         string header = Header(Root(Body), new Spec { Between = "\n<!-- between -->\n<?pi x?>\n" });
         Assert.Equal(XisfSignatureStatus.Valid, Verify(header + "\n<!-- after -->").Status);
-        using var padded = Raw.Read(Raw.Header(header + "\0\0\0\0"));
+        using var padded = Raw.Read(Seeds.Monolithic(header + "\0\0\0\0"));
         Assert.Equal(XisfSignatureStatus.Valid, padded.VerifySignature(new XisfSignatureVerificationOptions { PublicKey = Key }).Status);
-        using var bom = Raw.Read([.. "XISF0100"u8, .. BitConverter.GetBytes(Encoding.UTF8.GetByteCount(header) + 3), 0, 0, 0, 0, 0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(header)]);
+        using var bom = Raw.Read([.. Seeds.Preamble(Encoding.UTF8.GetByteCount(header) + 3), 0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(header)]);
         Assert.Equal(XisfSignatureStatus.Valid, bom.VerifySignature(new XisfSignatureVerificationOptions { PublicKey = Key }).Status);
     }
 

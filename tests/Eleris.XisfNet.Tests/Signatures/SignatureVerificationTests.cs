@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Signatures;
 
@@ -80,7 +81,7 @@ public class SignatureVerificationTests
         // Saved again without signing: the signature of the header read is not written back.
         using var saved = Raw.RoundTrip(file);
         Assert.Null(saved.Signature);
-        Assert.DoesNotContain("Signature", Raw.HeaderOf(Raw.Save(file)));
+        Assert.DoesNotContain("Signature", Raw.HeaderOf(Seeds.Save(file)));
     }
 
     [Fact]
@@ -191,7 +192,7 @@ public class SignatureVerificationTests
         int start = header.IndexOf("<SignatureValue>", StringComparison.Ordinal) + "<SignatureValue>".Length;
         char c = header[start + 5];
         string changed = header[..(start + 5)] + (c == 'A' ? 'B' : 'A') + header[(start + 6)..];
-        using var file = Raw.Read(Raw.Header(changed));
+        using var file = Raw.Read(Seeds.Monolithic(changed));
         var result = file.VerifySignature(TrustAll);
         Assert.Equal(XisfSignatureStatus.Invalid, result.Status);
         Assert.Equal(XisfSignatureFailure.SignatureMismatch, result.Failure);
@@ -202,10 +203,10 @@ public class SignatureVerificationTests
     {
         string header = Raw.HeaderOf(File.ReadAllBytes(Vector("detached-rsa-sha256.xisf")));
         string spaced = header.Replace("<Reference URI=\"#XISFRootElement\">", "<Reference  URI = '#XISFRootElement' >");
-        using (var file = Raw.Read(Raw.Header(spaced)))
+        using (var file = Raw.Read(Seeds.Monolithic(spaced)))
             Assert.Equal(XisfSignatureStatus.Valid, file.VerifySignature(TrustAll).Status); // insignificant: canonicalized away
 
-        using var changed = Raw.Read(Raw.Header(header.Replace("<Reference URI=\"#XISFRootElement\">", "<Reference URI=\"#XISFRootElement\" Type=\"x\">")));
+        using var changed = Raw.Read(Seeds.Monolithic(header.Replace("<Reference URI=\"#XISFRootElement\">", "<Reference URI=\"#XISFRootElement\" Type=\"x\">")));
         Assert.Equal(XisfSignatureFailure.SignatureMismatch, changed.VerifySignature(TrustAll).Failure);
     }
 

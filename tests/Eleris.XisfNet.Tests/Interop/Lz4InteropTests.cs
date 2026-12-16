@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Eleris.XisfNet.Compression;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Interop;
 
@@ -24,7 +25,7 @@ public class Lz4InteropTests
             ["short"] = "abc"u8.ToArray(),
             ["thirteen"] = "0123456789abc"u8.ToArray(),
             ["twelve"] = "0123456789ab"u8.ToArray(),
-            ["random"] = InteropData.Noise(4000, 12),
+            ["random"] = Seeds.Noise(4000, 12),
             ["noisy"] = noisy,
             ["long_matches"] = longMatches,
             ["window"] = Enumerable.Range(0, 300000).SelectMany(i => BitConverter.GetBytes((ushort)(i % 30011))).ToArray(),

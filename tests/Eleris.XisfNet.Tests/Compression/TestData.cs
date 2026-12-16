@@ -1,14 +1,8 @@
+using Eleris.XisfNet.Fuzzing;
 namespace Eleris.XisfNet.Tests.Compression;
 
 internal static class TestData
 {
-    public static byte[] Random(int length, int seed)
-    {
-        var data = new byte[length];
-        new Random(seed).NextBytes(data);
-        return data;
-    }
-
     public static byte[] Repetitive(int length) => Enumerable.Range(0, length).Select(i => (byte)"abcdefgh"[i % 8]).ToArray();
 
     public static byte[] Zeros(int length) => new byte[length];
@@ -53,8 +47,8 @@ internal static class TestData
             ["12 bytes of zeros"] = () => Zeros(12),
             ["13 bytes of zeros"] = () => Zeros(13),
             ["17 bytes of zeros"] = () => Zeros(17),
-            ["random 1000"] = () => Random(1000, 1),
-            ["random 200000"] = () => Random(200_000, 2),
+            ["random 1000"] = () => Seeds.Noise(1000, 1),
+            ["random 200000"] = () => Seeds.Noise(200_000, 2),
             ["repetitive 100000"] = () => Repetitive(100_000),
             ["zeros 300000"] = () => Zeros(300_000),
             ["image16"] = () => Image16(60_000, 3),

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -34,15 +35,15 @@ public class PublicApiTests
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<ushort>(new ushort[64 * 64], 64, 64));
         file.Images[0].Compression = XisfCompression.Lz4Hc;
-        using var read = Raw.Read(Raw.Save(file));
+        using var read = Raw.Read(Seeds.Save(file));
         var image = read.Images[0];
         Assert.Equal(new XisfCompression(XisfCompressionCodec.Lz4Hc, Shuffle: true), image.DataBlock!.Compression);
         Assert.StartsWith("lz4hc+sh:8192:2", image.DataBlock.CompressionAttribute);
         Assert.Null(image.DataBlock.SubblocksAttribute);
 
         image.Compression = image.DataBlock.Compression;
-        using var again = Raw.Read(Raw.Save(read));
+        using var again = Raw.Read(Seeds.Save(read));
         Assert.Equal(image.DataBlock.Compression, again.Images[0].DataBlock!.Compression);
-        Assert.Null(Raw.Read(Raw.Save(new XisfFile { Images = { XisfImage.Create<byte>(new byte[4], 2, 2) } })).Images[0].DataBlock!.Compression);
+        Assert.Null(Raw.Read(Seeds.Save(new XisfFile { Images = { XisfImage.Create<byte>(new byte[4], 2, 2) } })).Images[0].DataBlock!.Compression);
     }
 }

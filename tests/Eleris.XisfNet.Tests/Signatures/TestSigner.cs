@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Eleris.XisfNet.Signatures;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Signatures;
 
@@ -76,7 +77,7 @@ internal static class TestSigner
         return signer.SignData(data, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
     }
 
-    public static XisfFile Read(string header, XisfReadOptions? options = null) => Raw.Read(Raw.Header(header), options);
+    public static XisfFile Read(string header, XisfReadOptions? options = null) => Raw.Read(Seeds.Monolithic(header), options);
 
     public static XisfSignatureVerificationResult Verify(string header, XisfSignatureVerificationOptions? options = null)
     {

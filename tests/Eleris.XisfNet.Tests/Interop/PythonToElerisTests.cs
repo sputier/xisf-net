@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests.Interop;
 
@@ -219,7 +220,7 @@ public class PythonToElerisTests(PythonFiles files) : IClassFixture<PythonFiles>
         }
         else
         {
-            string hex = InteropData.Hex(InteropData.PropertyBytes(property.Value));
+            string hex = Convert.ToHexStringLower(InteropData.PropertyBytes(property.Value));
             if (hex != expected["bytes"]!.GetValue<string>()) problems.Add($"{name}: the values differ ({property.Value})");
             if (property.Value is Array array)
             {

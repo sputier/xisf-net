@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using System.Xml.Linq;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -24,7 +25,7 @@ public class WriterTests
     [Fact]
     public void The_layout_follows_the_specification()
     {
-        byte[] bytes = Raw.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
+        byte[] bytes = Seeds.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
         Assert.Equal("XISF0100"u8.ToArray(), bytes[..8]);
         uint length = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(8));
         Assert.Equal(0u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(12)));
@@ -81,7 +82,7 @@ public class WriterTests
         Assert.Equal(3, read.Properties.GetValue<int>("Processing:Steps"));
 
         // Saved again without a change, the header is the same but for the creation time.
-        byte[] first = Raw.Save(read), second = Raw.Save(Raw.Read(first));
+        byte[] first = Seeds.Save(read), second = Seeds.Save(Raw.Read(first));
         static string WithoutTime(byte[] b) => System.Text.RegularExpressions.Regex.Replace(Raw.HeaderOf(b), "CreationTime\" type=\"TimePoint\" value=\"[^\"]*\"", "");
         Assert.Equal(WithoutTime(first), WithoutTime(second));
     }
@@ -100,7 +101,7 @@ public class WriterTests
     public async Task A_file_is_written_to_a_stream_that_cannot_seek_and_asynchronously()
     {
         var file = Sample();
-        byte[] reference = Raw.Save(file);
+        byte[] reference = Seeds.Save(file);
 
         var forward = new MemoryStream();
         file.Save(new ForwardOnlyStream(forward));
@@ -131,12 +132,12 @@ public class WriterTests
     [Fact]
     public void A_damaged_source_is_not_copied_with_a_new_valid_checksum()
     {
-        byte[] bytes = Raw.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
+        byte[] bytes = Seeds.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
         using var probe = Raw.Read(bytes);
         bytes[probe.Images[0].DataBlock!.Position + 10] ^= 1;
         using var opened = XisfFile.Open(new MemoryStream(bytes));
-        Assert.Throws<XisfChecksumException>(() => Raw.Save(opened, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 }));
-        Assert.Throws<XisfChecksumException>(() => Raw.Save(opened));
+        Assert.Throws<XisfChecksumException>(() => Seeds.Save(opened, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 }));
+        Assert.Throws<XisfChecksumException>(() => Seeds.Save(opened));
     }
 
     [Fact]
@@ -199,7 +200,7 @@ public class WriterTests
     {
         var file = Sample();
         file.Images[0].FitsKeywords.Add(new XisfFitsKeyword("BAD", "'\u0001'"));
-        var e = Assert.Throws<InvalidOperationException>(() => Raw.Save(file));
+        var e = Assert.Throws<InvalidOperationException>(() => Seeds.Save(file));
         Assert.Contains("XML 1.0", e.Message);
     }
 
@@ -212,7 +213,7 @@ public class WriterTests
             var file = new XisfFile();
             file.Images.Add(XisfImage.Create<byte>(new byte[200], 200, 1));
             file.Properties.Set("A:Pad", new string('x', extra));
-            byte[] bytes = Raw.Save(file, new XisfWriteOptions { BlockAlignment = 64, MaxInlineBlockSize = 0 });
+            byte[] bytes = Seeds.Save(file, new XisfWriteOptions { BlockAlignment = 64, MaxInlineBlockSize = 0 });
             using var read = Raw.Read(bytes);
             Assert.Equal(0, read.Images[0].DataBlock!.Position % 64);
             Assert.True(read.Images[0].DataBlock!.Position >= 16 + read.HeaderSize);

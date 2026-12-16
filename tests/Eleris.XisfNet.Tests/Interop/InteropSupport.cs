@@ -142,15 +142,6 @@ internal static class InteropData
         _ => throw new NotSupportedException(format.ToString()),
     };
 
-    public static int ItemSize(XisfSampleFormat format) => format switch
-    {
-        XisfSampleFormat.UInt8 => 1,
-        XisfSampleFormat.UInt16 => 2,
-        XisfSampleFormat.UInt32 or XisfSampleFormat.Float32 => 4,
-        XisfSampleFormat.Float64 => 8,
-        _ => throw new NotSupportedException(format.ToString()),
-    };
-
     /// <summary>A smooth signal with some noise, so that it compresses, and the values that are hard for a format (zero, the maximum, NaN, infinities...).</summary>
     public static T[] Samples<T>(int count, int seed) where T : unmanaged
     {
@@ -189,27 +180,6 @@ internal static class InteropData
         }
         return result;
     }
-
-    /// <summary>Samples that no codec makes smaller.</summary>
-    public static byte[] Noise(int count, int seed)
-    {
-        var data = new byte[count];
-        new Random(seed).NextBytes(data);
-        return data;
-    }
-
-    /// <summary>Planar samples (channel after channel) as the samples of the normal storage (the channels of a pixel together).</summary>
-    public static T[] Interleave<T>(T[] planar, int channels)
-    {
-        int pixels = planar.Length / channels;
-        var normal = new T[planar.Length];
-        for (int c = 0; c < channels; c++)
-            for (int i = 0; i < pixels; i++)
-                normal[i * channels + c] = planar[c * pixels + i];
-        return normal;
-    }
-
-    public static string Hex(ReadOnlySpan<byte> bytes) => Convert.ToHexString(bytes).ToLowerInvariant();
 
     private static readonly long EpochTicks = new DateTimeOffset(1970, 1, 1, 0, 0, 0, TimeSpan.Zero).Ticks;
 
@@ -250,7 +220,7 @@ internal static class InteropData
             case bool flag: json["value"] = flag; break;
             case DateTimeOffset time: json["microseconds"] = Microseconds(time); break;
             case Array array:
-                json["bytes"] = Hex(PropertyBytes(array));
+                json["bytes"] = Convert.ToHexStringLower(PropertyBytes(array));
                 if (array.Rank == 2)
                 {
                     json["rows"] = array.GetLength(0);
@@ -261,7 +231,7 @@ internal static class InteropData
                     json["length"] = array.Length;
                 }
                 break;
-            default: json["bytes"] = Hex(PropertyBytes(value)); break;
+            default: json["bytes"] = Convert.ToHexStringLower(PropertyBytes(value)); break;
         }
         return json;
     }

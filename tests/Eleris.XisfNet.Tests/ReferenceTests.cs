@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -120,7 +121,7 @@ public class ReferenceTests
         using var file = Raw.Read(bytes);
         Assert.Equal(1, file.HeaderDocument!.Descendants().Count(e => e.Name.LocalName == "Reference"));
 
-        string header = Raw.HeaderOf(Raw.Save(file));
+        string header = Raw.HeaderOf(Seeds.Save(file));
         Assert.DoesNotContain("Reference", header);
         Assert.DoesNotContain("uid=", header);
         using var back = Raw.RoundTrip(file);
@@ -132,7 +133,7 @@ public class ReferenceTests
     public void An_unknown_element_shared_by_reference_keeps_one_uid_on_save()
     {
         using var file = Raw.Read(Raw.File("<Future uid=\"f\"><Inner/></Future><Reference ref=\"f\"/>"));
-        string header = Raw.HeaderOf(Raw.Save(file));
+        string header = Raw.HeaderOf(Seeds.Save(file));
         Assert.Equal(1, header.Split("uid=\"f\"").Length - 1);
         Assert.Equal(2, header.Split("<Inner").Length - 1);
     }
@@ -172,7 +173,7 @@ public class ReferenceTests
     [Fact]
     public void Elements_without_a_namespace_and_a_negative_limit_are_handled()
     {
-        using var file = Raw.Read(Raw.Header(
+        using var file = Raw.Read(Seeds.Monolithic(
             "<xisf version=\"1.0\"><Property id=\"P\" type=\"String\" value=\"x\" uid=\"p\"/><Reference ref=\" p \"/></xisf>"));
         Assert.Equal(2, file.Properties.Count);
         Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Read(Raw.File(""), new XisfReadOptions { MaxReferenceExpansion = -1 }));

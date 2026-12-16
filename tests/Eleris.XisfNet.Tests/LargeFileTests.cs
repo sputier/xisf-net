@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -19,8 +20,7 @@ internal sealed class SyntheticFileStream : Stream
             + $"<Image {imageAttributes} location=\"attachment:{blockPosition}:{blockSize}\"/></xisf>";
         byte[] header = Encoding.UTF8.GetBytes(xml);
         _head = new byte[blockPosition];
-        "XISF0100"u8.CopyTo(_head);
-        BinaryPrimitives.WriteUInt32LittleEndian(_head.AsSpan(8), (uint)header.Length);
+        Seeds.Preamble(header.Length).CopyTo(_head, 0);
         header.CopyTo(_head, 16);
         BlockPosition = blockPosition;
         Length = blockPosition + blockSize;
@@ -179,14 +179,12 @@ public class LargeFileTests
     {
         // 7 x 5 x 3 image, in a layout of its own.
         planar = [.. Enumerable.Range(0, 7 * 5 * 3).Select(i => (ushort)(i * 37 + 5))];
-        var samples = layout == XisfPixelStorage.Planar ? planar : Interleave(planar, 7 * 5, 3);
+        var samples = layout == XisfPixelStorage.Planar ? planar : Seeds.Interleave(planar, 3);
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<ushort>(samples, [7, 5], 3, layout));
         return file;
     }
 
-    private static ushort[] Interleave(ushort[] planar, int pixels, int channels) =>
-        [.. Enumerable.Range(0, pixels * channels).Select(i => planar[i % channels * pixels + i / channels])];
 
     public static TheoryData<XisfPixelStorage, bool, bool> Layouts => new()
     {
@@ -201,7 +199,7 @@ public class LargeFileTests
     {
         var options = new XisfWriteOptions { Compression = compressed ? XisfCompression.Zstd : null, ChecksumAlgorithm = checksummed ? XisfChecksumAlgorithm.Sha256 : XisfChecksumAlgorithm.None, MaxInlineBlockSize = 0 };
         var written = Sample(layout, options, out var planar);
-        var bytes = Raw.Save(written, options);
+        var bytes = Seeds.Save(written, options);
         using var opened = XisfFile.Open(new MemoryStream(bytes));
         foreach (var image in new[] { opened.Images[0], written.Images[0] })
             for (int channel = 0; channel < 3; channel++)
@@ -222,7 +220,7 @@ public class LargeFileTests
     {
         var options = new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize = 0 };
         var file = Sample(XisfPixelStorage.Planar, options, out _);
-        byte[] bytes = Raw.Save(file, options);
+        byte[] bytes = Seeds.Save(file, options);
         using (var good = XisfFile.Open(new MemoryStream(bytes))) Assert.Equal(7, good.Images[0].ReadRows<ushort>(1, 4, 1).Length);
 
         bytes[^3] ^= 0xFF;
@@ -248,7 +246,7 @@ public class LargeFileTests
     public async Task A_stream_that_does_not_seek_is_read_into_memory_with_its_limits_and_not_opened()
     {
         var file = Sample(XisfPixelStorage.Planar, null, out var planar);
-        byte[] bytes = Raw.Save(file);
+        byte[] bytes = Seeds.Save(file);
         using (var read = XisfFile.Read(new ForwardOnlyStream(new MemoryStream(bytes)))) Assert.Equal(planar, read.Images[0].ReadPixels<ushort>());
         using (var readAsync = await XisfFile.ReadAsync(new ForwardOnlyStream(new MemoryStream(bytes)))) Assert.Equal(planar, await readAsync.Images[0].ReadPixelsAsync<ushort>());
 
@@ -265,7 +263,7 @@ public class LargeFileTests
     [Fact]
     public async Task A_stream_that_does_not_seek_and_that_is_not_a_file_or_is_cut_short_fails_with_an_xisf_error()
     {
-        byte[] bytes = Raw.Save(Sample(XisfPixelStorage.Planar, null, out _));
+        byte[] bytes = Seeds.Save(Sample(XisfPixelStorage.Planar, null, out _));
         Assert.Throws<XisfException>(() => XisfFile.Read(new ForwardOnlyStream(new MemoryStream(bytes[..(bytes.Length / 2)]))));
         await Assert.ThrowsAsync<XisfException>(() => XisfFile.ReadAsync(new ForwardOnlyStream(new MemoryStream([1, 2, 3]))));
         using var cancelled = new CancellationTokenSource();
@@ -281,7 +279,7 @@ public class LargeFileTests
     {
         using var folder = new TempFolder();
         var file = Sample(XisfPixelStorage.Planar, null, out _);
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 });
         string path = folder.File("a.xisf");
         File.WriteAllBytes(path, bytes);
         using var source = new CancellationTokenSource();
@@ -312,7 +310,7 @@ public class LargeFileTests
     public async Task The_asynchronous_copies_fill_a_memory_like_the_synchronous_ones()
     {
         var file = Sample(XisfPixelStorage.Normal, null, out var planar);
-        using var opened = XisfFile.Open(new MemoryStream(Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 })));
+        using var opened = XisfFile.Open(new MemoryStream(Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 })));
         var image = opened.Images[0];
         var all = new ushort[110];
         await image.CopyPixelsAsync<ushort>(all.AsMemory(5));

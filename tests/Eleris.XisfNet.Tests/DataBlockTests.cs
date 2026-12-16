@@ -5,6 +5,7 @@ using System.Text;
 using System.Xml.Linq;
 using Eleris.XisfNet.Blocks;
 using Eleris.XisfNet.Compression;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -58,7 +59,7 @@ public class DataBlockTests
         Assert.Equal(XisfByteOrder.BigEndian, file.Images[0].DataBlock!.ByteOrder);
 
         // Written back little-endian, the default of XISF.
-        byte[] saved = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 });
+        byte[] saved = Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 });
         Assert.DoesNotContain("byteOrder", Raw.HeaderOf(saved));
         Assert.Equal(new ushort[] { 1, 2, 3, 256 }, Raw.Read(saved).Images[0].ReadPixels<ushort>());
     }
@@ -138,7 +139,7 @@ public class DataBlockTests
         var samples = Enumerable.Range(0, 3000).Select(i => (float)i).ToArray();
         file.Images.Add(XisfImage.Create<float>(samples, 100, 30));
         file.Images[0].Properties.Set("Test:Vector", new int[] { 1, 2, 3 });
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = algorithm });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { ChecksumAlgorithm = algorithm });
 
         using var read = Raw.Read(bytes);
         Assert.Equal(algorithm, read.Images[0].DataBlock!.ChecksumAlgorithm);
@@ -212,20 +213,13 @@ public class DataBlockTests
         return hasher.GetHexDigest();
     }
 
-    private static byte[] Zlib(byte[] data)
-    {
-        using var output = new MemoryStream();
-        using (var zlib = new ZLibStream(output, CompressionLevel.Optimal)) zlib.Write(data);
-        return output.ToArray();
-    }
-
     [Fact]
     public void Zlib_blocks_are_decompressed()
     {
         var samples = Enumerable.Range(0, 400).Select(i => (ushort)(i % 7)).ToArray();
         byte[] raw = new byte[800];
         Buffer.BlockCopy(samples, 0, raw, 0, 800);
-        byte[] compressed = Zlib(raw);
+        byte[] compressed = Seeds.Zlib(raw);
         string attributes = $"compression=\"zlib:800\" checksum=\"sha-1:{Convert.ToHexStringLower(SHA1.HashData(compressed))}\"";
         byte[] bytes = Raw.File($"<Image geometry=\"20:20:1\" sampleFormat=\"UInt16\" location=\"attachment:4096:{compressed.Length}\" {attributes}/>",
             (4096, compressed));
@@ -240,7 +234,7 @@ public class DataBlockTests
     public void Zlib_sub_blocks_are_decompressed_one_after_the_other()
     {
         byte[] raw = Enumerable.Range(0, 64).Select(i => (byte)i).ToArray();
-        byte[] first = Zlib(raw[..40]), second = Zlib(raw[40..]);
+        byte[] first = Seeds.Zlib(raw[..40]), second = Seeds.Zlib(raw[40..]);
         byte[] stored = [.. first, .. second];
         string attributes = $"compression=\"zlib:64\" subblocks=\"{first.Length},40:{second.Length},24\"";
         using var file = Raw.Read(Raw.File($"<Image geometry=\"8:8:1\" sampleFormat=\"UInt8\" location=\"attachment:2048:{stored.Length}\" {attributes}/>",
@@ -264,13 +258,13 @@ public class DataBlockTests
     [Fact]
     public void Damaged_compressed_data_is_refused()
     {
-        byte[] compressed = Zlib(new byte[100]);
+        byte[] compressed = Seeds.Zlib(new byte[100]);
         compressed[3] ^= 0xFF;
         using var file = XisfFile.Open(new MemoryStream(Raw.File($"<Image geometry=\"100:1\" sampleFormat=\"UInt8\" location=\"attachment:2048:{compressed.Length}\" compression=\"zlib:100\"/>",
             (2048, compressed))));
         Assert.ThrowsAny<XisfException>(() => file.Images[0].ReadPixels<byte>());
 
-        byte[] shorter = Zlib(new byte[50]);
+        byte[] shorter = Seeds.Zlib(new byte[50]);
         using var file2 = XisfFile.Open(new MemoryStream(Raw.File($"<Image geometry=\"100:1\" sampleFormat=\"UInt8\" location=\"attachment:2048:{shorter.Length}\" compression=\"zlib:100\"/>",
             (2048, shorter))));
         Assert.Throws<XisfCompressionException>(() => file2.Images[0].ReadPixels<byte>());
@@ -317,14 +311,14 @@ public class DataBlockTests
             + "<ICCProfile location=\"attachment:4096:5\" compression=\"zstd:100\"/>", (2048, stored), (4096, stored));
         foreach (var file in new[] { Raw.Read(bytes), XisfFile.Open(new MemoryStream(bytes)) })
         {
-            using var saved = Raw.Read(Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 }));
+            using var saved = Raw.Read(Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 }));
             var block = saved.Images[0].DataBlock!;
             Assert.Equal("lzma+sh:8:2", block.CompressionAttribute);
             Assert.Null(block.Compression);
             Assert.Equal(XisfByteOrder.BigEndian, block.ByteOrder);
             Assert.Equal(5, block.Size);
             Assert.Throws<XisfCompressionException>(() => saved.Images[0].ReadPixels<ushort>());
-            string header = Raw.HeaderOf(Raw.Save(saved));
+            string header = Raw.HeaderOf(Seeds.Save(saved));
             Assert.Contains("compression=\"zstd:100\"", header);
             file.Dispose();
         }
@@ -334,7 +328,7 @@ public class DataBlockTests
     public void A_sub_block_whose_lengths_are_equal_is_stored_uncompressed()
     {
         byte[] raw = Enumerable.Range(0, 64).Select(i => (byte)i).ToArray();
-        byte[] first = Zlib(raw[..40]);
+        byte[] first = Seeds.Zlib(raw[..40]);
         byte[] stored = [.. first, .. raw[40..]];
         string attributes = $"compression=\"zlib:64\" subblocks=\"{first.Length},40:24,24\"";
         using var file = Raw.Read(Raw.File($"<Image geometry=\"8:8:1\" sampleFormat=\"UInt8\" location=\"attachment:2048:{stored.Length}\" {attributes}/>",
@@ -346,7 +340,7 @@ public class DataBlockTests
     [Fact]
     public void The_Data_element_of_an_embedded_block_carries_its_compression()
     {
-        byte[] compressed = Zlib(Pixels);
+        byte[] compressed = Seeds.Zlib(Pixels);
         using var file = Raw.Read(Raw.File(Image("embedded", "compression=\"zlib:999\"",
             $"<Data encoding=\"base64\" compression=\"zlib:8\">{Convert.ToBase64String(compressed)}</Data>")));
         Assert.Equal(new ushort[] { 1, 2, 3, 4 }, file.Images[0].ReadPixels<ushort>());
@@ -376,7 +370,7 @@ public class DataBlockTests
         var samples = Enumerable.Range(0, 10000).Select(i => (ushort)(i / 100)).ToArray();
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<ushort>(samples, 100, 100));
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, Compression = new XisfCompression(XisfCompressionCodec.Zlib, 100) });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, Compression = new XisfCompression(XisfCompressionCodec.Zlib, 100) });
 
         using var read = Raw.Read(bytes);
         Assert.Equal("zlib:20000", read.Images[0].DataBlock!.CompressionAttribute);
@@ -398,7 +392,7 @@ public class DataBlockTests
     {
         var file = new XisfFile();
         file.Images.Add(XisfImage.Create<byte>(new byte[10000], 100, 100));
-        byte[] bytes = Raw.Save(file);
+        byte[] bytes = Seeds.Save(file);
         Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions { MaxBlockSize = 5000 }));
         using var opened = XisfFile.Open(new MemoryStream(bytes), new XisfReadOptions { MaxBlockSize = 5000 });
         Assert.Equal(10000, opened.Images[0].ReadPixels<byte>().Length);
@@ -412,7 +406,7 @@ public class DataBlockTests
         file.Images.Add(XisfImage.Create<byte>(new byte[] { 1, 2, 3 }, 3, 1));
         file.Images[1].FitsKeywords.Add(new XisfFitsKeyword("OBJECT", "'small'"));
         file.Images[0].Properties.Set("A:Big", new double[1000]).Set("A:Small", new double[] { 1, 2 });
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions { BlockAlignment = 512, MaxInlineBlockSize = 100 });
+        byte[] bytes = Seeds.Save(file, new XisfWriteOptions { BlockAlignment = 512, MaxInlineBlockSize = 100 });
 
         var root = XDocument.Parse(Raw.HeaderOf(bytes)).Root!;
         var locations = root.Descendants().Select(e => (string?)e.Attribute("location")).OfType<string>().ToList();
@@ -436,9 +430,9 @@ public class DataBlockTests
     public void Write_options_out_of_range_are_refused()
     {
         var file = new XisfFile();
-        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Save(file, new XisfWriteOptions { BlockAlignment = 0 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Save(file, new XisfWriteOptions { BlockAlignment = 70000 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = -1 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = (XisfChecksumAlgorithm)42 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Seeds.Save(file, new XisfWriteOptions { BlockAlignment = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Seeds.Save(file, new XisfWriteOptions { BlockAlignment = 70000 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = -1 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Seeds.Save(file, new XisfWriteOptions { ChecksumAlgorithm = (XisfChecksumAlgorithm)42 }));
     }
 }

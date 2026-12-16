@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Eleris.XisfNet.Fuzzing;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -100,7 +101,7 @@ public class PixInsightFormTests
         using var saved = Raw.RoundTrip(file);
         var a = file.Images[0];
         var b = saved.Images[0];
-        var header = XDocument.Parse(Raw.HeaderOf(Raw.Save(file))).Root!.Elements().Single(e => e.Name.LocalName == "Image");
+        var header = XDocument.Parse(Raw.HeaderOf(Seeds.Save(file))).Root!.Elements().Single(e => e.Name.LocalName == "Image");
         var display = header.Elements().Single(e => e.Name.LocalName == "DisplayFunction");
         Assert.Equal("0.003027269849553704:0.002903277054429054:0.0026797940954566:0.5", (string)display.Attribute("m")!);
         Assert.Equal("inch", (string)header.Elements().Single(e => e.Name.LocalName == "Resolution").Attribute("unit")!);
