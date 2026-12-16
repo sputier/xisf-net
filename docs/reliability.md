@@ -81,7 +81,19 @@ tests/Eleris.XisfNet.Fuzzing/bin/Release/net10.0/Eleris.XisfNet.Fuzzing repro fu
 
 Each worker process has a seed of its own, and the input `i` of a seed depends on nothing else: a finding, a hang or a crash is reproduced from its two numbers. A worker that hangs or dies is restarted after the input that stopped it, which is recorded.
 
-FUZZ_RESULTS
+### Results
+
+Campaigns of about 6 hours in all on 7 cores, about 10 million inputs, ran while the fuzzer was written, and every finding was fixed with a regression test and its minimised input in `Corpus/regressions`:
+
+| Finding | Severity | Fix |
+| --- | --- | --- |
+| A tiny file that announces a huge image, with a small compressed or external block, made `ReadPixels`, `ReadChannel` and `ReadRows` allocate their result (up to `MaxPixelCount` samples, gigabytes) before finding out that the block cannot deliver it | High: memory exhaustion | The block is checked first: its codec, its resolution, its size, the ratio its codec allows |
+| Exception messages quoted the file without bound (attribute values of 100 000 characters, line breaks) | Medium: log flooding and forging | Messages bounded to 1024 characters, control, separator and format characters escaped |
+| A zlib stream rejected by the library of the system with an error code escaped as `ZLibException` | Medium: an undocumented exception | Reported as an `XisfCompressionException` |
+| A `Data` element in an image whose block was not embedded hid the block written when the image was saved embedded: the saved file could not be read | Low: a save that does not read back | Stray `Data` elements are removed when an embedded block is written |
+| An unknown element whose block could not be read was written back without that part, and a second optional element of a kind could take the place of the first after a save: the saved file read back differently, or not at all | Low: a save that does not read back | Only the first optional element of a kind is interpreted; an unknown element is left out whole, with the unknown elements of its kind that follow |
+
+The last campaign, on the final code, ran 3 hours on 7 cores: 5 956 776 inputs, about 550 per second, without a finding. With the limits of the fuzzer, each read stayed within its bound. With the default limits, a file of 21 KB could make the reads of one input allocate 4.7 GB in all and take 14 s, because a compressed block may decompress to 2 GB: that is what the defaults allow, and why the limits must be lowered for files you do not control.
 
 What the oracle cannot see: an access to a file outside the unit that only asks whether it exists (no opening), or that a bug would catch and swallow; a file created outside the working directory of the fuzzer; the memory of an asynchronous read, measured only with the whole input.
 

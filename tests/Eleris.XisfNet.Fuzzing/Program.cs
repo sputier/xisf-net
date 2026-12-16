@@ -318,10 +318,10 @@ internal static class Campaign
             if (DateTime.UtcNow - lastStatus > TimeSpan.FromMinutes(1))
             {
                 lastStatus = DateTime.UtcNow;
-                WriteStatus(log, output, firstSeed, workers, executed, started, restarts);
+                WriteStatus(log, output, firstSeed, processes, executed, started, restarts);
             }
         }
-        WriteStatus(log, output, firstSeed, workers, executed, started, restarts);
+        WriteStatus(log, output, firstSeed, processes, executed, started, restarts);
         return Directory.Exists(store.Directory) && Directory.GetDirectories(store.Directory).Length > 0 ? 1 : 0;
     }
 
@@ -396,10 +396,12 @@ internal static class Campaign
         store.Record(finding, input, variant, seed, iteration);
     }
 
-    private static void WriteStatus(string log, string output, int firstSeed, int workers, long[] executed, DateTime started, int restarts)
+    private static void WriteStatus(string log, string output, int firstSeed, Process?[] processes, long[] executed, DateTime started, int restarts)
     {
         long running = 0;
-        for (int w = 0; w < workers; w++) running += Progress(output, firstSeed + w).Done;
+        // The inputs of the workers still running; those of the ended ones are already in executed.
+        for (int w = 0; w < processes.Length; w++)
+            if (processes[w] is not null) running += Progress(output, firstSeed + w).Done;
         long total = executed.Sum() + running;
         string findings = Path.Combine(output, "findings");
         int distinct = Directory.Exists(findings) ? Directory.GetDirectories(findings).Length : 0;
