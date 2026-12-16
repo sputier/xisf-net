@@ -110,7 +110,7 @@ public class ImageTests
         image.Offset = 0.125;
         image.Orientation = XisfImageOrientation.RotateMinus90Flip;
         image.Id = "flat_R";
-        image.Uuid = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
+        image.Uuid = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
         image.FitsKeywords.Add(new XisfFitsKeyword("OBJECT", "'M42 ''Orion'''", "name of the target"));
         image.FitsKeywords.Add(new XisfFitsKeyword("EXPTIME", "300.000", "[s]"));
         image.FitsKeywords.Add(new XisfFitsKeyword("COMMENT", "", "free text <with> & \"quotes\""));
@@ -126,7 +126,7 @@ public class ImageTests
         Assert.Equal(0.125, back.Offset);
         Assert.Equal(XisfImageOrientation.RotateMinus90Flip, back.Orientation);
         Assert.Equal("flat_R", back.Id);
-        Assert.Equal("1b4e28ba-2fa1-11d2-883f-0016d3cca427", back.Uuid);
+        Assert.Equal("1b4e28ba-2fa1-41d2-883f-0016d3cca427", back.Uuid);
         Assert.Equal(image.FitsKeywords, back.FitsKeywords);
         Assert.Equal("M42 'Orion'", back.FitsKeywords[0].UnquotedValue);
         Assert.Equal("300.000", back.FitsKeywords[1].UnquotedValue);

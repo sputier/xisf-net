@@ -219,17 +219,17 @@ public sealed partial class XisfImage
     private static partial Regex IdPattern();
 
     /// <summary>
-    /// The UUID of the image (the <c>uuid</c> attribute), or null: the canonical text form of a UUID, such as
-    /// <c>Guid.NewGuid().ToString()</c> gives (section 11.5.2). An image read from a file keeps the text it was written with, even of
-    /// another form; a save refuses that text until it is corrected.
+    /// The UUID of the image (the <c>uuid</c> attribute), or null: a version 4 UUID (random, RFC 9562) in its canonical text form, such as
+    /// <c>Guid.NewGuid().ToString()</c> gives (section 11.5.2: "Version 4 UUIDs must be used"). It is written in lowercase. An image read
+    /// from a file keeps the text it was written with, even of another form or version; a save refuses that text until it is corrected.
     /// </summary>
-    /// <exception cref="ArgumentException">The value set is not a UUID in its canonical text form.</exception>
+    /// <exception cref="ArgumentException">The value set is not a version 4 UUID in its canonical text form.</exception>
     public string? Uuid
     {
         get => _uuid;
         set => _uuid = value is null || IsValidUuid(value)
             ? value
-            : throw new ArgumentException($"The image uuid '{Quoted(value)}' is not a UUID in its canonical text form (section 11.5.2).", nameof(value));
+            : throw new ArgumentException($"The image uuid '{Quoted(value)}' is not a version 4 UUID in its canonical text form (section 11.5.2).", nameof(value));
     }
 
     /// <summary>The values of the <c>imageType</c> attribute (section 11.5.2).</summary>
@@ -241,7 +241,12 @@ public sealed partial class XisfImage
 
     internal static bool IsValidImageType(string type) => ImageTypes.Contains(type);
 
-    internal static bool IsValidUuid(string uuid) => Guid.TryParseExact(uuid, "D", out _);
+    /// <summary>
+    /// Whether a text is a version 4 UUID in its canonical form (8-4-4-4-12 hexadecimal digits, any case): its version digit is 4 and its
+    /// variant is the one of RFC 9562 (8, 9, a or b), as section 11.5.2 requires.
+    /// </summary>
+    internal static bool IsValidUuid(string uuid) =>
+        Guid.TryParseExact(uuid, "D", out _) && uuid[14] == '4' && uuid[19] is '8' or '9' or 'a' or 'b' or 'A' or 'B';
 
     internal static bool IsValidOffset(double offset) => offset >= 0 && double.IsFinite(offset);
 

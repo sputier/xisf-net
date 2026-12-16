@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using Eleris.XisfNet.Blocks;
@@ -14,7 +15,7 @@ namespace Eleris.XisfNet;
 /// Writes a monolithic file: the preamble, the XML header, then the attached blocks, each at a multiple of the block alignment. The
 /// positions of the blocks are written in the header, whose length depends on them: they are computed again until the header fits.
 /// </summary>
-internal static class XisfWriter
+internal static partial class XisfWriter
 {
     private const string Comment =
         "\nExtensible Image Serialization Format - XISF version 1.0\nCreated with Eleris.XisfNet - https://github.com/sputier/xisf-net\n";
@@ -410,7 +411,9 @@ internal static class XisfWriter
         e.SetAttributeValue("geometry", string.Join(':', image.Dimensions.Append(image.ChannelCount).Select(d => d.ToString(invariant))));
         e.SetAttributeValue("sampleFormat", image.SampleFormat.ToString());
         // Section 11.5.1: bounds are required for real floating point images; complex images have no representable range.
+        // The default range of an integer image "should not be specified": other bounds of an integer image are written.
         var bounds = image.Bounds ?? (SampleFormats.IsReal(image.SampleFormat) ? new XisfBounds(0, 1) : null);
+        if (bounds is { } range && SampleFormats.IsDefaultRange(image.SampleFormat, range)) bounds = null;
         if (bounds is { } b) e.SetAttributeValue("bounds", XisfText.Format(b.Lower) + ":" + XisfText.Format(b.Upper));
         e.SetAttributeValue("colorSpace", SampleFormats.ColorSpaceName(image.ColorSpace));
         if (image.PixelStorage == XisfPixelStorage.Normal) e.SetAttributeValue("pixelStorage", "Normal");
@@ -418,7 +421,8 @@ internal static class XisfWriter
         if (image.Offset != 0) e.SetAttributeValue("offset", XisfText.Format(image.Offset));
         if (image.Orientation != XisfImageOrientation.None) e.SetAttributeValue("orientation", SampleFormats.OrientationName(image.Orientation));
         if (image.Id is not null) e.SetAttributeValue("id", image.Id);
-        if (image.Uuid is not null) e.SetAttributeValue("uuid", image.Uuid);
+        // RFC 9562 writes the hexadecimal digits of a UUID in lowercase; they are read in any case.
+        if (image.Uuid is not null) e.SetAttributeValue("uuid", image.Uuid.ToLowerInvariant());
 
         foreach (var keyword in image.FitsKeywords)
         {
@@ -451,13 +455,22 @@ internal static class XisfWriter
         if (image.Id is { } id && !XisfImage.IsValidId(id))
             throw new InvalidOperationException($"The image id '{Shorten(id)}' is not valid: XISF requires [_a-zA-Z][_a-zA-Z0-9]* (section 11.5.2).");
         if (image.Uuid is { } uuid && !XisfImage.IsValidUuid(uuid))
-            throw new InvalidOperationException($"The image uuid '{Shorten(uuid)}' is not a UUID in its canonical text form (section 11.5.2).");
+            throw new InvalidOperationException($"The image uuid '{Shorten(uuid)}' is not a version 4 UUID in its canonical text form (section 11.5.2).");
         if (image.ImageType is { } type && !XisfImage.IsValidImageType(type))
             throw new InvalidOperationException(
                 $"The image type '{Shorten(type)}' is not one of XISF 1.0 (section 11.5.2): {string.Join(", ", XisfImage.ImageTypes)}.");
         if (!XisfImage.IsValidOffset(image.Offset))
             throw new InvalidOperationException($"The image offset {image.Offset.ToString(CultureInfo.InvariantCulture)} must be a finite number of at least 0 (section 11.5.2).");
+        // Section 11.5.3.5: the group identifiers follow a rule, and a subgroup belongs to a group.
+        foreach (string groupId in new[] { "Image:GroupId", "Image:SubgroupId" })
+            if (image.Properties.Find(groupId) is { Value: string group } && !GroupIdPattern().IsMatch(group))
+                throw new InvalidOperationException($"{groupId} '{Shorten(group)}' is not valid: XISF requires [_a-zA-Z0-9][_a-zA-Z0-9-.]* (section 11.5.3.5).");
+        if (image.Properties.Find("Image:SubgroupId") is not null && image.Properties.Find("Image:GroupId") is null)
+            throw new InvalidOperationException("The image has an Image:SubgroupId without Image:GroupId, which section 11.5.3.5 does not allow.");
     }
+
+    [GeneratedRegex(@"^[_a-zA-Z0-9][_a-zA-Z0-9\-.]*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex GroupIdPattern();
 
     /// <summary>
     /// Refuses two properties with one identifier in a collection: section 8.4.1 makes an identifier unique for the object it belongs

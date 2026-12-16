@@ -100,11 +100,44 @@ public class ConformanceTests
         Assert.Equal("0:1", (string?)ImageElement(Seeds.Save(WithImage(real))).Attribute("bounds"));
     }
 
+    [Fact]
+    public void The_default_range_of_an_integer_image_is_not_written_as_bounds()
+    {
+        // Section 11.5.1: when the bounds of an integer image are its default range, 0 to 2^k - 1, they "should not be specified".
+        var bytes = XisfImage.Create<byte>(new byte[4], 2, 2);
+        bytes.Bounds = new XisfBounds(0, 255);
+        Assert.Null(ImageElement(Seeds.Save(WithImage(bytes))).Attribute("bounds"));
+        var words = XisfImage.Create<ushort>(new ushort[4], 2, 2);
+        words.Bounds = new XisfBounds(0, 65535);
+        Assert.Null(ImageElement(Seeds.Save(WithImage(words))).Attribute("bounds"));
+        words.Bounds = new XisfBounds(0, 4095);
+        Assert.Equal("0:4095", (string?)ImageElement(Seeds.Save(WithImage(words))).Attribute("bounds"));
+        var wide = XisfImage.Create<ulong>(new ulong[4], 2, 2);
+        wide.Bounds = new XisfBounds(0, ulong.MaxValue);
+        Assert.Null(ImageElement(Seeds.Save(WithImage(wide))).Attribute("bounds"));
+    }
+
+    [Theory]
+    [InlineData("Image:GroupId", "-group", "11.5.3.5")]
+    [InlineData("Image:GroupId", "a b", "11.5.3.5")]
+    [InlineData("Image:SubgroupId", "sub", "without Image:GroupId")]
+    public void Group_identifiers_outside_the_rules_are_refused_at_save(string id, string value, string message)
+    {
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.Properties.Set(id, value);
+        Assert.Contains(message, Assert.Throws<InvalidOperationException>(() => Seeds.Save(WithImage(image))).Message);
+        image.Properties.Set("Image:GroupId", "_Night-1.2");
+        image.Properties.Set("Image:SubgroupId", "0.R");
+        Seeds.Save(WithImage(image));
+    }
+
     public static TheoryData<Action<XisfImage>, string> InvalidImages() => new()
     {
         { i => i.Id = "1st", "id '1st'" },
         { i => i.Id = "a-b", "id 'a-b'" },
         { i => i.Uuid = "not-a-uuid", "uuid" },
+        { i => i.Uuid = "1b4e28ba-2fa1-11d2-883f-0016d3cca427", "version 4" },
+        { i => i.Uuid = "0a2b2f8e-6f0e-4c2a-7a52-1c1fd31f4a77", "version 4" },
         { i => i.ImageType = "light", "image type 'light'" },
         { i => i.ImageType = "Flatdark", "image type" },
         { i => i.Offset = -1, "offset" },
@@ -130,6 +163,7 @@ public class ConformanceTests
     {
         { "id=\"1st\"", "id '1st'" },
         { "uuid=\"not-a-uuid\"", "uuid" },
+        { "uuid=\"1b4e28ba-2fa1-11d2-883f-0016d3cca427\"", "version 4" },
         { "imageType=\"light\"", "image type 'light'" },
         { "offset=\"-1\"", "offset" },
         { "offset=\"NaN\"", "offset" },
@@ -154,6 +188,9 @@ public class ConformanceTests
         image.Offset = 100;
         var element = ImageElement(Seeds.Save(WithImage(image)));
         Assert.Equal("_Light_01", (string?)element.Attribute("id"));
+        Assert.Equal("0a2b2f8e-6f0e-4c2a-9a52-1c1fd31f4a77", (string?)element.Attribute("uuid"));
+        image.Uuid = "0A2B2F8E-6F0E-4C2A-BA52-1C1FD31F4A77";
+        Assert.Equal("0a2b2f8e-6f0e-4c2a-ba52-1c1fd31f4a77", (string?)ImageElement(Seeds.Save(WithImage(image))).Attribute("uuid"));
         Assert.Equal("100", (string?)element.Attribute("offset"));
         foreach (string type in new[] { "Bias", "Dark", "Flat", "Light", "MasterBias", "MasterDark", "MasterFlat", "MasterLight", "DefectMap",
             "RejectionMapHigh", "RejectionMapLow", "BinaryRejectionMapHigh", "BinaryRejectionMapLow", "SlopeMap", "WeightMap" })

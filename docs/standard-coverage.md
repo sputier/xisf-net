@@ -79,14 +79,15 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 ## Images (sections 8.5, 11.5)
 
 - Any number of dimensions and channels, the sample formats `UInt8`, `UInt16`, `UInt32`, `UInt64`, `Float32`, `Float64`, `Complex32` and `Complex64`, both pixel storage models, the color spaces `Gray`, `RGB` and `CIELab`.
-- `bounds` is written for every `Float32` and `Float64` image (0 to 1 when none is set), as section 11.5.1 requires; complex images, whose range is undefined, get none by default.
-- `id` (`[_a-zA-Z][_a-zA-Z0-9]*`, unique among the images of the unit), `uuid` (canonical text), `imageType` (the 15 values of section 11.5.2) and `offset` (at least 0) are checked when a file is saved; a value read from a file that breaks these rules is kept, and must be corrected before the file is saved.
+- `bounds` is written for every `Float32` and `Float64` image (0 to 1 when none is set), as section 11.5.1 requires; complex images, whose range is undefined, get none by default; the bounds of an integer image that are its default range are not written (section 11.5.1: they "should not be specified").
+- `id` (`[_a-zA-Z][_a-zA-Z0-9]*`, unique among the images of the unit), `uuid` (a version 4 UUID in canonical text, written in lowercase), `imageType` (the 15 values of section 11.5.2) and `offset` (at least 0) are checked when a file is saved; a value read from a file that breaks these rules is kept, and must be corrected before the file is saved.
 - The pixels of an image, and those of a thumbnail, are never written inline (section 11.5): a block small enough to be in the header is embedded.
 - `orientation` is read and written; the library does not rotate pixels.
 - The library transforms no image geometrically, so the rule of section 11.5.3.7 (remove the `AstrometricSolution` properties after a geometric transformation) is left to the program that does.
 - The empty image cannot be created (section 8.5.1).
 - An image without `RGBWorkingSpace` or `DisplayFunction` has a null `RgbWorkingSpace` or `DisplayFunction`: the library does not put in the defaults of section 8.5 (sRGB, and the identity function), which apply to how the image is shown.
-- `uuid` is kept as written; the library does not generate UUIDs (section 11.5.2 asks for version 4 UUIDs).
+- `uuid` is kept as written; the library does not generate UUIDs.
+- `Image:GroupId` and `Image:SubgroupId` follow the rule of section 11.5.3.5 on save, and a subgroup needs a group.
 
 ## Structure (sections 9, 10)
 

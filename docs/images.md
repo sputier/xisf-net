@@ -84,18 +84,18 @@ The samples are copied into the image. An image in memory holds at most 2 GB of 
 | Member | Attribute | Notes |
 | --- | --- | --- |
 | `ColorSpace` | `colorSpace` | `Gray` (default), `Rgb`, `CieLab`. RGB and CIE L\*a\*b\* need at least 3 channels; more channels are alpha channels. |
-| `Bounds` | `bounds` | The range of the values, `lower:upper`. Required by XISF for `Float32` and `Float64` images: `Create` sets 0 to 1 for them, and such an image without bounds is written with 0 to 1. Complex images have no range: no bounds unless you set them. |
+| `Bounds` | `bounds` | The range of the values, `lower:upper`. Required by XISF for `Float32` and `Float64` images: `Create` sets 0 to 1 for them, and such an image without bounds is written with 0 to 1. Complex images have no range: no bounds unless you set them. The bounds of an integer image that are its default range (0 to 255 for `UInt8`, 0 to 65535 for `UInt16`...) are not written, as section 11.5.1 recommends; it reads back with null `Bounds`. |
 | `ImageType` | `imageType` | Text, one of the values of section 11.5.2: `Bias`, `Dark`, `Flat`, `Light`, `MasterBias`, `MasterDark`, `MasterFlat`, `MasterLight`, `DefectMap`, `RejectionMapHigh`, `RejectionMapLow`, `BinaryRejectionMapHigh`, `BinaryRejectionMapLow`, `SlopeMap`, `WeightMap` |
 | `Offset` | `offset` | A pedestal, 0 by default; a finite number of at least 0 |
 | `Orientation` | `orientation` | `0`, `flip`, `90`, `90;flip`, `-90`, `-90;flip`, `180`, `180;flip` |
-| `Id`, `Uuid` | `id`, `uuid` | Text. An `Id` is `[_a-zA-Z][_a-zA-Z0-9]*` and, to be saved, unique among the images of the file; a `Uuid` is the canonical text of a UUID (`Guid.NewGuid().ToString()`) |
+| `Id`, `Uuid` | `id`, `uuid` | Text. An `Id` is `[_a-zA-Z][_a-zA-Z0-9]*` and, to be saved, unique among the images of the file; a `Uuid` is the canonical text of a version 4 UUID (`Guid.NewGuid().ToString()`), written in lowercase (section 11.5.2) |
 | `DataBlock` | `location`... | How the pixels were stored in the file read: location, byte order, checksum, compression |
 
 Other attributes and child elements that XISF 1.0 does not define are kept and written back as they were (see [Optional elements](#optional-elements)).
 
 Setting a `ColorSpace`, `PixelStorage`, `Orientation`, `Compression`, `Id`, `Uuid`, `ImageType` or `Offset` outside the rules above throws an `ArgumentException` (an `ArgumentOutOfRangeException` for a number or an enumeration value) named `value`: the mistake is reported where it is made. The lists `FitsKeywords` and `UnknownElements`, like `XisfFile.Images`, refuse a null item with an `ArgumentNullException`.
 
-Attributes read from a file are kept as they are, even when they break the rules of the specification. A save writes only what a conforming encoder may write: an `Id`, `Uuid`, `ImageType` or `Offset` read outside the rules above, or two images with one `Id`, make it throw an `InvalidOperationException` that names the attribute and the section. Correct the value, or set it to null, before saving.
+Attributes read from a file are kept as they are, even when they break the rules of the specification. A save writes only what a conforming encoder may write: an `Id`, `Uuid`, `ImageType` or `Offset` read outside the rules above, or two images with one `Id`, make it throw an `InvalidOperationException` that names the attribute and the section. So does an `Image:GroupId` or `Image:SubgroupId` property outside `[_a-zA-Z0-9][_a-zA-Z0-9-.]*`, or an `Image:SubgroupId` without `Image:GroupId` (section 11.5.3.5). Correct the value, or set it to null, before saving.
 
 ## Optional elements
 
