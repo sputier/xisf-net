@@ -245,4 +245,19 @@ public class ImageTests
         Assert.Throws<OperationCanceledException>(() => opened.Images[0].ReadPixels<byte>(cancellationToken: cancel.Token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opened.Images[0].ReadPixelsAsync<byte>(cancellationToken: cancel.Token));
     }
+
+    [Fact]
+    public void Opening_can_be_cancelled_like_reading()
+    {
+        // Open reads the values of the properties with the header: it takes a token, as OpenAsync, Read and ReadAsync do.
+        byte[] bytes = Raw.File("<Property id=\"A\" type=\"Int32\" value=\"1\"/>");
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        Assert.Throws<OperationCanceledException>(() => XisfFile.Open(new MemoryStream(bytes), cancellationToken: cancel.Token));
+        using var folder = new TempFolder();
+        File.WriteAllBytes(folder.File("a.xisf"), bytes);
+        Assert.Throws<OperationCanceledException>(() => XisfFile.Open(folder.File("a.xisf"), cancellationToken: cancel.Token));
+        using var opened = XisfFile.Open(folder.File("a.xisf"), cancellationToken: CancellationToken.None);
+        Assert.Equal(1, opened.Properties.Get<int>("A"));
+    }
 }

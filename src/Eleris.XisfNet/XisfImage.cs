@@ -9,7 +9,7 @@ namespace Eleris.XisfNet;
 
 /// <summary>
 /// An image of an XISF file: its geometry (any number of dimensions, and channels), the format and order of its samples, its color
-/// space, and the FITS keywords and properties attached to it. The pixels of an image read with <see cref="XisfFile.Open(string, XisfReadOptions?)"/>
+/// space, and the FITS keywords and properties attached to it. The pixels of an image read with <see cref="XisfFile.Open(string, XisfReadOptions?, CancellationToken)"/>
 /// stay in the file until they are asked for; those of an image read with <c>Read</c> or created with <c>Create</c> are in memory.
 /// </summary>
 public sealed partial class XisfImage
@@ -397,7 +397,7 @@ public sealed partial class XisfImage
 
     /// <summary>
     /// Reads rows of one channel: the way to read an image whose channel is too large for an array (more than 2 147 483 591 samples), or
-    /// to read a large image band by band. From a file opened with <see cref="XisfFile.Open(string, XisfReadOptions?)"/>, only the bytes
+    /// to read a large image band by band. From a file opened with <see cref="XisfFile.Open(string, XisfReadOptions?, CancellationToken)"/>, only the bytes
     /// of the rows are read when the block is attached and not compressed; a compressed block is decompressed whole first, within
     /// <see cref="XisfReadOptions.MaxBlockSize"/>. A block that has a checksum is read through once, in chunks, the first time, so that the
     /// checksum is verified; the rows that follow are read directly.
