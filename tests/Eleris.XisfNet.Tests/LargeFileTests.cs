@@ -185,7 +185,6 @@ public class LargeFileTests
         return file;
     }
 
-
     public static TheoryData<XisfPixelStorage, bool, bool> Layouts => new()
     {
         { XisfPixelStorage.Planar, false, false }, { XisfPixelStorage.Normal, false, false },

@@ -261,10 +261,15 @@ public class CompressedRowsTests
                 + $"compression=\"zlib:{n}\" subblocks=\"{subblocks}\"/>", (4096 + subblocks.Length, stored)), stored);
         }
 
-        var (bytes, expected) = Build(20_000);
-        using (var file = XisfFile.Open(new MemoryStream(bytes))) Assert.Equal(expected, file.Images[0].ReadRows<byte>(0, 0, 1));
+        var files = new Dictionary<int, byte[]>();
+        foreach (int n in new[] { 20_000, 80_000 })
+        {
+            var (bytes, expected) = Build(n);
+            files[n] = bytes;
+            using var file = XisfFile.Open(new MemoryStream(bytes));
+            Assert.Equal(expected, file.Images[0].ReadRows<byte>(0, 0, 1));
+        }
 
-        var files = new Dictionary<int, byte[]> { [20_000] = bytes, [80_000] = Build(80_000).File };
         Timing.AssertScales(n =>
         {
             using var file = XisfFile.Open(new MemoryStream(files[n]));
