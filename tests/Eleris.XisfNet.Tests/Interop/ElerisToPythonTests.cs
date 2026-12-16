@@ -266,7 +266,7 @@ public class ElerisToPythonTests
     {
         foreach (var (id, type, value) in properties)
         {
-            target.Set(new XisfProperty(id, type, value, "a comment", "%.3f"));
+            target.Set(new XisfProperty(id, type, value, "a comment", type == XisfPropertyType.TimePoint ? null : "precision:3"));
             expected[id] = InteropData.PropertyExpectation(type, value);
         }
     }

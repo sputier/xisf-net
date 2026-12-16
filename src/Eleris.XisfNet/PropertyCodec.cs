@@ -326,7 +326,11 @@ internal static class PropertyCodec
             WriteValue(element, property.Type, property.Value, addBlock);
         }
         if (property.Comment is not null) element.SetAttributeValue("comment", property.Comment);
-        if (property.Format is not null) element.SetAttributeValue("format", property.Format);
+        if (property.Format is not null)
+        {
+            PropertyFormat.CheckSave(property.Format, property.Type, $"The property '{XisfText.Shorten(property.Id)}'");
+            element.SetAttributeValue("format", property.Format);
+        }
         return element;
     }
 

@@ -38,8 +38,8 @@ public sealed partial class XisfProperty
     /// <param name="value">The value.</param>
     /// <param name="comment">An optional comment.</param>
     /// <param name="format">An optional format, a hint for the display of the value.</param>
-    /// <exception cref="ArgumentException">The identifier is not valid, the value does not fit the type, or the identifier is reserved by
-    /// XISF 1.0 for another type.</exception>
+    /// <exception cref="ArgumentException">The identifier is not valid, the value does not fit the type, the identifier is reserved by
+    /// XISF 1.0 for another type, or the format is not a format specifier of section 8.4.3 (or is given to a <c>TimePoint</c>).</exception>
     public XisfProperty(string id, XisfPropertyType type, object value, string? comment = null, string? format = null)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -55,7 +55,8 @@ public sealed partial class XisfProperty
         TypeName = type.ToString();
         Value = Coerce(type, value);
         Comment = comment;
-        Format = format;
+        PropertyFormat.CheckArgument(format, type, nameof(format));
+        _format = format;
     }
 
     /// <summary>A property read from a file: nothing is validated, the reader checked what it needs.</summary>
@@ -67,7 +68,7 @@ public sealed partial class XisfProperty
         TypeName = typeName;
         Value = value;
         Comment = comment;
-        Format = format;
+        _format = format;
         DataBlock = block;
         UnknownElement = unknownElement;
     }
@@ -90,8 +91,23 @@ public sealed partial class XisfProperty
     /// <summary>The comment, or null.</summary>
     public string? Comment { get; set; }
 
-    /// <summary>The format, a hint for the display of the value, or null.</summary>
-    public string? Format { get; set; }
+    private string? _format;
+
+    /// <summary>
+    /// The format specifier (section 8.4.3), a hint for the display of the value, such as <c>float:fixed;precision:2;unit:m/s</c>, or null.
+    /// The library keeps it as text and does not apply it. A format read from a file is kept as written; a save refuses one that is not a
+    /// format specifier, or a format on a <c>TimePoint</c> (section 8.4.3.1).
+    /// </summary>
+    /// <exception cref="ArgumentException">The value set is not a format specifier of section 8.4.3, or the property is a <c>TimePoint</c>.</exception>
+    public string? Format
+    {
+        get => _format;
+        set
+        {
+            PropertyFormat.CheckArgument(value, Type, nameof(value));
+            _format = value;
+        }
+    }
 
     /// <summary>How the value was stored in the file it was read from, when it was in a data block; null otherwise.</summary>
     public XisfDataBlock? DataBlock { get; }

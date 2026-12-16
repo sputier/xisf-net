@@ -59,7 +59,7 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 - Time points are written in ISO 8601 extended format, with their fraction of second and their offset (`Z` for UTC). A time point without a zone is read as UTC (section 8.4.4.4).
 - Empty vectors and matrices are written as inline blocks with an empty content (revision 1).
 - The identifiers reserved by sections 11.4 and 11.5.3, `AstrometricSolution` (11.5.3.7) included, get the type of the specification when the program creates them; see [Properties](properties.md#read-and-set-values).
-- The `format` attribute is kept as written; the library does not format values for display. The `comment` attribute, whose use section 11.1.2 discourages, is kept and written back.
+- The `format` attribute is kept as written; the library does not format values for display. Its syntax is checked (section 8.4.3), and a `TimePoint` has none (section 8.4.3.1): setting another throws an `ArgumentException`, a save refuses one read from a file. The `comment` attribute, whose use section 11.1.2 discourages, is kept and written back.
 
 ## Tables (sections 8.4.4.7, 11.2, 11.3)
 

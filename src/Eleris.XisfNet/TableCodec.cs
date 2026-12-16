@@ -146,7 +146,11 @@ internal static class TableCodec
                     $"The table '{XisfText.Shorten(property.Id)}' has the field identifier '{XisfText.Shorten(field.Id)}', which is not a valid property identifier (sections 8.4.1 and 8.4.4.7)."));
             var f =new XElement(XisfNames.Ns + "Field", new XAttribute("id", field.Id), new XAttribute("type", field.TypeName));
             if (field.Header is not null) f.SetAttributeValue("header", field.Header);
-            if (field.Format is not null) f.SetAttributeValue("format", field.Format);
+            if (field.Format is not null)
+            {
+                PropertyFormat.CheckSave(field.Format, field.Type, $"The field '{XisfText.Shorten(field.Id)}' of the table '{XisfText.Shorten(property.Id)}'");
+                f.SetAttributeValue("format", field.Format);
+            }
             structure.Add(f);
         }
         element.Add(structure);

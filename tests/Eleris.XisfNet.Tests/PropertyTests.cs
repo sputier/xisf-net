@@ -77,7 +77,9 @@ public class PropertyTests
         var file = new XisfFile();
         var image = XisfImage.Create<byte>(new byte[1], 1, 1);
         file.Images.Add(image);
-        file.Properties.Set(new XisfProperty("Test:Value", value, "a comment", "%.3f"));
+        // Section 8.4.3.1: a time point has no format.
+        string? format = type == XisfPropertyType.TimePoint ? null : "precision:3";
+        file.Properties.Set(new XisfProperty("Test:Value", value, "a comment", format));
         file.Metadata.Set("Test:Value", value);
         image.Properties.Set("Test:Value", value);
 
@@ -92,7 +94,7 @@ public class PropertyTests
                 Assert.Equal(value, property.Value);
             }
             Assert.Equal("a comment", read.Properties[0].Comment);
-            Assert.Equal("%.3f", read.Properties[0].Format);
+            Assert.Equal(format, read.Properties[0].Format);
         }
     }
 
@@ -320,6 +322,51 @@ public class PropertyTests
         var read = Raw.Read(Raw.File(body));
         Assert.Equal("a\u0000b", read.Properties.GetValue<string>("S:Null"));
         Assert.Throws<InvalidOperationException>(() => Seeds.Save(read));
+    }
+
+    [Theory]
+    [InlineData("float:fixed;precision:2;unit:kly")]
+    [InlineData(" width : 8 ; fill : 0 ; align : center ")]
+    [InlineData("sign:force;bool:numeric;base:hex;precision:0x10")]
+    [InlineData("unit:erg*s^-1*cm^2*Hz^-1")]
+    public void Format_specifiers_of_section_8_4_3_are_kept(string format)
+    {
+        var file = new XisfFile();
+        file.Properties.Set(new XisfProperty("A:B", 1.5, format: format));
+        Assert.Equal(format, Raw.RoundTrip(file).Properties.Find("A:B")!.Format);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("precision")]
+    [InlineData("precision:-1")]
+    [InlineData("precision:2;")]
+    [InlineData("colour:red")]
+    [InlineData("align:middle")]
+    [InlineData("fill:ab")]
+    [InlineData("unit:")]
+    public void A_format_that_is_not_a_specifier_is_refused_when_set_and_at_save(string format)
+    {
+        Assert.Throws<ArgumentException>(() => new XisfProperty("A:B", 1.5, format: format));
+        Assert.Throws<ArgumentException>(() => new XisfProperty("A:B", 1.5).Format = format);
+        Assert.Throws<ArgumentException>(() => new XisfTableField("f", XisfPropertyType.Float64, format: format));
+
+        string body = $"<Property id=\"A:B\" type=\"Float64\" value=\"1.5\" format=\"{format}\"/>";
+        using var read = Raw.Read(Raw.File(body));
+        Assert.Equal(format, read.Properties.Find("A:B")!.Format);
+        Assert.Contains("8.4.3", Assert.Throws<InvalidOperationException>(() => Seeds.Save(read)).Message);
+    }
+
+    [Fact]
+    public void A_time_point_has_no_format()
+    {
+        // Section 8.4.3.1: "Property format specifiers are not applicable to TimePoint XISF properties."
+        Assert.Throws<ArgumentException>(() => new XisfProperty("A:T", DateTimeOffset.UnixEpoch, format: "width:30"));
+        Assert.Throws<ArgumentException>(() => new XisfProperty("A:T", DateTimeOffset.UnixEpoch).Format = "width:30");
+        using var read = Raw.Read(Raw.File("<Property id=\"A:T\" type=\"TimePoint\" value=\"2014-12-01T18:07:54Z\" format=\"width:30\"/>"));
+        Assert.Contains("8.4.3.1", Assert.Throws<InvalidOperationException>(() => Seeds.Save(read)).Message);
+        read.Properties.Find("A:T")!.Format = null;
+        Seeds.Save(read);
     }
 
     [Fact]

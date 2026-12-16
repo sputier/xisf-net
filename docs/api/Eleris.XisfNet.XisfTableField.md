@@ -52,7 +52,7 @@ public XisfTableField(string id, XisfPropertyType type, string? header = null, s
 
 **Exceptions**
 
-- [`ArgumentException`](https://learn.microsoft.com/dotnet/api/system.argumentexception) — The identifier is not valid, or the type is [`XisfPropertyType.Unknown`](Eleris.XisfNet.XisfPropertyType.md#eleris-xisfnet-xisfpropertytype-unknown) or [`XisfPropertyType.Table`](Eleris.XisfNet.XisfPropertyType.md#eleris-xisfnet-xisfpropertytype-table).
+- [`ArgumentException`](https://learn.microsoft.com/dotnet/api/system.argumentexception) — The identifier is not valid, the type is [`XisfPropertyType.Unknown`](Eleris.XisfNet.XisfPropertyType.md#eleris-xisfnet-xisfpropertytype-unknown) or [`XisfPropertyType.Table`](Eleris.XisfNet.XisfPropertyType.md#eleris-xisfnet-xisfpropertytype-table), or the format is not a format specifier of section 8.4.3 (or is given to a `TimePoint`).
 
 ## Property details
 
