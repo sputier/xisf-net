@@ -65,7 +65,30 @@ public class WriterTests
         Assert.Equal(16, m.GetValue<int>("XISF:BlockAlignmentSize"));
         Assert.Equal(100, m.GetValue<int>("XISF:MaxInlineBlockSize"));
         Assert.Equal("Orion", m.GetValue<string>("XISF:Title"));
-        Assert.Equal("Eleris.XisfNet", Raw.RoundTrip(new XisfFile()).Metadata.GetValue<string>("XISF:CreatorApplication"));
+        // Section 11.4.1: the name and the version of the program.
+        Assert.Matches(@"^Eleris\.XisfNet \d+\.\d+", Raw.RoundTrip(new XisfFile()).Metadata.GetValue<string>("XISF:CreatorApplication"));
+        Assert.Contains("11.4.1", Assert.Throws<InvalidOperationException>(() => Seeds.Save(new XisfFile(), new XisfWriteOptions { CreatorApplication = " " })).Message);
+    }
+
+    [Fact]
+    public void The_checksum_algorithm_is_described_in_the_metadata_of_the_file()
+    {
+        // Section 11.4.2: XISF:ChecksumAlgorithms is defined when blocks have checksums.
+        using var read = Raw.RoundTrip(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
+        Assert.Equal("sha-256", read.Metadata.GetValue<string>("XISF:ChecksumAlgorithms"));
+        using var none = Raw.RoundTrip(read, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.None });
+        Assert.False(none.Metadata.TryGetValue<string>("XISF:ChecksumAlgorithms", out _));
+    }
+
+    [Fact]
+    public void A_brief_description_longer_than_256_characters_is_refused()
+    {
+        // Section 11.4.2: it "should not be longer than 256 characters".
+        var file = new XisfFile();
+        file.Metadata.Set("XISF:BriefDescription", new string('a', 256));
+        Seeds.Save(file);
+        file.Metadata.Set("XISF:BriefDescription", new string('a', 257));
+        Assert.Contains("11.4.2", Assert.Throws<InvalidOperationException>(() => Seeds.Save(file)).Message);
     }
 
     [Fact]

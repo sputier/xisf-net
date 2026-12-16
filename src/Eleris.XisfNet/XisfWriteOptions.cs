@@ -29,8 +29,9 @@ public sealed record XisfWriteOptions
     public int MaxInlineBlockSize { get; init; } = 3072;
 
     /// <summary>
-    /// The value of the <c>XISF:CreatorApplication</c> metadata property: the name of your program. When null (the default), the library
-    /// writes its own name.
+    /// The value of the <c>XISF:CreatorApplication</c> metadata property: the name and version of your program, as section 11.4.1 asks
+    /// (<c>My Stacker 2.1</c>). When null (the default), the library writes its own name and version. An empty or blank value makes a save
+    /// throw an <see cref="InvalidOperationException"/>.
     /// </summary>
     public string? CreatorApplication { get; init; }
 

@@ -73,7 +73,7 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 
 ## Metadata (section 11.4)
 
-- A save writes the two properties that section 11.4 makes mandatory, `XISF:CreationTime` (a `TimePoint`) and `XISF:CreatorApplication`, and also `XISF:CreatorModule`, `XISF:CreatorOS`, `XISF:BlockAlignmentSize` and `XISF:MaxInlineBlockSize`, and `XISF:CompressionCodecs` and `XISF:CompressionLevel` when blocks are compressed. The other properties of the `Metadata` collection are written as they are. `XISF:ChecksumAlgorithms` and `XISF:OutputHints` are not written by the library.
+- A save writes the two properties that section 11.4 makes mandatory, `XISF:CreationTime` (a `TimePoint`) and `XISF:CreatorApplication`, and also `XISF:CreatorModule`, `XISF:CreatorOS`, `XISF:BlockAlignmentSize` and `XISF:MaxInlineBlockSize`, `XISF:ChecksumAlgorithms` when blocks have checksums, `XISF:CompressionCodecs` when blocks are compressed, and `XISF:CompressionLevel` when they are all compressed with one codec at one level (section 11.4.2). The other properties of the `Metadata` collection are written as they are; an `XISF:BriefDescription` longer than 256 characters is refused. `XISF:OutputHints` is not written by the library.
 - The optional metadata properties of section 11.4 get their types when the program creates them (`XISF:BlockAlignmentSize` is a `UInt16`, `XISF:OriginalCreationTime` a `TimePoint`...). A file whose `XISF:CreationTime` is a `String`, as some versions of PixInsight write, is read as it is.
 
 ## Images (sections 8.5, 11.5)

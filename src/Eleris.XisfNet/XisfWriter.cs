@@ -76,7 +76,7 @@ internal static class XisfWriter
     {
         var plan = Build(file, options);
         Prepare(plan, options, cancellationToken);
-        AddCompressionMetadata(plan);
+        AddBlockMetadata(plan, options);
         byte[] header = Layout(plan, options);
         output.Write(Preamble(header.Length));
         output.Write(header);
@@ -88,7 +88,7 @@ internal static class XisfWriter
     {
         var plan = Build(file, options);
         await PrepareAsync(plan, options, cancellationToken).ConfigureAwait(false);
-        AddCompressionMetadata(plan);
+        AddBlockMetadata(plan, options);
         byte[] header = Layout(plan, options);
         await output.WriteAsync(Preamble(header.Length), cancellationToken).ConfigureAwait(false);
         await output.WriteAsync(header, cancellationToken).ConfigureAwait(false);
@@ -105,7 +105,7 @@ internal static class XisfWriter
     {
         var plan = Build(file, options);
         Prepare(plan, options, cancellationToken);
-        AddCompressionMetadata(plan);
+        AddBlockMetadata(plan, options);
         var (header, index) = LayoutDistributed(plan, options, blocksFileName);
         headerOutput.Write(header);
         headerOutput.Flush();
@@ -120,7 +120,7 @@ internal static class XisfWriter
     {
         var plan = Build(file, options);
         await PrepareAsync(plan, options, cancellationToken).ConfigureAwait(false);
-        AddCompressionMetadata(plan);
+        AddBlockMetadata(plan, options);
         var (header, index) = LayoutDistributed(plan, options, blocksFileName);
         await headerOutput.WriteAsync(header, cancellationToken).ConfigureAwait(false);
         await headerOutput.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -334,12 +334,21 @@ internal static class XisfWriter
                 throw new InvalidOperationException($"The metadata hold the table property '{Shorten(property.Id)}'; a table belongs to an image or to XisfFile.Properties (section 11.3).");
             metadata.AddRaw(property);
         }
-        // Those of the file that was read describe its blocks, not the ones written now; they are written again when blocks are compressed.
+        // Those of the file that was read describe its blocks, not the ones written now; they are written again when blocks are compressed
+        // or have checksums.
         metadata.Remove(CompressionCodecsId);
         metadata.Remove(CompressionLevelId);
+        metadata.Remove(ChecksumAlgorithmsId);
+        // Section 11.4.2: the brief description "should not be longer than 256 characters".
+        if (metadata.Find("XISF:BriefDescription") is { Type: XisfPropertyType.String, Value: string brief } && brief.Length > MaxBriefDescription)
+            throw new InvalidOperationException(
+                $"XISF:BriefDescription holds {brief.Length} characters; section 11.4.2 asks for at most {MaxBriefDescription}: put the longer text in XISF:Description.");
+        // Section 11.4.1: the creator application holds the name and the version of the program, in a form people can read.
+        if (options.CreatorApplication is { } creator && string.IsNullOrWhiteSpace(creator))
+            throw new InvalidOperationException("XisfWriteOptions.CreatorApplication is empty; section 11.4.1 wants the name and version of the program.");
         var now = DateTimeOffset.UtcNow;
         metadata.Set(new XisfProperty("XISF:CreationTime", XisfPropertyType.TimePoint, now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond))));
-        metadata.Set(new XisfProperty("XISF:CreatorApplication", options.CreatorApplication ?? "Eleris.XisfNet"));
+        metadata.Set(new XisfProperty("XISF:CreatorApplication", options.CreatorApplication ?? "Eleris.XisfNet " + LibraryVersion));
         metadata.Set(new XisfProperty("XISF:CreatorModule", "Eleris.XisfNet " + LibraryVersion));
         metadata.Set(new XisfProperty("XISF:CreatorOS", OperatingSystemName));
         metadata.Set(new XisfProperty("XISF:BlockAlignmentSize", XisfPropertyType.UInt16, options.BlockAlignment));
@@ -349,22 +358,33 @@ internal static class XisfWriter
 
     private const string CompressionCodecsId = "XISF:CompressionCodecs";
     private const string CompressionLevelId = "XISF:CompressionLevel";
+    private const string ChecksumAlgorithmsId = "XISF:ChecksumAlgorithms";
+    private const int MaxBriefDescription = 256;
 
     /// <summary>
-    /// Describes the compression of the file in its metadata, as PixInsight does: the codecs used, and the level (on the scale of
-    /// 1 to 100) when the compressed blocks share one.
+    /// Describes the blocks of the file in its metadata, as section 11.4.2 recommends: the checksum algorithm when blocks have checksums,
+    /// the codecs used when blocks are compressed, and the level (on the scale of 1 to 100) when the compressed blocks share one codec and
+    /// one level (the level "should not be defined" when blocks are compressed with different codecs or parameters).
     /// </summary>
-    private static void AddCompressionMetadata(Plan plan)
+    private static void AddBlockMetadata(Plan plan, XisfWriteOptions options)
     {
+        if (plan.Blocks.Any(b => b.Checksum is not null))
+            AddMetadata(plan, new XisfProperty(ChecksumAlgorithmsId, Checksums.Name(options.ChecksumAlgorithm)));
         var used = plan.Blocks.Where(b => b.Compression is not null).ToList();
-        var copied = plan.Blocks.Where(b => b.StoredCompression is not null).Select(b => b.StoredCompression!.Value.Compression.Split(':')[0]);
-        if (used.Count == 0 && !copied.Any()) return;
-        string codecs = string.Join(',', used.Select(b => b.Compression!.Format().Split(':')[0]).Concat(copied).Distinct(StringComparer.Ordinal));
-        plan.Metadata.Add(PropertyCodec.ToElement(new XisfProperty(CompressionCodecsId, codecs), (_, _, _) => { }));
-        var levels = used.Where(b => b.NeutralLevel is not null).Select(b => b.NeutralLevel!.Value).Distinct().ToList();
-        if (levels.Count == 1)
-            plan.Metadata.Add(PropertyCodec.ToElement(new XisfProperty(CompressionLevelId, XisfPropertyType.Int32, levels[0]), (_, _, _) => { }));
+        var copied = plan.Blocks.Where(b => b.StoredCompression is not null).Select(b => CodecName(b.StoredCompression!.Value.Compression)).ToList();
+        if (used.Count == 0 && copied.Count == 0) return;
+        var codecs = used.Select(b => CodecName(b.Compression!.Format())).Concat(copied).Distinct(StringComparer.Ordinal).ToList();
+        AddMetadata(plan, new XisfProperty(CompressionCodecsId, string.Join(',', codecs)));
+        // Blocks copied as they were stored have a level that is not known.
+        var levels = used.Select(b => b.NeutralLevel).Distinct().ToList();
+        if (codecs.Count == 1 && copied.Count == 0 && levels is [{ } level])
+            AddMetadata(plan, new XisfProperty(CompressionLevelId, XisfPropertyType.Int32, level));
     }
+
+    private static string CodecName(string compression) => compression.Split(':')[0].Trim();
+
+    private static void AddMetadata(Plan plan, XisfProperty property) =>
+        plan.Metadata.Add(PropertyCodec.ToElement(property, (_, _, _) => { }));
 
     internal static string LibraryVersion
     {

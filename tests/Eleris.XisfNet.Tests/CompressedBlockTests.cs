@@ -205,6 +205,15 @@ public class CompressedBlockTests
         using var lz4Read = Raw.Read(Seeds.Save(lz4, new XisfWriteOptions { Compression = XisfCompression.Lz4 }));
         Assert.Equal("lz4+sh", lz4Read.Metadata.GetValue<string>("XISF:CompressionCodecs"));
         Assert.False(lz4Read.Metadata.TryGetValue<int>("XISF:CompressionLevel", out _));
+
+        // Section 11.4.2: no level when the blocks are compressed with different codecs, even at one level.
+        var mixed = new XisfFile();
+        mixed.Images.Add(XisfImage.Create<ushort>(Samples<ushort>(2400), 60, 40));
+        mixed.Images.Add(XisfImage.Create<ushort>(Samples<ushort>(2400), 60, 40));
+        mixed.Images[1].Compression = new XisfCompression(XisfCompressionCodec.Zlib, 26, true);
+        using var mixedRead = Raw.Read(Seeds.Save(mixed, new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zstd, 26, true) }));
+        Assert.Equal("zstd+sh,zlib+sh", mixedRead.Metadata.GetValue<string>("XISF:CompressionCodecs"));
+        Assert.False(mixedRead.Metadata.TryGetValue<int>("XISF:CompressionLevel", out _));
     }
 
     [Fact]

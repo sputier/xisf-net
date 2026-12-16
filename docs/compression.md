@@ -47,7 +47,7 @@ The level is on the codec-independent scale of XISF (1 for the fastest, 100 for 
 | `Zstd` | 1 to 9 | 3 | 1 | 5 | 9 |
 | `Lz4` | none | none | the level is ignored | | |
 
-The compression is recorded in the metadata of the file: `XISF:CompressionCodecs` (the codecs of the blocks that were compressed, such as `zstd+sh`) and, when the compressed blocks share one level and the codec has levels, `XISF:CompressionLevel` on the scale of 1 to 100. The default level of a codec is recorded as its equivalent on that scale (63 for zlib, 73 for lz4hc, 26 for zstd).
+The compression is recorded in the metadata of the file: `XISF:CompressionCodecs` (the codecs of the blocks that were compressed, such as `zstd+sh`) and, when the compressed blocks share one codec and one level and the codec has levels, `XISF:CompressionLevel` on the scale of 1 to 100. The default level of a codec is recorded as its equivalent on that scale (63 for zlib, 73 for lz4hc, 26 for zstd).
 
 ### Sub-blocks
 

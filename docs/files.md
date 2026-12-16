@@ -114,13 +114,14 @@ Each save sets these metadata properties, and keeps the others of `Metadata`:
 | Property | Value |
 | --- | --- |
 | `XISF:CreationTime` | The time of the save, in UTC, as a `TimePoint` |
-| `XISF:CreatorApplication` | `CreatorApplication` of the options, `Eleris.XisfNet` by default |
+| `XISF:CreatorApplication` | `CreatorApplication` of the options (the name and version of your program, section 11.4.1), `Eleris.XisfNet` and its version by default |
 | `XISF:CreatorModule` | `Eleris.XisfNet` and its version |
 | `XISF:CreatorOS` | `Windows`, `Linux`, `macOS`... |
 | `XISF:BlockAlignmentSize`, `XISF:MaxInlineBlockSize` | The options, as `UInt16` |
-| `XISF:CompressionCodecs`, `XISF:CompressionLevel` | When blocks are compressed: the codecs used (such as `zstd+sh`) and their level on the scale of 1 to 100 (see [Compression](compression.md)) |
+| `XISF:CompressionCodecs`, `XISF:CompressionLevel` | When blocks are compressed: the codecs used (such as `zstd+sh`) and, when they are all compressed with one codec at one level, that level on the scale of 1 to 100 (see [Compression](compression.md)) |
+| `XISF:ChecksumAlgorithms` | When blocks have checksums: the algorithm (such as `sha-1`) |
 
-The `Metadata` collection of the object is not changed by a save.
+The `Metadata` collection of the object is not changed by a save. A save refuses an `XISF:BriefDescription` longer than 256 characters (section 11.4.2) with an `InvalidOperationException`.
 
 ### Saving to a path
 
