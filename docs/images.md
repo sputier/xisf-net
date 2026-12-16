@@ -84,18 +84,18 @@ The samples are copied into the image. An image in memory holds at most 2 GB of 
 | Member | Attribute | Notes |
 | --- | --- | --- |
 | `ColorSpace` | `colorSpace` | `Gray` (default), `Rgb`, `CieLab`. RGB and CIE L\*a\*b\* need at least 3 channels; more channels are alpha channels. |
-| `Bounds` | `bounds` | The range of the values, `lower:upper`. Required by XISF for `Float32` and `Float64` images: `Create` sets 0 to 1 for them, and such an image without bounds is written with 0 to 1. Complex images have no range: no bounds unless you set them. |
+| `Bounds` | `bounds` | The range of the values, `lower:upper`. Required by XISF for `Float32` and `Float64` images: `Create` sets 0 to 1 for them, and such an image without bounds is written with 0 to 1. Complex images have no range: no bounds unless you set them. The bounds of an integer image that are its default range (0 to 255 for `UInt8`, 0 to 65535 for `UInt16`...) are not written, as section 11.5.1 recommends; it reads back with null `Bounds`. |
 | `ImageType` | `imageType` | Text, one of the values of section 11.5.2: `Bias`, `Dark`, `Flat`, `Light`, `MasterBias`, `MasterDark`, `MasterFlat`, `MasterLight`, `DefectMap`, `RejectionMapHigh`, `RejectionMapLow`, `BinaryRejectionMapHigh`, `BinaryRejectionMapLow`, `SlopeMap`, `WeightMap` |
 | `Offset` | `offset` | A pedestal, 0 by default; a finite number of at least 0 |
 | `Orientation` | `orientation` | `0`, `flip`, `90`, `90;flip`, `-90`, `-90;flip`, `180`, `180;flip` |
-| `Id`, `Uuid` | `id`, `uuid` | Text. An `Id` is `[_a-zA-Z][_a-zA-Z0-9]*` and, to be saved, unique among the images of the file; a `Uuid` is the canonical text of a UUID (`Guid.NewGuid().ToString()`) |
+| `Id`, `Uuid` | `id`, `uuid` | Text. An `Id` is `[_a-zA-Z][_a-zA-Z0-9]*` and, to be saved, unique among the images of the file; a `Uuid` is the canonical text of a version 4 UUID (`Guid.NewGuid().ToString()`), written in lowercase (section 11.5.2) |
 | `DataBlock` | `location`... | How the pixels were stored in the file read: location, byte order, checksum, compression |
 
-Other attributes and child elements that XISF 1.0 does not define are kept and written back as they were (see [Optional elements](#optional-elements)).
+Other attributes that XISF 1.0 does not define are kept and written back as they were. Child elements that it does not define are kept in `UnknownElements`, but a save refuses them (section 9.5: core elements hold only the elements of the specification), as it refuses a thumbnail that holds a `ColorFilterArray` or a `Thumbnail` (section 11.12); remove them before saving (see [Optional elements](#optional-elements)).
 
 Setting a `ColorSpace`, `PixelStorage`, `Orientation`, `Compression`, `Id`, `Uuid`, `ImageType` or `Offset` outside the rules above throws an `ArgumentException` (an `ArgumentOutOfRangeException` for a number or an enumeration value) named `value`: the mistake is reported where it is made. The lists `FitsKeywords` and `UnknownElements`, like `XisfFile.Images`, refuse a null item with an `ArgumentNullException`.
 
-Attributes read from a file are kept as they are, even when they break the rules of the specification. A save writes only what a conforming encoder may write: an `Id`, `Uuid`, `ImageType` or `Offset` read outside the rules above, or two images with one `Id`, make it throw an `InvalidOperationException` that names the attribute and the section. Correct the value, or set it to null, before saving.
+Attributes read from a file are kept as they are, even when they break the rules of the specification. A save writes only what a conforming encoder may write: an `Id`, `Uuid`, `ImageType` or `Offset` read outside the rules above, or two images with one `Id`, make it throw an `InvalidOperationException` that names the attribute and the section. So does an `Image:GroupId` or `Image:SubgroupId` property outside `[_a-zA-Z0-9][_a-zA-Z0-9-.]*`, or an `Image:SubgroupId` without `Image:GroupId` (section 11.5.3.5). Correct the value, or set it to null, before saving.
 
 ## Optional elements
 
@@ -154,13 +154,13 @@ What a save writes follows the specification:
 
 - `RGBWorkingSpace`: the luminance coefficients `Y` are not free parameters (section 8.5.4.1): they are derived from `x`, `y` and the D50 reference white, and written with six decimals. A space read with other coefficients is written with the derived ones; primaries that define no working space make the save throw an `InvalidOperationException`.
 - `ICCProfile`: the embedded profile flag (bit 0 of the flags of the profile header) is set, as section 11.7 requires; nothing else of the profile changes, and the `XisfIccProfile` you hold is not changed.
-- `Thumbnail`: no `bounds` attribute (section 11.12); the bounds of a thumbnail read from a file are not written back.
+- `Thumbnail`: no `bounds` attribute (section 11.12); the bounds of a thumbnail read from a file are not written back. Its width and height are at most 1024 pixels (section 11.12): `XisfThumbnail.Create` throws an `ArgumentOutOfRangeException` beyond, and a save throws an `InvalidOperationException` for a larger thumbnail read from a file.
 
 An optional element that this version cannot interpret is not interpreted: it stays in `UnknownElements`, the matching property is null, and the element is written back exactly as it was. That is the case of an element that has an attribute or a child element the specification does not give it, or whose data is in another file (`location="path(...)"` or `url(...)`, which is not read with the header), or compressed with a codec this version cannot decode. A second element of the same kind is kept the same way: only the first is interpreted, and when the first cannot be, the ones that follow are not either (a save writes the typed element first: a file must read back with the same element typed). The profile is written uncompressed; a thumbnail follows the compression of the save options. The bounds of a thumbnail must have the lower below the upper.
 
 ## FITS keywords
 
-`FitsKeywords` holds the `FITSKeyword` elements of the image, in order. The value and the comment are kept as text, exactly as written: a string value keeps its single quotes, a number its digits. `UnquotedValue` gives the text of a string value. A save writes the names as section 11.6 wants them, without padding and in upper case, and the value of a `COMMENT` or `HISTORY` keyword empty: its text goes to the comment.
+`FitsKeywords` holds the `FITSKeyword` elements of the image, in order. The value and the comment are kept as text, exactly as written: a string value keeps its single quotes, a number its digits. `UnquotedValue` gives the text of a string value. A save writes the keywords as section 11.6 wants them: names without padding and in upper case, values without padding, and the value of a `COMMENT` or `HISTORY` keyword (or of a keyword with a blank name) empty, its text going to the comment. Section 11.6 also makes keywords follow the FITS 4.0 standard, so a save throws an `InvalidOperationException` for a name of more than 8 characters or with a character other than `A`-`Z`, `0`-`9`, `-` and `_`, for an index with a leading zero on an indexed keyword of the standard (`NAXIS01`), and for a value that is not a FITS value: a string in single quotes (a quote inside doubled), `T` or `F`, an integer, a real number or a complex number `(re, im)`. Two leniencies keep the files of other programs writable: the exponent of a real may be written `e`, and a string may hold characters beyond ASCII. Keywords read from a file are kept as written until the save.
 
 <!-- example: images-fits -->
 ```csharp

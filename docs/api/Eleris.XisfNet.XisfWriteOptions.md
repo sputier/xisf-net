@@ -23,7 +23,7 @@ public sealed record XisfWriteOptions : IEquatable<XisfWriteOptions>
 | [`BlockAlignment`](#eleris-xisfnet-xisfwriteoptions-blockalignment) | The alignment of the attached blocks, in bytes, from 1 (no alignment) to 65535. |
 | [`ChecksumAlgorithm`](#eleris-xisfnet-xisfwriteoptions-checksumalgorithm) | The algorithm of the checksum written for every data block, or [`XisfChecksumAlgorithm.None`](Eleris.XisfNet.XisfChecksumAlgorithm.md#eleris-xisfnet-xisfchecksumalgorithm-none) (the default, as in PixInsight) for none. |
 | [`Compression`](#eleris-xisfnet-xisfwriteoptions-compression) | How the pixels of the images and the blocks of the properties are compressed, or null (the default) for no compression. |
-| [`CreatorApplication`](#eleris-xisfnet-xisfwriteoptions-creatorapplication) | The value of the `XISF:CreatorApplication` metadata property: the name of your program. |
+| [`CreatorApplication`](#eleris-xisfnet-xisfwriteoptions-creatorapplication) | The value of the `XISF:CreatorApplication` metadata property: the name and version of your program, as section 11.4.1 asks (`My Stacker 2.1`). |
 | [`Default`](#eleris-xisfnet-xisfwriteoptions-default) | The default options. |
 | [`MaxInlineBlockSize`](#eleris-xisfnet-xisfwriteoptions-maxinlineblocksize) | The largest block, in bytes, written inline in the XML header (encoded in base64) instead of being attached after it, from 0 (never inline) to 65535. |
 | [`Signing`](#eleris-xisfnet-xisfwriteoptions-signing) | Signs the header with an XML signature, or null (the default) for none. |
@@ -71,7 +71,7 @@ public XisfCompression? Compression { get; init; }
 <a id="eleris-xisfnet-xisfwriteoptions-creatorapplication"></a>
 ### `CreatorApplication`
 
-The value of the `XISF:CreatorApplication` metadata property: the name of your program. When null (the default), the library writes its own name.
+The value of the `XISF:CreatorApplication` metadata property: the name and version of your program, as section 11.4.1 asks (`My Stacker 2.1`). When null (the default), the library writes its own name and version. An empty or blank value makes a save throw an [`InvalidOperationException`](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception).
 
 ```csharp
 public string? CreatorApplication { get; init; }

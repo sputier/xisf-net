@@ -23,7 +23,7 @@ public sealed class XisfProperty
 | --- | --- |
 | [`Comment`](#eleris-xisfnet-xisfproperty-comment) | The comment, or null. |
 | [`DataBlock`](#eleris-xisfnet-xisfproperty-datablock) | How the value was stored in the file it was read from, when it was in a data block; null otherwise. |
-| [`Format`](#eleris-xisfnet-xisfproperty-format) | The format, a hint for the display of the value, or null. |
+| [`Format`](#eleris-xisfnet-xisfproperty-format) | The format specifier (section 8.4.3), a hint for the display of the value, such as `float:fixed;precision:2;unit:m/s`, or null. |
 | [`Id`](#eleris-xisfnet-xisfproperty-id) | The identifier, such as `Observation:Object:Name`. |
 | [`Type`](#eleris-xisfnet-xisfproperty-type) | The type, or [`XisfPropertyType.Unknown`](Eleris.XisfNet.XisfPropertyType.md#eleris-xisfnet-xisfpropertytype-unknown) for a type that this version of the library does not know. |
 | [`TypeName`](#eleris-xisfnet-xisfproperty-typename) | The name of the type, as in the `type` attribute; for an unknown type, the name read from the file. |
@@ -78,7 +78,7 @@ public XisfProperty(string id, XisfPropertyType type, object value, string? comm
 
 **Exceptions**
 
-- [`ArgumentException`](https://learn.microsoft.com/dotnet/api/system.argumentexception) — The identifier is not valid, the value does not fit the type, or the identifier is reserved by XISF 1.0 for another type.
+- [`ArgumentException`](https://learn.microsoft.com/dotnet/api/system.argumentexception) — The identifier is not valid, the value does not fit the type, the identifier is reserved by XISF 1.0 for another type, or the format is not a format specifier of section 8.4.3 (or is given to a `TimePoint`).
 
 ## Property details
 
@@ -103,11 +103,15 @@ public XisfDataBlock? DataBlock { get; }
 <a id="eleris-xisfnet-xisfproperty-format"></a>
 ### `Format`
 
-The format, a hint for the display of the value, or null.
+The format specifier (section 8.4.3), a hint for the display of the value, such as `float:fixed;precision:2;unit:m/s`, or null. The library keeps it as text and does not apply it. A format read from a file is kept as written; a save refuses one that is not a format specifier, or a format on a `TimePoint` (section 8.4.3.1).
 
 ```csharp
 public string? Format { get; set; }
 ```
+
+**Exceptions**
+
+- [`ArgumentException`](https://learn.microsoft.com/dotnet/api/system.argumentexception) — The value set is not a format specifier of section 8.4.3, or the property is a `TimePoint`.
 
 <a id="eleris-xisfnet-xisfproperty-id"></a>
 ### `Id`

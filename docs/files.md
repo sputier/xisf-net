@@ -53,6 +53,8 @@ Console.WriteLine(file.Metadata.GetValue<string>("XISF:CreatorApplication"));   
 
 Elements and attributes that the library does not know never make it fail: they are kept, in `UnknownElements` of the file and of each image, and written back. An attached block of an unknown element is copied to its new place; one whose location cannot be read is dropped when the file is saved, with the whole unknown element that holds it: what would be left of the element could be read as something else. For the same reason, when an unknown optional element of an image (a `Thumbnail`, an `ICCProfile`...) is left out, the unknown elements of its kind that follow it are left out too.
 
+What a save writes back follows the specification, so a few unknown elements make it throw an `InvalidOperationException` that names the rule, until they are removed from `UnknownElements`: an element that XISF does not define inside an image or inside another core element (section 9.5: extensions are children of the root only), an element whose block is in another file (`url(...)` or `path(...)`) in a monolithic file (section 10.2: save a distributed unit instead), and a `Property` element of type `Table` (section 11.1). The hexadecimal digits of an `inline:hex` or embedded hexadecimal block are written in lowercase (section 10.3).
+
 ## References
 
 An element of the header can carry a `uid` attribute, and a `<Reference ref="uid"/>` element anywhere else stands for it: this shares a property, a FITS keyword, an ICC profile or any other element between images without writing it twice. The reader replaces each `Reference` by a copy of its target, so the file behaves as if the element were written at the place of the reference.
@@ -114,13 +116,14 @@ Each save sets these metadata properties, and keeps the others of `Metadata`:
 | Property | Value |
 | --- | --- |
 | `XISF:CreationTime` | The time of the save, in UTC, as a `TimePoint` |
-| `XISF:CreatorApplication` | `CreatorApplication` of the options, `Eleris.XisfNet` by default |
+| `XISF:CreatorApplication` | `CreatorApplication` of the options (the name and version of your program, section 11.4.1), `Eleris.XisfNet` and its version by default |
 | `XISF:CreatorModule` | `Eleris.XisfNet` and its version |
 | `XISF:CreatorOS` | `Windows`, `Linux`, `macOS`... |
 | `XISF:BlockAlignmentSize`, `XISF:MaxInlineBlockSize` | The options, as `UInt16` |
-| `XISF:CompressionCodecs`, `XISF:CompressionLevel` | When blocks are compressed: the codecs used (such as `zstd+sh`) and their level on the scale of 1 to 100 (see [Compression](compression.md)) |
+| `XISF:CompressionCodecs`, `XISF:CompressionLevel` | When blocks are compressed: the codecs used (such as `zstd+sh`) and, when they are all compressed with one codec at one level, that level on the scale of 1 to 100 (see [Compression](compression.md)) |
+| `XISF:ChecksumAlgorithms` | When blocks have checksums: the algorithm (such as `sha-1`) |
 
-The `Metadata` collection of the object is not changed by a save.
+The `Metadata` collection of the object is not changed by a save. A save refuses an `XISF:BriefDescription` longer than 256 characters (section 11.4.2) with an `InvalidOperationException`.
 
 ### Saving to a path
 

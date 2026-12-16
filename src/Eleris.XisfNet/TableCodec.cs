@@ -140,9 +140,17 @@ internal static class TableCodec
         var structure = new XElement(XisfNames.Ns + "Structure");
         foreach (var field in table.Structure)
         {
+            // Section 8.4.4.7: a field identifier is a property identifier; one read from a file is kept as written until a save.
+            if (!XisfProperty.IsValidId(field.Id))
+                throw new InvalidOperationException(XisfException.Bounded(
+                    $"The table '{XisfText.Shorten(property.Id)}' has the field identifier '{XisfText.Shorten(field.Id)}', which is not a valid property identifier (section 8.4.1)."));
             var f = new XElement(XisfNames.Ns + "Field", new XAttribute("id", field.Id), new XAttribute("type", field.TypeName));
             if (field.Header is not null) f.SetAttributeValue("header", field.Header);
-            if (field.Format is not null) f.SetAttributeValue("format", field.Format);
+            if (field.Format is not null)
+            {
+                PropertyFormat.CheckSave(field.Format, field.Type, $"The field '{XisfText.Shorten(field.Id)}' of the table '{XisfText.Shorten(property.Id)}'");
+                f.SetAttributeValue("format", field.Format);
+            }
             structure.Add(f);
         }
         element.Add(structure);

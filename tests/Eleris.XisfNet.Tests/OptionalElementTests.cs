@@ -645,6 +645,22 @@ public class OptionalElementTests
         Assert.Throws<InvalidOperationException>(() => XisfThumbnail.Create<byte>([1], 1, 1).ReadPixels<ushort>());
     }
 
+    [Fact]
+    public void A_thumbnail_larger_than_1024_pixels_is_read_but_not_created_or_saved()
+    {
+        // Section 11.12: "Its width and height should not be greater than 1024 pixels."
+        Assert.Equal(1024, XisfThumbnail.Create<byte>(new byte[1024], 1024, 1).Width);
+        Assert.Throws<ArgumentOutOfRangeException>(() => XisfThumbnail.Create<byte>(new byte[1025], 1025, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => XisfThumbnail.Create<byte>(new byte[1025], 1, 1025));
+
+        using var file = ReadWith($"<Thumbnail geometry=\"1025:1:1\" sampleFormat=\"UInt8\" location=\"inline:base64\">{Convert.ToBase64String(new byte[1025])}</Thumbnail>");
+        Assert.Equal(1025, file.Images[0].Thumbnail!.Width);
+        var error = Assert.Throws<InvalidOperationException>(() => Seeds.Save(file));
+        Assert.Contains("11.12", error.Message);
+        file.Images[0].Thumbnail = null;
+        Seeds.Save(file);
+    }
+
     // ---- All together ----
 
     [Fact]
@@ -655,7 +671,7 @@ public class OptionalElementTests
             + "<ColorFilterArray pattern=\"RGGB\" width=\"2\" height=\"2\"/><Resolution horizontal=\"72\" vertical=\"72\"/>"
             + $"<DisplayFunction {Stf}/><RGBWorkingSpace {Srgb} gamma=\"sRGB\"/>"
             + "<ICCProfile location=\"attachment:4096:5000\"/>"
-            + "<Thumbnail geometry=\"2:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">0a0b</Thumbnail><Future x=\"1\"/>";
+            + "<Thumbnail geometry=\"2:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">0a0b</Thumbnail><Resolution horizontal=\"300\" vertical=\"300\"/>";
         using var file = ReadWith(children, null, (4096, profile));
         var image = file.Images[0];
         Assert.NotNull(image.ColorFilterArray);
@@ -664,7 +680,7 @@ public class OptionalElementTests
         Assert.NotNull(image.RgbWorkingSpace);
         Assert.NotNull(image.IccProfile);
         Assert.NotNull(image.Thumbnail);
-        Assert.Equal("Future", Assert.Single(image.UnknownElements).Name.LocalName);
+        Assert.Equal("Resolution", Assert.Single(image.UnknownElements).Name.LocalName);
 
         using var saved = Raw.RoundTrip(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
         var back = saved.Images[0];
@@ -674,7 +690,7 @@ public class OptionalElementTests
         Assert.Equal(image.RgbWorkingSpace, back.RgbWorkingSpace);
         Assert.Equal(profile, back.IccProfile!.ToArray());
         Assert.Equal(new byte[] { 10, 11 }, back.Thumbnail!.ReadPixels<byte>());
-        Assert.Equal("Future", Assert.Single(back.UnknownElements).Name.LocalName);
+        Assert.Equal("Resolution", Assert.Single(back.UnknownElements).Name.LocalName);
         Assert.Equal(new byte[] { 1, 2, 3, 4 }, back.ReadPixels<byte>());
         Assert.Equal(5, back.Properties.GetValue<int>("A:B"));
         Assert.Single(back.FitsKeywords);
@@ -743,13 +759,10 @@ public class OptionalElementTests
     [Theory]
     [InlineData("<ColorFilterArray pattern=\"RGGB\" width=\"2\" height=\"2\" future=\"1\"/>")]
     [InlineData("<Resolution horizontal=\"72\" vertical=\"72\" dpi=\"72\"/>")]
-    [InlineData("<Resolution horizontal=\"72\" vertical=\"72\"><Extra/></Resolution>")]
     [InlineData("<DisplayFunction m=\"1\" s=\"1\" h=\"1\" l=\"1\" r=\"1\" other=\"2\"/>")]
     [InlineData("<RGBWorkingSpace x=\"1\" y=\"1\" Y=\"1\" gamma=\"2\" other=\"2\"/>")]
     [InlineData("<ICCProfile location=\"inline:hex\" description=\"x\">0a0b</ICCProfile>")]
     [InlineData("<Thumbnail geometry=\"2:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\" id=\"t\">0a0b</Thumbnail>")]
-    [InlineData("<ICCProfile location=\"path(@header_dir/profile.icc)\"/>")]
-    [InlineData("<Thumbnail geometry=\"2:1:1\" sampleFormat=\"UInt8\" location=\"url(https://example.org/t.bin)\"/>")]
     public void An_element_with_something_unknown_is_kept_as_an_unknown_element_and_written_back(string element)
     {
         using var file = ReadWith(element);
@@ -764,6 +777,59 @@ public class OptionalElementTests
 
         var back = HeaderOf(Raw.RoundTrip(file).Images[0]);
         Assert.True(XNode.DeepEquals(Normalize(kept), Normalize(Child(back, kept.Name.LocalName))), "The unknown element is written back as it was.");
+    }
+
+    [Fact]
+    public void An_element_with_a_child_that_XISF_does_not_define_is_read_but_not_saved()
+    {
+        // Section 9.5 (revision 1): "core elements shall not contain XML elements not defined by this specification".
+        using var file = ReadWith("<Resolution horizontal=\"72\" vertical=\"72\"><Extra/></Resolution>");
+        Assert.Null(file.Images[0].Resolution);
+        var error = Assert.Throws<InvalidOperationException>(() => Seeds.Save(file));
+        Assert.Contains("'Extra'", error.Message);
+        Assert.Contains("9.5", error.Message);
+        file.Images[0].UnknownElements.Clear();
+        Seeds.Save(file);
+    }
+
+    [Theory]
+    [InlineData("<ICCProfile location=\"path(@header_dir/profile.icc)\"/>")]
+    [InlineData("<Thumbnail geometry=\"2:1:1\" sampleFormat=\"UInt8\" location=\"url(https://example.org/t.bin)\"/>")]
+    public void An_element_with_an_external_block_is_kept_but_not_saved_in_a_monolithic_file(string element)
+    {
+        // Section 10.2: external blocks "shall not occur in a monolithic XISF file". A distributed unit writes the element back.
+        using var file = ReadWith(element);
+        var kept = Assert.Single(file.Images[0].UnknownElements);
+        Assert.Contains("10.2", Assert.Throws<InvalidOperationException>(() => Seeds.Save(file)).Message);
+        Assert.Contains("10.2", Assert.Throws<InvalidOperationException>(() => file.SaveAsync(new MemoryStream()).GetAwaiter().GetResult()).Message);
+
+        using var folder = new TempFolder();
+        string header = Path.Combine(folder.Path, "unit.xish");
+        file.SaveDistributed(header);
+        var back = XDocument.Parse(File.ReadAllText(header)).Root!.Descendants().Single(e => e.Name.LocalName == kept.Name.LocalName);
+        Assert.Equal((string?)kept.Attribute("location"), (string?)back.Attribute("location"));
+    }
+
+    [Theory]
+    [InlineData("<ColorFilterArray pattern=\"RGGB\" width=\"2\" height=\"2\"/>", "ColorFilterArray")]
+    [InlineData("<Thumbnail geometry=\"1:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">0a</Thumbnail>", "Thumbnail")]
+    public void A_thumbnail_with_a_child_that_section_11_12_forbids_is_read_but_not_saved(string child, string name)
+    {
+        using var file = ReadWith($"<Thumbnail geometry=\"2:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">0a0b{child}</Thumbnail>");
+        Assert.Null(file.Images[0].Thumbnail);
+        var error = Assert.Throws<InvalidOperationException>(() => Seeds.Save(file));
+        Assert.Contains(name, error.Message);
+        Assert.Contains("11.12", error.Message);
+    }
+
+    [Fact]
+    public void The_hexadecimal_blocks_of_an_unknown_element_are_written_in_lowercase()
+    {
+        // Section 10.3: "a lowercase hexadecimal representation shall be used".
+        using var file = ReadWith("<Thumbnail geometry=\"2:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\" id=\"t\">0A0B</Thumbnail>");
+        Assert.Single(file.Images[0].UnknownElements);
+        var back = HeaderOf(Raw.RoundTrip(file).Images[0]);
+        Assert.Equal("0a0b", Child(back, "Thumbnail").Value);
     }
 
     private static XElement Normalize(XElement e)

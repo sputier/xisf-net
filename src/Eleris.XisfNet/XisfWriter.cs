@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using Eleris.XisfNet.Blocks;
@@ -14,7 +15,7 @@ namespace Eleris.XisfNet;
 /// Writes a monolithic file: the preamble, the XML header, then the attached blocks, each at a multiple of the block alignment. The
 /// positions of the blocks are written in the header, whose length depends on them: they are computed again until the header fits.
 /// </summary>
-internal static class XisfWriter
+internal static partial class XisfWriter
 {
     private const string Comment =
         "\nExtensible Image Serialization Format - XISF version 1.0\nCreated with Eleris.XisfNet - https://github.com/sputier/xisf-net\n";
@@ -75,8 +76,9 @@ internal static class XisfWriter
     public static void Write(XisfFile file, Stream output, XisfWriteOptions options, CancellationToken cancellationToken)
     {
         var plan = Build(file, options);
+        CheckNoExternalBlock(plan);
         Prepare(plan, options, cancellationToken);
-        AddCompressionMetadata(plan);
+        AddBlockMetadata(plan, options);
         byte[] header = Layout(plan, options);
         output.Write(Preamble(header.Length));
         output.Write(header);
@@ -87,8 +89,9 @@ internal static class XisfWriter
     public static async Task WriteAsync(XisfFile file, Stream output, XisfWriteOptions options, CancellationToken cancellationToken)
     {
         var plan = Build(file, options);
+        CheckNoExternalBlock(plan);
         await PrepareAsync(plan, options, cancellationToken).ConfigureAwait(false);
-        AddCompressionMetadata(plan);
+        AddBlockMetadata(plan, options);
         byte[] header = Layout(plan, options);
         await output.WriteAsync(Preamble(header.Length), cancellationToken).ConfigureAwait(false);
         await output.WriteAsync(header, cancellationToken).ConfigureAwait(false);
@@ -105,7 +108,7 @@ internal static class XisfWriter
     {
         var plan = Build(file, options);
         Prepare(plan, options, cancellationToken);
-        AddCompressionMetadata(plan);
+        AddBlockMetadata(plan, options);
         var (header, index) = LayoutDistributed(plan, options, blocksFileName);
         headerOutput.Write(header);
         headerOutput.Flush();
@@ -120,7 +123,7 @@ internal static class XisfWriter
     {
         var plan = Build(file, options);
         await PrepareAsync(plan, options, cancellationToken).ConfigureAwait(false);
-        AddCompressionMetadata(plan);
+        AddBlockMetadata(plan, options);
         var (header, index) = LayoutDistributed(plan, options, blocksFileName);
         await headerOutput.WriteAsync(header, cancellationToken).ConfigureAwait(false);
         await headerOutput.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -300,21 +303,27 @@ internal static class XisfWriter
         {
             if (image.Id is { } imageId && !ids.Add(imageId))
                 throw new InvalidOperationException($"Two images have the id '{Shorten(imageId)}': it must be unique in the unit (section 11.5.2).");
+            CheckUniqueIds(image.Properties, image.Id is { } named ? $"The properties of the image '{XisfText.Shorten(named)}'" : "The properties of an image");
             var request = image.Compression ?? options.Compression;
             // The properties, the thumbnail and the profile of an image follow its compression.
             var element = ImageElement(image, blocks, BlockAdder(request));
             root.Add(element);
             blocks.Add(new Block(element) { Image = image, Request = request });
         }
+        CheckUniqueIds(file.Properties, "The standalone properties");
         foreach (var property in file.Properties)
             root.Add(PropertyCodec.ToElement(property, AddBlock));
         foreach (var unknown in file.UnknownElements)
         {
+            // Extensions are children of the root, of any content; a core element kept as unknown holds only what XISF defines.
+            if (XisfNames.IsDefined(unknown))
+                XisfNames.CheckCoreContent(unknown, includeSelf: false, $"The {XisfText.Shorten(unknown.Name.LocalName)} element at the root");
             var clone = CloneUnknown(unknown, file.UnknownBlocks, blocks);
             if (clone is not null) root.Add(clone);
         }
 
         var metadata = new XElement(XisfNames.Ns + "Metadata");
+        CheckUniqueIds(file.Metadata, "The metadata properties");
         foreach (var property in Metadata(file.Metadata, options))
             metadata.Add(PropertyCodec.ToElement(property, AddBlock));
         root.Add(metadata);
@@ -331,12 +340,21 @@ internal static class XisfWriter
                 throw new InvalidOperationException($"The metadata hold the table property '{Shorten(property.Id)}'; a table belongs to an image or to XisfFile.Properties (section 11.3).");
             metadata.AddRaw(property);
         }
-        // Those of the file that was read describe its blocks, not the ones written now; they are written again when blocks are compressed.
+        // Those of the file that was read describe its blocks, not the ones written now; they are written again when blocks are compressed
+        // or have checksums.
         metadata.Remove(CompressionCodecsId);
         metadata.Remove(CompressionLevelId);
+        metadata.Remove(ChecksumAlgorithmsId);
+        // Section 11.4.2: the brief description "should not be longer than 256 characters".
+        if (metadata.Find("XISF:BriefDescription") is { Type: XisfPropertyType.String, Value: string brief } && brief.Length > MaxBriefDescription)
+            throw new InvalidOperationException(
+                $"XISF:BriefDescription holds {brief.Length} characters, more than the {MaxBriefDescription} allowed (section 11.4.2): put the longer text in XISF:Description.");
+        // Section 11.4.1: the creator application holds the name and the version of the program, in a form people can read.
+        if (options.CreatorApplication is { } creator && string.IsNullOrWhiteSpace(creator))
+            throw new InvalidOperationException("XisfWriteOptions.CreatorApplication is empty; it holds the name and version of the program (section 11.4.1).");
         var now = DateTimeOffset.UtcNow;
         metadata.Set(new XisfProperty("XISF:CreationTime", XisfPropertyType.TimePoint, now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond))));
-        metadata.Set(new XisfProperty("XISF:CreatorApplication", options.CreatorApplication ?? "Eleris.XisfNet"));
+        metadata.Set(new XisfProperty("XISF:CreatorApplication", options.CreatorApplication ?? "Eleris.XisfNet " + LibraryVersion));
         metadata.Set(new XisfProperty("XISF:CreatorModule", "Eleris.XisfNet " + LibraryVersion));
         metadata.Set(new XisfProperty("XISF:CreatorOS", OperatingSystemName));
         metadata.Set(new XisfProperty("XISF:BlockAlignmentSize", XisfPropertyType.UInt16, options.BlockAlignment));
@@ -346,22 +364,33 @@ internal static class XisfWriter
 
     private const string CompressionCodecsId = "XISF:CompressionCodecs";
     private const string CompressionLevelId = "XISF:CompressionLevel";
+    private const string ChecksumAlgorithmsId = "XISF:ChecksumAlgorithms";
+    private const int MaxBriefDescription = 256;
 
     /// <summary>
-    /// Describes the compression of the file in its metadata, as PixInsight does: the codecs used, and the level (on the scale of
-    /// 1 to 100) when the compressed blocks share one.
+    /// Describes the blocks of the file in its metadata, as section 11.4.2 recommends: the checksum algorithm when blocks have checksums,
+    /// the codecs used when blocks are compressed, and the level (on the scale of 1 to 100) when the compressed blocks share one codec and
+    /// one level (the level "should not be defined" when blocks are compressed with different codecs or parameters).
     /// </summary>
-    private static void AddCompressionMetadata(Plan plan)
+    private static void AddBlockMetadata(Plan plan, XisfWriteOptions options)
     {
+        if (plan.Blocks.Any(b => b.Checksum is not null))
+            AddMetadata(plan, new XisfProperty(ChecksumAlgorithmsId, Checksums.Name(options.ChecksumAlgorithm)));
         var used = plan.Blocks.Where(b => b.Compression is not null).ToList();
-        var copied = plan.Blocks.Where(b => b.StoredCompression is not null).Select(b => b.StoredCompression!.Value.Compression.Split(':')[0]);
-        if (used.Count == 0 && !copied.Any()) return;
-        string codecs = string.Join(',', used.Select(b => b.Compression!.Format().Split(':')[0]).Concat(copied).Distinct(StringComparer.Ordinal));
-        plan.Metadata.Add(PropertyCodec.ToElement(new XisfProperty(CompressionCodecsId, codecs), (_, _, _) => { }));
-        var levels = used.Where(b => b.NeutralLevel is not null).Select(b => b.NeutralLevel!.Value).Distinct().ToList();
-        if (levels.Count == 1)
-            plan.Metadata.Add(PropertyCodec.ToElement(new XisfProperty(CompressionLevelId, XisfPropertyType.Int32, levels[0]), (_, _, _) => { }));
+        var copied = plan.Blocks.Where(b => b.StoredCompression is not null).Select(b => CodecName(b.StoredCompression!.Value.Compression)).ToList();
+        if (used.Count == 0 && copied.Count == 0) return;
+        var codecs = used.Select(b => CodecName(b.Compression!.Format())).Concat(copied).Distinct(StringComparer.Ordinal).ToList();
+        AddMetadata(plan, new XisfProperty(CompressionCodecsId, string.Join(',', codecs)));
+        // Blocks copied as they were stored have a level that is not known.
+        var levels = used.Select(b => b.NeutralLevel).Distinct().ToList();
+        if (codecs.Count == 1 && copied.Count == 0 && levels is [{ } level])
+            AddMetadata(plan, new XisfProperty(CompressionLevelId, XisfPropertyType.Int32, level));
     }
+
+    private static string CodecName(string compression) => compression.Split(':')[0].Trim();
+
+    private static void AddMetadata(Plan plan, XisfProperty property) =>
+        plan.Metadata.Add(PropertyCodec.ToElement(property, (_, _, _) => { }));
 
     internal static string LibraryVersion
     {
@@ -387,7 +416,9 @@ internal static class XisfWriter
         e.SetAttributeValue("geometry", string.Join(':', image.Dimensions.Append(image.ChannelCount).Select(d => d.ToString(invariant))));
         e.SetAttributeValue("sampleFormat", image.SampleFormat.ToString());
         // Section 11.5.1: bounds are required for real floating point images; complex images have no representable range.
+        // The default range of an integer image "should not be specified": other bounds of an integer image are written.
         var bounds = image.Bounds ?? (SampleFormats.IsReal(image.SampleFormat) ? new XisfBounds(0, 1) : null);
+        if (bounds is { } range && SampleFormats.IsDefaultRange(image.SampleFormat, range)) bounds = null;
         if (bounds is { } b) e.SetAttributeValue("bounds", XisfText.Format(b.Lower) + ":" + XisfText.Format(b.Upper));
         e.SetAttributeValue("colorSpace", SampleFormats.ColorSpaceName(image.ColorSpace));
         if (image.PixelStorage == XisfPixelStorage.Normal) e.SetAttributeValue("pixelStorage", "Normal");
@@ -395,11 +426,12 @@ internal static class XisfWriter
         if (image.Offset != 0) e.SetAttributeValue("offset", XisfText.Format(image.Offset));
         if (image.Orientation != XisfImageOrientation.None) e.SetAttributeValue("orientation", SampleFormats.OrientationName(image.Orientation));
         if (image.Id is not null) e.SetAttributeValue("id", image.Id);
-        if (image.Uuid is not null) e.SetAttributeValue("uuid", image.Uuid);
+        // RFC 9562 writes the hexadecimal digits of a UUID in lowercase; they are read in any case.
+        if (image.Uuid is not null) e.SetAttributeValue("uuid", image.Uuid.ToLowerInvariant());
 
         foreach (var keyword in image.FitsKeywords)
         {
-            var (name, value, comment) = FitsKeywordAttributes(keyword);
+            var (name, value, comment) = FitsKeywordRules.Attributes(keyword);
             e.Add(new XElement(XisfNames.Ns + "FITSKeyword", new XAttribute("name", name), new XAttribute("value", value), new XAttribute("comment", comment)));
         }
         foreach (var property in image.Properties)
@@ -409,6 +441,15 @@ internal static class XisfWriter
         // that follow are left out too: the next one would otherwise be the first of its kind, and be read in its place.
         // The kinds by local name, as the reader matches them (an element without namespace is an XISF one).
         var leftOut = new HashSet<string>(StringComparer.Ordinal);
+        string owner = image.Id is { } named ? $"The image '{XisfText.Shorten(named)}'" : "An image";
+        foreach (var unknown in image.UnknownElements)
+        {
+            XisfNames.CheckCoreContent(unknown, includeSelf: true, owner);
+            // Section 11.12: a thumbnail holds no ColorFilterArray, Thumbnail or Reference to a thumbnail (references are expanded on read).
+            if (XisfNames.Is(unknown, "Thumbnail") && unknown.Elements().FirstOrDefault(c => XisfNames.Is(c, "ColorFilterArray") || XisfNames.Is(c, "Thumbnail")) is { } child)
+                throw new InvalidOperationException(
+                    $"{owner} has a Thumbnail with a {child.Name.LocalName} element, which is not allowed (section 11.12): remove it from UnknownElements before saving.");
+        }
         foreach (var unknown in image.UnknownElements)
         {
             bool kind = OptionalElements.IsKind(unknown);
@@ -428,30 +469,37 @@ internal static class XisfWriter
         if (image.Id is { } id && !XisfImage.IsValidId(id))
             throw new InvalidOperationException($"The image id '{Shorten(id)}' is not valid: XISF requires [_a-zA-Z][_a-zA-Z0-9]* (section 11.5.2).");
         if (image.Uuid is { } uuid && !XisfImage.IsValidUuid(uuid))
-            throw new InvalidOperationException($"The image uuid '{Shorten(uuid)}' is not a UUID in its canonical text form (section 11.5.2).");
+            throw new InvalidOperationException($"The image uuid '{Shorten(uuid)}' is not a version 4 UUID in its canonical text form (section 11.5.2).");
         if (image.ImageType is { } type && !XisfImage.IsValidImageType(type))
             throw new InvalidOperationException(
                 $"The image type '{Shorten(type)}' is not one of XISF 1.0 (section 11.5.2): {string.Join(", ", XisfImage.ImageTypes)}.");
         if (!XisfImage.IsValidOffset(image.Offset))
             throw new InvalidOperationException($"The image offset {image.Offset.ToString(CultureInfo.InvariantCulture)} must be a finite number of at least 0 (section 11.5.2).");
+        // Section 11.5.3.5: the group identifiers follow a rule, and a subgroup belongs to a group.
+        foreach (string groupId in new[] { "Image:GroupId", "Image:SubgroupId" })
+            if (image.Properties.Find(groupId) is { Value: string group } && !GroupIdPattern().IsMatch(group))
+                throw new InvalidOperationException($"{groupId} '{Shorten(group)}' is not valid: XISF requires [_a-zA-Z0-9][_a-zA-Z0-9-.]* (section 11.5.3.5).");
+        if (image.Properties.Find("Image:SubgroupId") is not null && image.Properties.Find("Image:GroupId") is null)
+            throw new InvalidOperationException("The image has an Image:SubgroupId without Image:GroupId, which is not allowed (section 11.5.3.5).");
+    }
+
+    [GeneratedRegex(@"^[_a-zA-Z0-9][_a-zA-Z0-9\-.]*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex GroupIdPattern();
+
+    /// <summary>
+    /// Refuses two properties with one identifier in a collection: section 8.4.1 makes an identifier unique for the object it belongs
+    /// to. A file read can have them (both are kept); a save writes only one of each.
+    /// </summary>
+    private static void CheckUniqueIds(XisfPropertyCollection properties, string owner)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in properties)
+            if (!ids.Add(property.Id))
+                throw new InvalidOperationException(XisfException.Bounded(
+                    $"{owner} hold two properties with the identifier '{XisfText.Shorten(property.Id)}'; it must be unique (section 8.4.1)."));
     }
 
     private static string Shorten(string text) => XisfException.Bounded(XisfText.Shorten(text));
-
-    /// <summary>
-    /// The attributes of a FITS keyword as section 11.6 wants them: the name without padding and in upper case, and the value of
-    /// <c>COMMENT</c> and <c>HISTORY</c> keywords empty, their text in the comment.
-    /// </summary>
-    internal static (string Name, string Value, string Comment) FitsKeywordAttributes(XisfFitsKeyword keyword)
-    {
-        string name = keyword.Name.Trim().ToUpperInvariant();
-        if (name is "COMMENT" or "HISTORY" && keyword.Value.Length > 0)
-        {
-            string text = keyword.Value.Trim();
-            return (name, "", keyword.Comment.Length == 0 ? text : text + " " + keyword.Comment);
-        }
-        return (name, keyword.Value, keyword.Comment);
-    }
 
     /// <summary>
     /// Copies an element that the library does not interpret. Its attached blocks, and those of its descendants, are written again at
@@ -466,6 +514,7 @@ internal static class XisfWriter
         var planned = new List<Block>();
         for (int i = 0; i < originals.Count; i++)
         {
+            LowercaseHex(clones[i]);
             string? location = (string?)originals[i].Attribute("location");
             if (location is null || !location.TrimStart().StartsWith("attachment", StringComparison.Ordinal)) continue;
             if (!stored.TryGetValue(originals[i], out var block)) return null;
@@ -476,6 +525,33 @@ internal static class XisfWriter
         }
         blocks.AddRange(planned);
         return clone;
+    }
+
+    /// <summary>
+    /// Writes the hexadecimal digits of a block copied as it was in lowercase, as section 10.3 requires ("a lowercase hexadecimal
+    /// representation shall be used"); a reader accepts both cases, so the bytes and their checksum are the same.
+    /// </summary>
+    private static void LowercaseHex(XElement element)
+    {
+        bool hex = ((string?)element.Attribute("location"))?.Trim() == "inline:hex"
+            || (XisfNames.Is(element, "Data") && ((string?)element.Attribute("encoding"))?.Trim() == "hex");
+        if (!hex || element.HasElements) return;
+        foreach (var text in element.Nodes().OfType<XText>()) text.Value = text.Value.ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Refuses a monolithic file whose header points to an external block (<c>url(...)</c> or <c>path(...)</c>), which section 10.2 does
+    /// not allow: the library writes none, but an element it does not interpret is copied with its locations.
+    /// </summary>
+    private static void CheckNoExternalBlock(Plan plan)
+    {
+        foreach (var e in plan.Document.Root!.DescendantsAndSelf())
+        {
+            string? location = ((string?)e.Attribute("location"))?.TrimStart();
+            if (location is not null && (location.StartsWith("url(", StringComparison.Ordinal) || location.StartsWith("path(", StringComparison.Ordinal)))
+                throw new InvalidOperationException(XisfException.Bounded(
+                    $"The {XisfText.Shorten(e.Name.LocalName)} element points to an external block ('{XisfText.Shorten(location)}'), which a monolithic file cannot hold (section 10.2): save the file with SaveDistributed, or remove the element from UnknownElements."));
+        }
     }
 
     // ---- The bytes of each block ----
@@ -611,25 +687,21 @@ internal static class XisfWriter
 
     /// <summary>
     /// Writes the attributes of the blocks in the header, and places the blocks that are not inline in a data blocks file, after its
-    /// block index. Each gets a random unique id: a header that does not go with its data blocks file finds no block, rather than wrong
-    /// ones.
+    /// block index. Each gets a random unique id from xoshiro256**, as section 9.4 recommends, seeded for each save: a header that does
+    /// not go with its data blocks file finds no block, rather than wrong ones.
     /// </summary>
     private static (byte[] Header, byte[] Index) LayoutDistributed(Plan plan, XisfWriteOptions options, string blocksFileName)
     {
         SetBlockAttributes(plan, options);
         var attached = plan.Blocks.Where(b => !b.Inline).ToList();
         var ids = new HashSet<ulong>();
-        Span<byte> random = stackalloc byte[8];
+        var random = new Xoshiro256StarStar();
         long offset = BlocksFile.IndexEnd(attached.Count);
         var entries = new List<(ulong, long, long, long)>(attached.Count);
         foreach (var block in attached)
         {
             ulong id;
-            do
-            {
-                System.Security.Cryptography.RandomNumberGenerator.Fill(random);
-                id = BinaryPrimitives.ReadUInt64LittleEndian(random);
-            }
+            do id = random.Next();
             while (id == 0 || !ids.Add(id));
             block.Id = id;
             block.Position = Align(offset, options);

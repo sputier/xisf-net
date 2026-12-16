@@ -93,7 +93,7 @@ public static class Seeds
         yield return new XisfProperty(prefix + "UI32", uint.MaxValue);
         yield return new XisfProperty(prefix + "I64", long.MinValue);
         yield return new XisfProperty(prefix + "UI64", ulong.MaxValue);
-        yield return new XisfProperty(prefix + "F32", 1.5f, format: "%.3f");
+        yield return new XisfProperty(prefix + "F32", 1.5f, format: "precision:3");
         yield return new XisfProperty(prefix + "F64", double.Epsilon);
         yield return new XisfProperty(prefix + "C32", new XisfComplex32(1, -2));
         yield return new XisfProperty(prefix + "C64", new Complex(3, 4));

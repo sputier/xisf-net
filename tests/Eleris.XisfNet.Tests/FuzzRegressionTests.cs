@@ -224,10 +224,10 @@ public class FuzzRegressionTests
     {
         byte[] block = Encoding.ASCII.GetBytes("unknown block");
         byte[] bytes = Raw.File(
-            "<Image geometry=\"1:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">07"
-            + $"<x:Extra xmlns:x=\"urn:x\"><x:Part location=\"attachment:4096:{block.Length}\"/></x:Extra></Image>", (4096, block));
+            "<Image geometry=\"1:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">07</Image>"
+            + $"<x:Extra xmlns:x=\"urn:x\"><x:Part location=\"attachment:4096:{block.Length}\"/></x:Extra>", (4096, block));
         using var again = Raw.RoundTrip(Raw.Read(bytes), new XisfWriteOptions { MaxInlineBlockSize = 0 });
-        var part = Assert.Single(again.Images[0].UnknownElements).Elements().Single();
+        var part = Assert.Single(again.UnknownElements).Elements().Single();
         string[] location = ((string)part.Attribute("location")!).Split(':');
         Assert.Equal("attachment", location[0]);
     }

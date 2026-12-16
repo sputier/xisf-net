@@ -39,7 +39,7 @@ public sealed class XisfImage
 | [`SampleFormat`](#eleris-xisfnet-xisfimage-sampleformat) | The type of the samples. |
 | [`Thumbnail`](#eleris-xisfnet-xisfimage-thumbnail) | A small version of the image (a `Thumbnail` element), or null. |
 | [`UnknownElements`](#eleris-xisfnet-xisfimage-unknownelements) | The child elements of the image that this version of the library does not interpret. |
-| [`Uuid`](#eleris-xisfnet-xisfimage-uuid) | The UUID of the image (the `uuid` attribute), or null: the canonical text form of a UUID, such as `Guid.NewGuid().ToString()` gives (section 11.5.2). |
+| [`Uuid`](#eleris-xisfnet-xisfimage-uuid) | The UUID of the image (the `uuid` attribute), or null: a version 4 UUID (random, RFC 9562) in its canonical text form, such as `Guid.NewGuid().ToString()` gives (section 11.5.2: "Version 4 UUIDs must be used"). |
 | [`Width`](#eleris-xisfnet-xisfimage-width) | The first dimension: the number of columns. |
 
 ## Methods
@@ -309,7 +309,7 @@ public IList<XElement> UnknownElements { get; }
 <a id="eleris-xisfnet-xisfimage-uuid"></a>
 ### `Uuid`
 
-The UUID of the image (the `uuid` attribute), or null: the canonical text form of a UUID, such as `Guid.NewGuid().ToString()` gives (section 11.5.2). An image read from a file keeps the text it was written with, even of another form; a save refuses that text until it is corrected.
+The UUID of the image (the `uuid` attribute), or null: a version 4 UUID (random, RFC 9562) in its canonical text form, such as `Guid.NewGuid().ToString()` gives (section 11.5.2: "Version 4 UUIDs must be used"). It is written in lowercase. An image read from a file keeps the text it was written with, even of another form or version; a save refuses that text until it is corrected.
 
 ```csharp
 public string? Uuid { get; set; }
@@ -317,7 +317,7 @@ public string? Uuid { get; set; }
 
 **Exceptions**
 
-- [`ArgumentException`](https://learn.microsoft.com/dotnet/api/system.argumentexception) — The value set is not a UUID in its canonical text form.
+- [`ArgumentException`](https://learn.microsoft.com/dotnet/api/system.argumentexception) — The value set is not a version 4 UUID in its canonical text form.
 
 <a id="eleris-xisfnet-xisfimage-width"></a>
 ### `Width`

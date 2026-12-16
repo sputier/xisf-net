@@ -20,7 +20,7 @@ image.Properties.Set("MessierCatalog", table);
 ```
 <!-- /example -->
 
-A field has an identifier (a property identifier, unique in the structure), a type (any type except `Table`: tables cannot be nested), and optionally a header (a column title) and a format specifier (kept as text, as for properties). A structure has at least one field and cannot be changed once it is created.
+A field has an identifier (a property identifier, unique in the structure), a type (any type except `Table`: tables cannot be nested), and optionally a header (a column title) and a format specifier (kept as text and checked, as for properties). A structure has at least one field and cannot be changed once it is created.
 
 Each cell must be a value of the type of its column. A number of another type is converted when it fits (`1` makes the `UInt8` of the first column, `6.5` the `Float32` of the third); anything else throws an `ArgumentException`, as a property does.
 

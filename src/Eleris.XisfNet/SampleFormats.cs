@@ -46,6 +46,19 @@ internal static class SampleFormats
     /// <summary>Whether samples are real floating point numbers, whose images need bounds (section 11.5.1); complex images have no range.</summary>
     public static bool IsReal(XisfSampleFormat format) => format is XisfSampleFormat.Float32 or XisfSampleFormat.Float64;
 
+    /// <summary>
+    /// Whether bounds are the default representable range of an unsigned integer format, 0 to 2^k - 1 (section 8.5.5), which section 11.5.1
+    /// says should not be written.
+    /// </summary>
+    public static bool IsDefaultRange(XisfSampleFormat format, XisfBounds bounds) => format switch
+    {
+        XisfSampleFormat.UInt8 => bounds == new XisfBounds(0, byte.MaxValue),
+        XisfSampleFormat.UInt16 => bounds == new XisfBounds(0, ushort.MaxValue),
+        XisfSampleFormat.UInt32 => bounds == new XisfBounds(0, uint.MaxValue),
+        XisfSampleFormat.UInt64 => bounds == new XisfBounds(0, ulong.MaxValue),
+        _ => false,
+    };
+
     public static bool TryParse(string text, out XisfSampleFormat format)
     {
         // The alternate names of XISF 1.0.

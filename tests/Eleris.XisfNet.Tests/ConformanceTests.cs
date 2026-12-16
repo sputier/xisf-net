@@ -100,11 +100,44 @@ public class ConformanceTests
         Assert.Equal("0:1", (string?)ImageElement(Seeds.Save(WithImage(real))).Attribute("bounds"));
     }
 
+    [Fact]
+    public void The_default_range_of_an_integer_image_is_not_written_as_bounds()
+    {
+        // Section 11.5.1: when the bounds of an integer image are its default range, 0 to 2^k - 1, they "should not be specified".
+        var bytes = XisfImage.Create<byte>(new byte[4], 2, 2);
+        bytes.Bounds = new XisfBounds(0, 255);
+        Assert.Null(ImageElement(Seeds.Save(WithImage(bytes))).Attribute("bounds"));
+        var words = XisfImage.Create<ushort>(new ushort[4], 2, 2);
+        words.Bounds = new XisfBounds(0, 65535);
+        Assert.Null(ImageElement(Seeds.Save(WithImage(words))).Attribute("bounds"));
+        words.Bounds = new XisfBounds(0, 4095);
+        Assert.Equal("0:4095", (string?)ImageElement(Seeds.Save(WithImage(words))).Attribute("bounds"));
+        var wide = XisfImage.Create<ulong>(new ulong[4], 2, 2);
+        wide.Bounds = new XisfBounds(0, ulong.MaxValue);
+        Assert.Null(ImageElement(Seeds.Save(WithImage(wide))).Attribute("bounds"));
+    }
+
+    [Theory]
+    [InlineData("Image:GroupId", "-group", "11.5.3.5")]
+    [InlineData("Image:GroupId", "a b", "11.5.3.5")]
+    [InlineData("Image:SubgroupId", "sub", "without Image:GroupId")]
+    public void Group_identifiers_outside_the_rules_are_refused_at_save(string id, string value, string message)
+    {
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.Properties.Set(id, value);
+        Assert.Contains(message, Assert.Throws<InvalidOperationException>(() => Seeds.Save(WithImage(image))).Message);
+        image.Properties.Set("Image:GroupId", "_Night-1.2");
+        image.Properties.Set("Image:SubgroupId", "0.R");
+        Seeds.Save(WithImage(image));
+    }
+
     public static TheoryData<Action<XisfImage>, string> InvalidImages() => new()
     {
         { i => i.Id = "1st", "id '1st'" },
         { i => i.Id = "a-b", "id 'a-b'" },
         { i => i.Uuid = "not-a-uuid", "uuid" },
+        { i => i.Uuid = "1b4e28ba-2fa1-11d2-883f-0016d3cca427", "version 4" },
+        { i => i.Uuid = "0a2b2f8e-6f0e-4c2a-7a52-1c1fd31f4a77", "version 4" },
         { i => i.ImageType = "light", "image type 'light'" },
         { i => i.ImageType = "Flatdark", "image type" },
         { i => i.Offset = -1, "offset" },
@@ -130,6 +163,7 @@ public class ConformanceTests
     {
         { "id=\"1st\"", "id '1st'" },
         { "uuid=\"not-a-uuid\"", "uuid" },
+        { "uuid=\"1b4e28ba-2fa1-11d2-883f-0016d3cca427\"", "version 4" },
         { "imageType=\"light\"", "image type 'light'" },
         { "offset=\"-1\"", "offset" },
         { "offset=\"NaN\"", "offset" },
@@ -154,6 +188,9 @@ public class ConformanceTests
         image.Offset = 100;
         var element = ImageElement(Seeds.Save(WithImage(image)));
         Assert.Equal("_Light_01", (string?)element.Attribute("id"));
+        Assert.Equal("0a2b2f8e-6f0e-4c2a-9a52-1c1fd31f4a77", (string?)element.Attribute("uuid"));
+        image.Uuid = "0A2B2F8E-6F0E-4C2A-BA52-1C1FD31F4A77";
+        Assert.Equal("0a2b2f8e-6f0e-4c2a-ba52-1c1fd31f4a77", (string?)ImageElement(Seeds.Save(WithImage(image))).Attribute("uuid"));
         Assert.Equal("100", (string?)element.Attribute("offset"));
         foreach (string type in new[] { "Bias", "Dark", "Flat", "Light", "MasterBias", "MasterDark", "MasterFlat", "MasterLight", "DefectMap",
             "RejectionMapHigh", "RejectionMapLow", "BinaryRejectionMapHigh", "BinaryRejectionMapLow", "SlopeMap", "WeightMap" })
@@ -191,6 +228,108 @@ public class ConformanceTests
         Assert.Equal(("EXPTIME", "300", "Exposure time"), keywords[0]);
         Assert.Equal(("HISTORY", "", "calibrated"), keywords[1]);
         Assert.Equal(("COMMENT", "", "a comment"), keywords[2]);
+    }
+
+    [Theory]
+    [InlineData("'M42 ''Orion'''", "'M42 ''Orion'''")]
+    [InlineData("  '  padded  '  ", "'  padded  '")]
+    [InlineData("''", "''")]
+    [InlineData("T", "T")]
+    [InlineData("F", "F")]
+    [InlineData("-42", "-42")]
+    [InlineData("300.", "300.")]
+    [InlineData(".5", ".5")]
+    [InlineData("-1.5E+03", "-1.5E+03")]
+    [InlineData("2.0D-5", "2.0D-5")]
+    [InlineData("1.5e-05", "1.5e-05")]
+    [InlineData("1.2e-05", "1.2e-05")] // The lowercase exponent of PixInsight.
+    [InlineData("(1.5, -2)", "(1.5, -2)")]
+    [InlineData("'Nébuleuse'", "'Nébuleuse'")]
+    [InlineData("", "")]
+    public void Fits_values_are_written_without_padding(string value, string written)
+    {
+        // Section 11.6: values comply with FITS 4.0 and "encoders should not pad keyword values".
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.FitsKeywords.Add(new XisfFitsKeyword("KEY", value));
+        var keyword = ImageElement(Seeds.Save(WithImage(image))).Element(XName.Get("FITSKeyword", Raw.Ns))!;
+        Assert.Equal(written, (string?)keyword.Attribute("value"));
+    }
+
+    [Theory]
+    [InlineData("KEY", "M42", "not a FITS value")]
+    [InlineData("KEY", "'open", "not a FITS value")]
+    [InlineData("KEY", "'a'b'", "not a FITS value")]
+    [InlineData("KEY", "'tab\there'", "not a FITS value")]
+    [InlineData("KEY", "true", "not a FITS value")]
+    [InlineData("KEY", "NaN", "not a FITS value")]
+    [InlineData("KEY", "1.5.2", "not a FITS value")]
+    [InlineData("KEY", "(1, 2", "not a FITS value")]
+    [InlineData("TOOLONGNAME", "1", "at most 8 characters")]
+    [InlineData("DATE OBS", "1", "at most 8 characters")]
+    [InlineData("KEY.1", "1", "at most 8 characters")]
+    [InlineData("NAXIS01", "1", "leading zero")]
+    [InlineData("CTYPE01A", "'RA'", "leading zero")]
+    [InlineData("PC1_01", "1", "leading zero")]
+    public void Fits_keywords_outside_the_rules_of_FITS_are_refused_at_save(string name, string value, string message)
+    {
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.FitsKeywords.Add(new XisfFitsKeyword(name, value));
+        var error = Assert.Throws<InvalidOperationException>(() => Seeds.Save(WithImage(image)));
+        Assert.Contains(message, error.Message);
+        Assert.Contains("11.6", error.Message);
+    }
+
+    [Fact]
+    public void A_long_fits_value_is_checked_in_linear_time()
+    {
+        // A value comes from a file: one of a million digits followed by a letter is refused at once, not after quadratic backtracking.
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.FitsKeywords.Add(new XisfFitsKeyword("KEY", new string('1', 1_000_000) + "x"));
+        image.FitsKeywords.Add(new XisfFitsKeyword("KEY2", "(" + new string('1', 1_000_000) + " , " + new string(' ', 1_000_000) + "x)"));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Throws<InvalidOperationException>(() => Seeds.Save(WithImage(image)));
+        image.FitsKeywords.RemoveAt(0);
+        Assert.Throws<InvalidOperationException>(() => Seeds.Save(WithImage(image)));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"{watch.Elapsed}");
+    }
+
+    [Theory]
+    [InlineData("\u0131")]
+    [InlineData("\u017F")]
+    public void A_name_with_a_letter_beyond_ASCII_is_refused_even_when_its_upper_case_is_ASCII(string letter)
+    {
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.FitsKeywords.Add(new XisfFitsKeyword("KEY" + letter, "1"));
+        Assert.Contains("11.6", Assert.Throws<InvalidOperationException>(() => Seeds.Save(WithImage(image))).Message);
+    }
+
+    [Theory]
+    [InlineData("NAXIS1")]
+    [InlineData("NAXIS10")]
+    [InlineData("PC1_2")]
+    [InlineData("FILTER01")]
+    [InlineData("PSFFLX00")] // Index 00 on keywords that are not indexed keywords of the standard, as PixInsight writes them.
+    [InlineData("NOISE00")]
+    [InlineData("CCD-TEMP")]
+    [InlineData("X_BAYER")]
+    public void Fits_names_of_the_rules_are_written(string name)
+    {
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.FitsKeywords.Add(new XisfFitsKeyword(name, "1"));
+        Assert.Equal(name, (string?)ImageElement(Seeds.Save(WithImage(image))).Element(XName.Get("FITSKeyword", Raw.Ns))!.Attribute("name"));
+    }
+
+    [Fact]
+    public void A_blank_keyword_is_commentary_and_a_keyword_read_outside_the_rules_is_kept_until_a_save()
+    {
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.FitsKeywords.Add(new XisfFitsKeyword("", "text", "more"));
+        var blank = ImageElement(Seeds.Save(WithImage(image))).Element(XName.Get("FITSKeyword", Raw.Ns))!;
+        Assert.Equal(("", "", "text more"), ((string)blank.Attribute("name")!, (string)blank.Attribute("value")!, (string)blank.Attribute("comment")!));
+
+        using var read = Raw.Read(Raw.File("<Image geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"embedded\"><FITSKeyword name=\"OBJECT\" value=\"M42\" comment=\"\"/><Data encoding=\"hex\">01</Data></Image>"));
+        Assert.Equal("M42", read.Images[0].FitsKeywords[0].Value);
+        Assert.Throws<InvalidOperationException>(() => Seeds.Save(read));
     }
 
     [Fact]

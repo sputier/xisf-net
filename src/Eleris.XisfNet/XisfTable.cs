@@ -15,8 +15,8 @@ public sealed class XisfTableField
     /// cannot be nested).</param>
     /// <param name="header">An optional title of the column.</param>
     /// <param name="format">An optional property format specifier (section 8.4.3), kept as text.</param>
-    /// <exception cref="ArgumentException">The identifier is not valid, or the type is <see cref="XisfPropertyType.Unknown"/> or
-    /// <see cref="XisfPropertyType.Table"/>.</exception>
+    /// <exception cref="ArgumentException">The identifier is not valid, the type is <see cref="XisfPropertyType.Unknown"/> or
+    /// <see cref="XisfPropertyType.Table"/>, or the format is not a format specifier of section 8.4.3 (or is given to a <c>TimePoint</c>).</exception>
     public XisfTableField(string id, XisfPropertyType type, string? header = null, string? format = null)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -26,6 +26,7 @@ public sealed class XisfTableField
             throw new ArgumentOutOfRangeException(nameof(type), "The type of a field must be a known type.");
         if (type == XisfPropertyType.Table)
             throw new ArgumentException("A field cannot be of type Table: tables cannot be nested (section 8.4.4.7).", nameof(type));
+        PropertyFormat.CheckArgument(format, type, nameof(format));
         Id = id;
         Type = type;
         TypeName = type.ToString();
