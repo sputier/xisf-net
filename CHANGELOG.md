@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- User guide completed (#19): every C# example of `docs/` is compiled and run by the tests (`tests/Eleris.XisfNet.Tests/Guide`), and `tools/check_docs.py` refuses a C# block without its test; new pages for large images, files you do not control and the comparison with other XISF libraries; writing for other programs in `docs/compatibility.md`; an API reference generated from the XML documentation by `tools/DocGen` (`--check` in CI), which also fails on a public member without documentation.
+- A save refuses a string property or table cell that holds half of a surrogate pair (`InvalidOperationException`, section 8.4.4.3): UTF-8 cannot encode it, and it was silently replaced with U+FFFD.
+
 - Checked against 43 files saved by PixInsight: `Resolution`, `DisplayFunction`, `Thumbnail`, `ICCProfile`, properties and keywords are read without any change to the library, saved and read again with the same values; `docs/compatibility.md` lists what was seen. `ColorFilterArray` and `RGBWorkingSpace` are in none of them and remain unverified.
 
 - `ReadRows`, `CopyRows` and their asynchronous versions no longer decode the whole compressed block on every call (#47). A block divided into sub-blocks and not byte-shuffled is decoded one sub-block at a time, so only those that cover the rows are read; any other compressed block is decoded whole, and the file keeps that one decoded unit (at most `MaxBlockSize` bytes, freed with the file) once it is asked for twice in a row. Reading a 140 MB zlib image in bands went from 5.7 s to 0.5 s and from 4.4 GB allocated to 0.4 GB. Read limits and checksum verification are unchanged. The `--peak` benchmarks gain `open-bands` and `open-bands-async`.

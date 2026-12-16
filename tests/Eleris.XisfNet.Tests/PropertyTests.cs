@@ -362,4 +362,40 @@ public class PropertyTests
         Assert.Equal([1, 2], file.Properties.Select(p => p.GetValue<int>()));
         Assert.Equal(1, file.Properties.GetValue<int>("A"));
     }
+
+    /// <summary>
+    /// Section 8.4.4.3: an XISF string is UTF-8, which cannot hold half of a surrogate pair. A save refuses it rather than let the encoder
+    /// replace it with U+FFFD. (The strings are built here: xUnit does not keep a lone surrogate in the data of a theory.)
+    /// </summary>
+    [Theory]
+    [InlineData("a", 0xD800, "b")]
+    [InlineData("a", 0xDC00, "")]
+    [InlineData("end ", 0xD83D, "")]
+    [InlineData("", 0xDFFF, "\uD83C\uDF1F")]
+    public void A_save_refuses_half_of_a_surrogate_pair(string before, int surrogate, string after)
+    {
+        string text = before + (char)surrogate + after;
+        var file = new XisfFile();
+        file.Properties.Set("Lab:Note", text);
+        var e = Assert.Throws<InvalidOperationException>(() => Seeds.Save(file));
+        Assert.Contains("'Lab:Note'", e.Message);
+        Assert.Contains("surrogate", e.Message);
+        Assert.Contains("8.4.4.3", e.Message);
+
+        var table = new XisfTable(new XisfTableStructure(new XisfTableField("note", XisfPropertyType.String)));
+        table.AddRow(text);
+        var withTable = new XisfFile();
+        withTable.Properties.Set("Lab:Notes", table);
+        Assert.Contains("string cell of a table", Assert.Throws<InvalidOperationException>(() => Seeds.Save(withTable)).Message);
+    }
+
+    [Fact]
+    public void A_save_keeps_the_surrogate_pairs()
+    {
+        var file = new XisfFile();
+        file.Properties.Set("Lab:Emoji", "star \uD83C\uDF1F").Set("Lab:Control", "a \u0001 \uD83C\uDF1F");
+        var back = Raw.RoundTrip(file);
+        Assert.Equal("star \uD83C\uDF1F", back.Properties.GetValue<string>("Lab:Emoji"));
+        Assert.Equal("a \u0001 \uD83C\uDF1F", back.Properties.GetValue<string>("Lab:Control"));
+    }
 }

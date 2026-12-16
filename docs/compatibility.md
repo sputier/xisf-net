@@ -1,8 +1,39 @@
 # Compatibility
 
-Eleris.XisfNet is checked against other implementations of XISF, so that the files it writes can be read elsewhere and the files written elsewhere can be read by it. This page lists what is verified, and against which version.
+Eleris.XisfNet reads the files of every XISF writer it was tried with, and writes files that other programs read. The first part of this page says what to write for a given program; the rest lists what is verified, and against which version. [Comparison](comparison.md) compares the libraries themselves.
 
-## Python implementation
+## Writing files for other programs
+
+Section 7.2 of the specification requires every decoder to read monolithic files of `UInt8`, `UInt16` and `Float32` gray or RGB images, in both pixel storages, with all the codecs: when you do not know the program, write that, uncompressed. The rest depends on what the reader supports:
+
+| Reader | What to keep in mind |
+| --- | --- |
+| PixInsight | The reference implementation of XISF. It works on floating point pixels in the range 0 to 1, which is the default `Bounds` of `XisfImage.Create`. Zstandard (`zstd`) was added to XISF by revision 1 of the specification (September 2026): an older version of PixInsight may not read it; use `Lz4Hc` or `Zlib` for it. |
+| Siril | Reads XISF files since version 1.2.1, through the libXISF library, and does not write them ([Siril documentation](https://siril.readthedocs.io/en/latest/file-formats/XISF.html)). libXISF reads zlib, LZ4 and LZ4HC; its Zstandard support can be left out when it is built. Write monolithic files, compressed with `Lz4Hc` or `Zlib` if at all. |
+| The Python package `xisf` | Reads monolithic files of `UInt8`, `UInt16`, `UInt32`, `Float32` and `Float64` samples with every codec of XISF 1.0 (see [below](#python-implementation)); not `UInt64` or complex samples, not distributed units, not the optional image elements. |
+| Programs built on FITS | Many astronomy programs work with FITS keywords. When a value matters to another program (the exposure time, the date, the filter), write it as a FITS keyword as well as an XISF property. |
+
+<!-- example: compatibility-portable -->
+```csharp
+var image = XisfImage.Create<ushort>(pixels, width: 640, height: 480);
+image.ImageType = "Light";
+image.Properties.Set("Instrument:ExposureTime", 120.0);
+image.FitsKeywords.Add(new XisfFitsKeyword("EXPTIME", "120.", "exposure time in seconds"));
+image.FitsKeywords.Add(new XisfFitsKeyword("IMAGETYP", "'Light Frame'", "type of the image"));
+
+var file = new XisfFile();
+file.Images.Add(image);
+file.Save("light.xisf", new XisfWriteOptions { Compression = XisfCompression.Lz4Hc });
+```
+<!-- /example -->
+
+The reader accepts every form of XISF 1.0: all the codecs with or without byte shuffling, sub-blocks, every checksum, both byte orders, inline, embedded and attached blocks (see [Standard coverage](standard-coverage.md)). A file written by another program that does not read is a bug: report it as an issue, with the program and its version.
+
+## Verification
+
+This part lists what the tests and the runs on real files verify.
+
+### Python implementation
 
 The reference implementation is the Python package [`xisf`](https://pypi.org/project/xisf/), which reads and writes XISF files with numpy, and [python-lz4](https://pypi.org/project/lz4/) for the raw LZ4 blocks. The automated tests run against these versions, pinned in `tests/Eleris.XisfNet.Tests/Interop/requirements.txt`:
 
@@ -15,7 +46,7 @@ The reference implementation is the Python package [`xisf`](https://pypi.org/pro
 
 The tests use Python 3.12. They run in the `interop` job of the continuous integration, and locally as described in [CONTRIBUTING.md](https://github.com/sputier/xisf-net/blob/main/CONTRIBUTING.md#interoperability-tests).
 
-### Files written by Eleris.XisfNet, read by Python
+#### Files written by Eleris.XisfNet, read by Python
 
 Every file is read by the Python package, which verifies the checksums, and every sample is compared bit for bit with what was written (floating point values included: zero, negative zero, infinities, NaN, the smallest and largest values).
 
@@ -34,7 +65,7 @@ Every file is read by the Python package, which verifies the checksums, and ever
 | FITS keywords | Names, quoted and numeric values, comments with special characters, repeated keywords, `HISTORY` and `COMMENT` |
 | Image attributes | Identifier, RGB color space, geometry, sample format, codec |
 
-### Files written by Python, read by Eleris.XisfNet
+#### Files written by Python, read by Eleris.XisfNet
 
 Files written by the Python package are read by this library and compared with the arrays that Python was given.
 
@@ -47,11 +78,11 @@ Files written by the Python package are read by this library and compared with t
 | FITS keywords | Values, comments and repeated keywords, read in the order of the file |
 | Metadata | Properties of the `Metadata` element, and the creator application |
 
-### Raw LZ4 blocks
+#### Raw LZ4 blocks
 
 The blocks inside the `lz4` and `lz4hc` codecs are cross-checked with `lz4.block` of python-lz4, in both directions: blocks compressed by this library (fast mode and levels 1 to 12 of the high compression mode) are decompressed by python-lz4, and blocks compressed by python-lz4 with the same modes are decompressed by this library. The samples range from 3 bytes to 600 KB and include data that does not compress and data with long matches.
 
-### Not covered
+#### Not covered
 
 What the Python package does not read or write cannot be compared with it:
 
@@ -61,11 +92,11 @@ What the Python package does not read or write cannot be compared with it:
 * The optional image elements (resolution, color filter array, thumbnail, ICC profile...), which the package does not read.
 * Distributed units (`.xish`) and signatures.
 
-## PixInsight
+### PixInsight
 
 A file written by PixInsight 1.9.3 (three `Float32` RGB images of 4144 x 2822 with a header of 1.2 MB) is read by tests of the library when it is on the machine. The file is large and not part of the repository, so these tests are skipped when it is absent, and in the continuous integration.
 
-### 43 files saved by PixInsight
+#### 43 files saved by PixInsight
 
 The library was run on 43 files saved by PixInsight (versions 1.8.9 to 1.9.6, on Windows, macOS and Linux; 49 MB to 1.3 GB, 60 images in all, none compressed, `Float32` and `UInt8` samples). Every file was opened with `XisfFile.Open`, all the properties, keywords and optional elements were read, every pixel was read by rows, and the file was saved again, read again and also read with the Python package. These files belong to third parties and are not part of the repository; the tests in `PixInsightFormTests` reproduce the forms of `Resolution`, `DisplayFunction`, `Thumbnail` and `ICCProfile` and of a `String` creation time with synthetic data; the other lines of the table were checked by running the 43 files.
 

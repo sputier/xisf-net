@@ -329,6 +329,7 @@ internal static class PropertyCodec
         {
             case PropertyTypes.Shape.String:
                 string text = (string)value;
+                CheckString(text, element);
                 if (IsXmlText(text)) element.Value = text;
                 else addBlock(element, Encoding.UTF8.GetBytes(text), 1);
                 break;
@@ -367,6 +368,26 @@ internal static class PropertyCodec
         byte[] bytes = PropertyTypes.Bytes(array, entry.ItemSize).ToArray();
         if (!BitConverter.IsLittleEndian) Endian.SwapInPlace(bytes, entry.ComponentSize);
         return bytes;
+    }
+
+    /// <summary>
+    /// Refuses a string with half of a surrogate pair: XISF strings are UTF-8 (section 8.4.4.3), which cannot encode it, and the encoder of
+    /// .NET would replace it with U+FFFD, changing the value without a word.
+    /// </summary>
+    private static void CheckString(string text, XElement element)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (!char.IsSurrogate(c)) continue;
+            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                i++;
+                continue;
+            }
+            string owner = element.Attribute("id") is { } id ? $"The string property '{XisfText.Shorten(id.Value)}'" : "A string cell of a table";
+            throw new InvalidOperationException($"{owner} holds half of a surrogate pair, which UTF-8, the encoding of XISF strings, cannot hold (section 8.4.4.3).");
+        }
     }
 
     /// <summary>Whether a string can be the text of an XML element, and be read back the same.</summary>

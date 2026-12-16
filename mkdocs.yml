@@ -27,15 +27,19 @@ nav:
   - Guide:
     - Files: files.md
     - Images: images.md
+    - Large images: large-images.md
     - Properties: properties.md
     - Tables: tables.md
     - Compression: compression.md
     - Distributed units: distributed.md
     - Signatures: signatures.md
-  - Reliability and limits: reliability.md
-  - Compatibility: compatibility.md
-  - Performance: performance.md
-  - Standard coverage: standard-coverage.md
+    - Files you do not control: untrusted-files.md
+    - Compatibility: compatibility.md
+  - Reference:
+    - Reliability and limits: reliability.md
+    - Performance: performance.md
+    - Standard coverage: standard-coverage.md
+    - Comparison with other libraries: comparison.md
   # BEGIN API NAVIGATION
   - API reference:
     - Overview: api/index.md
