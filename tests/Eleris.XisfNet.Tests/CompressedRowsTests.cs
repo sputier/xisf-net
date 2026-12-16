@@ -250,17 +250,26 @@ public class CompressedRowsTests
     [Fact]
     public void Many_tiny_sub_blocks_cost_time_in_proportion_to_their_number()
     {
-        // 50 000 sub-blocks of one byte, stored as they are: valid, and every ratio check passes. The feasibility of the sizes is
-        // checked once per block, not once per sub-block read (which would be 50 000 times 50 000 steps).
-        const int n = 50_000;
-        string subblocks = string.Join(':', Enumerable.Repeat("1,1", n));
-        byte[] stored = Enumerable.Range(0, n).Select(i => (byte)i).ToArray();
-        byte[] bytes = Raw.File($"<Image geometry=\"{n}:1:1\" sampleFormat=\"UInt8\" location=\"attachment:{4096 + subblocks.Length}:{n}\" "
-            + $"compression=\"zlib:{n}\" subblocks=\"{subblocks}\"/>", (4096 + subblocks.Length, stored));
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        using var file = XisfFile.Open(new MemoryStream(bytes));
-        Assert.Equal(stored, file.Images[0].ReadRows<byte>(0, 0, 1));
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"took {watch.Elapsed}");
+        // Sub-blocks of one byte, stored as they are: valid, and every ratio check passes. The feasibility of the sizes is checked once
+        // per block, not once per sub-block read (which would be n times n steps): four times the sub-blocks must cost about four times
+        // as much, not sixteen.
+        static (byte[] File, byte[] Stored) Build(int n)
+        {
+            string subblocks = string.Join(':', Enumerable.Repeat("1,1", n));
+            byte[] stored = Enumerable.Range(0, n).Select(i => (byte)i).ToArray();
+            return (Raw.File($"<Image geometry=\"{n}:1:1\" sampleFormat=\"UInt8\" location=\"attachment:{4096 + subblocks.Length}:{n}\" "
+                + $"compression=\"zlib:{n}\" subblocks=\"{subblocks}\"/>", (4096 + subblocks.Length, stored)), stored);
+        }
+
+        var (bytes, expected) = Build(20_000);
+        using (var file = XisfFile.Open(new MemoryStream(bytes))) Assert.Equal(expected, file.Images[0].ReadRows<byte>(0, 0, 1));
+
+        var files = new Dictionary<int, byte[]> { [20_000] = bytes, [80_000] = Build(80_000).File };
+        Timing.AssertScales(n =>
+        {
+            using var file = XisfFile.Open(new MemoryStream(files[n]));
+            file.Images[0].ReadRows<byte>(0, 0, 1);
+        }, small: 20_000, large: 80_000, maxRatio: 10, floor: TimeSpan.FromMilliseconds(200));
     }
 
     [Theory]

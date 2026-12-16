@@ -68,3 +68,48 @@ internal sealed class TempFolder : IDisposable
         }
     }
 }
+
+/// <summary>
+/// Timings that a busy machine does not turn into failures: a test never compares a time with a fixed duration, only the times of two
+/// pieces of work of the same run, each taken as the best of several runs (a pause of the machine slows a run, never the best of five).
+/// </summary>
+internal static class Timing
+{
+    /// <summary>The shortest duration of <paramref name="runs"/> runs of <paramref name="work"/>, after one run that is not counted.</summary>
+    public static TimeSpan Best(Action work, int runs = 5)
+    {
+        work();
+        var best = TimeSpan.MaxValue;
+        for (int i = 0; i < runs; i++)
+        {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            work();
+            var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start);
+            if (elapsed < best) best = elapsed;
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// Fails when the work for <paramref name="large"/> items costs more than <paramref name="maxRatio"/> times the work for
+    /// <paramref name="small"/> items although it is longer than <paramref name="floor"/>: for a size ratio of 4, a cost in proportion to the
+    /// size gives 4, a cost in the square of the size gives 16.
+    /// </summary>
+    public static void AssertScales(Action<int> work, int small, int large, double maxRatio, TimeSpan floor)
+    {
+        var fast = Best(() => work(small), runs: 3);
+        var slow = Best(() => work(large), runs: 3);
+        double ratio = slow / fast;
+        Assert.True(slow < floor || ratio <= maxRatio,
+            $"{large} items took {slow.TotalMilliseconds:F0} ms and {small} items {fast.TotalMilliseconds:F1} ms: a ratio of {ratio:F1} for a size ratio of {(double)large / small:F0}.");
+    }
+
+    /// <summary>Fails when <paramref name="work"/> costs more than <paramref name="maxRatio"/> times <paramref name="baseline"/>.</summary>
+    public static void AssertNoMoreThan(Action work, Action baseline, double maxRatio)
+    {
+        var reference = Best(baseline);
+        var measured = Best(work);
+        Assert.True(measured <= reference * maxRatio,
+            $"The work took {measured.TotalMilliseconds:F1} ms, the reference {reference.TotalMilliseconds:F1} ms: more than {maxRatio:F0} times.");
+    }
+}
