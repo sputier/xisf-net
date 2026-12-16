@@ -99,7 +99,7 @@ internal static class OptionalElements
         return !element.HasElements;
     }
 
-    /// <summary>An attribute value for a message: a hostile header can hold values of megabytes.</summary>
+    /// <summary>The value of a required attribute; a missing one throws an <see cref="XisfException"/>.</summary>
     private static string Required(XElement element, string attribute, string context) =>
         (string?)element.Attribute(attribute) ?? throw new XisfException($"{context}: the {attribute} attribute is missing.");
 

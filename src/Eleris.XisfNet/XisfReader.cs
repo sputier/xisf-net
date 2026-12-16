@@ -309,6 +309,7 @@ internal static class XisfReader
         int[] dimensions = numbers[..^1];
 
         string formatText = (string?)element.Attribute("sampleFormat") ?? throw new XisfException($"{context}: the sampleFormat attribute is missing.");
+        // Quoted whole: a test of FuzzRegressionTests reads this message to check that XisfException bounds a long one in its middle.
         if (!SampleFormats.TryParse(formatText, out var format))
             throw new XisfException($"{context}: the sample format '{formatText}' is not a format of XISF 1.0.");
 
