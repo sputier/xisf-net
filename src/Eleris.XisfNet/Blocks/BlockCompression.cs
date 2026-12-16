@@ -79,10 +79,14 @@ internal sealed class BlockCompression
         return new BlockCompression(codec, shuffled, size, itemSize, list);
     }
 
-    private static long ParseSize(string text, string what, string context)
+    /// <summary>
+    /// A size or a position of a block attribute (<c>compression</c>, <c>subblocks</c>, <c>location="attachment:..."</c>): decimal digits,
+    /// at most <see cref="long.MaxValue"/>.
+    /// </summary>
+    internal static long ParseSize(string text, string what, string context)
     {
         if (!ulong.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong value) || value > long.MaxValue)
-            throw new XisfException($"{context}: the {what} '{text}' is not a valid size.");
+            throw new XisfException($"{context}: the {what} '{XisfText.Shorten(text)}' is not a valid size: decimal digits, at most {long.MaxValue}.");
         return (long)value;
     }
 
