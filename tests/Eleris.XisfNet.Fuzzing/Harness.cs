@@ -86,7 +86,7 @@ public readonly record struct Variant(bool Async, bool FromPath, bool ForwardOnl
         AllowOtherDirectory: random.Next(5) == 0,
         Distributed: random.Next(4) == 0,
         // Non-short-circuit: the random sequence must not change with the environment variable.
-        DefaultLimits: random.Next(10) == 0 | Harness.UntrustedRun,
+        DefaultLimits: random.Next(10) == 0 | Harness.UntrustedRun | Harness.DefaultsRun,
         // A damaged block with a checksum is refused before it is decoded: without the check, the decoders see the damage.
         NoChecksums: random.Next(2) == 0);
 }
@@ -129,6 +129,12 @@ public sealed class Harness : IDisposable
     /// <c>XISFNET_FUZZ_UNTRUSTED=1</c>. This measures what the ready-made set allows a file to take.
     /// </summary>
     public static bool UntrustedRun { get; } = Environment.GetEnvironmentVariable("XISFNET_FUZZ_UNTRUSTED") == "1";
+
+    /// <summary>
+    /// Whether every input is read with <see cref="XisfReadOptions.Default"/>, not one in ten: <c>XISFNET_FUZZ_DEFAULTS=1</c>. This
+    /// measures what the defaults allow a file to take. <c>XISFNET_FUZZ_UNTRUSTED</c> wins when both are set.
+    /// </summary>
+    public static bool DefaultsRun { get; } = Environment.GetEnvironmentVariable("XISFNET_FUZZ_DEFAULTS") == "1";
 
     /// <summary>
     /// The budget of an input read with the untrusted set: about twenty reads of the three blocks of 256 MiB that one read may hold, a

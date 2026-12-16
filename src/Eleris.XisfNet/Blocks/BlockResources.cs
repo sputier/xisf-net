@@ -3,7 +3,9 @@ using System.Runtime.ExceptionServices;
 namespace Eleris.XisfNet.Blocks;
 
 /// <summary>Where the bytes of an external block are, once its resource is open.</summary>
-internal sealed record ResolvedBlock(ByteSource Source, long Position, long Size, long UncompressedSize);
+// Resource: what the ratio of the file counts the stored bytes against (ReadBudget.AdmitDecompression), equal whenever the resource is
+// opened again: the identity of a file, the same through every link to it, or the entry of a URL.
+internal sealed record ResolvedBlock(ByteSource Source, long Position, long Size, long UncompressedSize, object Resource);
 
 /// <summary>
 /// The external resources of a distributed unit: the files of its <c>path(...)</c> locations and the resources of its <c>url(...)</c>
@@ -140,7 +142,8 @@ internal sealed class BlockResources(string? headerDirectory, XisfReadOptions op
                 }
             }
 
-            if (info.BlockIndexId is not { } id) return new ResolvedBlock(bytes, 0, bytes.Length, -1);
+            object resource = bytes is FileByteSource file ? file.Identity : entry;
+            if (info.BlockIndexId is not { } id) return new ResolvedBlock(bytes, 0, bytes.Length, -1, resource);
             entry.Indexed = true;
             entry.IndexError?.Throw();
             if (entry.Index is null)
@@ -160,7 +163,7 @@ internal sealed class BlockResources(string? headerDirectory, XisfReadOptions op
             var found = entry.Index.Find(id, bytes.Length, context, ExternalPaths.Shown(entry.Name));
             // Find checked both against the length of the file, a long: they fit.
             return new ResolvedBlock(bytes, (long)found.Position, (long)found.Length,
-                found.UncompressedLength > (ulong)long.MaxValue ? -1 : (long)found.UncompressedLength);
+                found.UncompressedLength > (ulong)long.MaxValue ? -1 : (long)found.UncompressedLength, resource);
         }
         finally
         {

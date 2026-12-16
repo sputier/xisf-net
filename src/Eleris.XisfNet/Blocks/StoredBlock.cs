@@ -328,9 +328,38 @@ internal sealed class StoredBlock
         CheckFeasible();
     }
 
+    /// <summary>
+    /// Checks that the block can decompress to its size (<see cref="BlockCompression.CheckFeasible"/>), then admits it against the ratio of
+    /// the file as a whole (<see cref="ReadBudget.AdmitDecompression"/>): called before anything is allocated for its output.
+    /// </summary>
     private void CheckFeasible()
     {
-        if (Compression is { } compression && StoredSize >= 0) compression.CheckFeasible(StoredSize, Context, _options);
+        if (Compression is not { } compression || StoredSize < 0) return;
+        compression.CheckFeasible(StoredSize, Context, _options);
+        Admit(compression);
+    }
+
+    private volatile bool _admitted;
+
+    /// <summary>Counts the block once in the ratio of the file (<see cref="ReadBudget.AdmitDecompression"/>); its size is known.</summary>
+    private void Admit(BlockCompression compression)
+    {
+        if (_admitted || _budget is null) return;
+        // An InMemory copy (whose bytes would count against the header) is only made of a block already admitted, or never decompressed.
+        var (resource, length) = _encoded is not null ? (_budget.HeaderResource, _budget.HeaderLength)
+            : IsExternal ? (_resolved!.Resource, _resolved.Source.Length)
+            : ((object)_source!, _source!.Length);
+        _budget.AdmitDecompression(Info, resource, length, StoredSize, compression.UncompressedSize, _options.MaxDecompressionRatio, compression.Codec, Context);
+        _admitted = true;
+    }
+
+    /// <summary>
+    /// Checks and admits the block (<see cref="CheckFeasible"/>) when its codec is available and its size known, before the blocks of the
+    /// file are loaded: <c>Read</c> refuses a file whose image blocks together exceed the ratio before it decompresses any of them.
+    /// </summary>
+    public void AdmitAhead()
+    {
+        if (Compression is { IsAvailable: true } && (!IsExternal || _resolved is not null)) CheckFeasible();
     }
 
     private volatile bool _feasible;
@@ -430,17 +459,21 @@ internal sealed class StoredBlock
 
     /// <summary>The same block, with its stored bytes held in memory instead of read from the file.</summary>
     public StoredBlock InMemory(byte[] stored) =>
-        new(Info, Compression, stored, null, Context, _options, _budget, _resources) { _verified = true, ExpectedDataSize = ExpectedDataSize };
+        new(Info, Compression, stored, null, Context, _options, _budget, _resources) { _verified = true, _admitted = _admitted, ExpectedDataSize = ExpectedDataSize };
 
     /// <summary>
     /// Takes from the budget of the file the bytes that loading the block holds: its data, and its stored bytes when they are compressed
     /// (only the stored bytes when its codec is not available, since they are kept as they are).
     /// </summary>
-    public void ChargeForLoad()
+    /// <param name="decompresses">False when the block is only kept as stored (an unknown element, written back as it is): it is then
+    /// neither checked nor counted in the ratio of the file.</param>
+    public void ChargeForLoad(bool decompresses = true)
     {
         if (_budget is null) return;
         // The callers resolve an external block first, asynchronously when they are: resolving here would block on the URL resolver.
         if (IsExternal && _resolved is null) throw new InvalidOperationException($"{Context}: the external block must be resolved before it is loaded.");
+        // The ratio first: a block the file cannot afford is refused as such, not as the total limit it would have exceeded.
+        if (decompresses && Compression is { IsAvailable: true }) CheckFeasible();
         long stored = _encoded is null ? StoredSize : 0;
         long data = Compression is null ? 0 : Math.Max(0, Compression.UncompressedSize);
         _budget.Charge(Compression is { IsAvailable: false } ? stored : stored + data, Context);
@@ -452,7 +485,12 @@ internal sealed class StoredBlock
         return stored;
     }
 
-    private byte[] Finish(byte[] stored) => Compression is null ? stored : Compression.Decompress(stored, Context, _options);
+    private byte[] Finish(byte[] stored)
+    {
+        if (Compression is null) return stored;
+        CheckFeasibleOnce();   // admitted before the output is allocated, whoever reads the block
+        return Compression.Decompress(stored, Context, _options);
+    }
 
     private void Verify(string actual)
     {

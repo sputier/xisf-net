@@ -254,10 +254,10 @@ public class UntrustedLimitsTests
     }
 
     [Fact]
-    public void A_small_file_of_many_constant_images_cannot_make_Read_allocate_more_than_the_total_limit()
+    public void A_small_file_of_many_constant_images_is_refused_by_the_ratio_of_the_file()
     {
-        // 40 images of 16 MiB of one value: each is a few hundred bytes of Zstandard, so the ratio is not checked (16 MiB or less), and
-        // together they announce 640 MiB. The file is about 170 KB.
+        // 40 images of 16 MiB of one value: each is a few hundred bytes of Zstandard, within the ratio alone (16 MiB or less), and
+        // together they announce 640 MiB from a file of about 170 KB. Before #53, Read took the 512 MiB of MaxTotalDecodedBytes first.
         var samples = new ushort[2048 * 4096];
         Array.Fill(samples, (ushort)7);
         var file = new XisfFile();
@@ -265,12 +265,14 @@ public class UntrustedLimitsTests
         byte[] bytes = Seeds.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = new XisfCompression(XisfCompressionCodec.Zstd) });
         Assert.True(bytes.Length < 200_000, $"{bytes.Length} bytes");
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        var e = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, XisfReadOptions.Untrusted));
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal("MaxTotalDecodedBytes", e.LimitName);
-        // The total limit (512 MiB), the block being read and its copy: not the 640 MiB announced, and not more than a few blocks over.
-        Assert.True(allocated < 512L * 1024 * 1024 + 4 * (16L << 20) + (64 << 20), $"{allocated >> 20} MiB allocated");
+        foreach (var options in new[] { XisfReadOptions.Untrusted, XisfReadOptions.Default })
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            var e = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, options));
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal("MaxDecompressionRatio", e.LimitName);
+            Assert.True(allocated < 8 << 20, $"{allocated >> 20} MiB allocated");
+        }
     }
 
     [Fact]
