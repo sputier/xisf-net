@@ -188,8 +188,8 @@ internal static class SignatureVerifier
 
         public void Dispose()
         {
-            foreach (var (key, source, _) in Candidates)
-                if (source != XisfSignatureKeySource.Caller) key.Dispose();
+            // Every key is owned by the call, the copy of the key of the caller included.
+            foreach (var (key, _, _) in Candidates) key.Dispose();
             foreach (var certificate in Certificates) certificate.Dispose();
         }
     }
@@ -201,14 +201,28 @@ internal static class SignatureVerifier
         {
             if (KindOf(options.PublicKey) != kind)
                 return CannotVerify(XisfSignatureFailure.NoKey, $"The key given is not of the kind the signature method '{signature.SignatureMethod}' needs.");
-            switch (KeySize(options.PublicKey, options))
+            // A key object of the framework is not safe for concurrent use on every platform, and the caller may verify several files with
+            // one key from several threads: the call works on its own public copy, so that nothing of it is shared.
+            AsymmetricAlgorithm? copy;
+            KeySizeCheck check;
+            try
+            {
+                (copy, check) = CopyPublic(options.PublicKey, options);
+            }
+            catch (Exception e) when (e is CryptographicException or PlatformNotSupportedException or NotSupportedException or ArgumentException)
+            {
+                return CannotVerify(XisfSignatureFailure.UnsupportedAlgorithm, "The public part of the key given cannot be read.");
+            }
+            switch (check)
             {
                 case KeySizeCheck.TooLarge:
+                    copy?.Dispose();
                     return CannotVerify(XisfSignatureFailure.UnsupportedAlgorithm, "The key given is larger than the library accepts.");
                 case KeySizeCheck.TooSmall:
+                    copy?.Dispose();
                     return CannotVerify(XisfSignatureFailure.WeakAlgorithm, $"The key given is smaller than MinKeySize ({options.MinKeySize} bits).");
                 default:
-                    keys.Candidates.Add((options.PublicKey, XisfSignatureKeySource.Caller, null));
+                    keys.Candidates.Add((copy!, XisfSignatureKeySource.Caller, null));
                     return null;
             }
         }
@@ -376,6 +390,45 @@ internal static class SignatureVerifier
         catch (Exception e) when (e is CryptographicException or PlatformNotSupportedException)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// A new key object holding the public part of a key (RSA modulus and exponent, EC point and curve, DSA parameters), and whether its
+    /// size is accepted. The key of the caller is read once, and only for its public parameters; the limits are checked on those, before
+    /// any object is built from them.
+    /// </summary>
+    private static (AsymmetricAlgorithm? Key, KeySizeCheck Check) CopyPublic(AsymmetricAlgorithm key, XisfSignatureVerificationOptions options)
+    {
+        switch (key)
+        {
+            case RSA rsa:
+                var parameters = rsa.ExportParameters(false);
+                var modulus = parameters.Modulus!.AsSpan().TrimStart((byte)0);
+                // The real bit length, as RSA.KeySize gives it for a key read from the file.
+                int modulusBits = modulus.Length == 0 ? 0 : modulus.Length * 8 - (System.Numerics.BitOperations.LeadingZeroCount((uint)modulus[0]) - 24);
+                var check = KeySizeCheck.Accepted;
+                if (modulusBits > SignatureModel.MaxRsaModulusBytes * 8
+                    || parameters.Exponent!.AsSpan().TrimStart((byte)0).Length > SignatureModel.MaxRsaExponentBytes) check = KeySizeCheck.TooLarge;
+                else if (modulusBits < options.MinKeySize) check = KeySizeCheck.TooSmall;
+                // Nothing is built from a key that is refused: the import may be costly.
+                return (check == KeySizeCheck.Accepted ? RSA.Create(parameters) : null, check);
+            case ECDsa ecdsa:
+                return (ECDsa.Create(ecdsa.ExportParameters(false)), KeySizeCheck.Accepted);
+            case DSA dsa:
+                var copy = DSA.Create();
+                try
+                {
+                    copy.ImportParameters(dsa.ExportParameters(false));
+                    return (copy, KeySize(copy, options));
+                }
+                catch
+                {
+                    copy.Dispose();
+                    throw;
+                }
+            default:
+                throw new CryptographicException("The kind of key is not supported.");
         }
     }
 

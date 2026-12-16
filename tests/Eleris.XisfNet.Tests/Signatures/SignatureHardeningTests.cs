@@ -395,13 +395,77 @@ public class SignatureReviewTests
     public void An_unsigned_header_may_have_comments_and_instructions_after_its_root() =>
         Assert.Null(Read("<?xml version=\"1.0\"?>" + Root(Body) + "<!-- c --><?pi?>\n").Signature);
 
+    /// <summary>Runs the work of each thread at the same moment: a barrier makes them overlap, as a parallel loop does not promise.</summary>
+    private static void RunTogether(int threads, Action<int> work)
+    {
+        using var barrier = new Barrier(threads);
+        var errors = new List<Exception>();
+        var all = Enumerable.Range(0, threads).Select(i => new Thread(() =>
+        {
+            try
+            {
+                if (!barrier.SignalAndWait(TimeSpan.FromSeconds(30))) throw new TimeoutException("The threads did not meet.");
+                work(i);
+            }
+            catch (Exception e)
+            {
+                lock (errors) errors.Add(e);
+            }
+        })).ToList();
+        all.ForEach(t => t.Start());
+        all.ForEach(t => t.Join());
+        if (errors.Count > 0) throw new AggregateException(errors);
+    }
+
     [Fact]
     public void A_file_is_verified_from_several_threads_at_once()
     {
         using var file = Read(Header(Root(Body)));
-        var results = new XisfSignatureStatus[32];
-        Parallel.For(0, results.Length, i => results[i] = file.VerifySignature(new XisfSignatureVerificationOptions { PublicKey = Key }).Status);
-        Assert.All(results, r => Assert.Equal(XisfSignatureStatus.Valid, r));
+        var options = new XisfSignatureVerificationOptions { PublicKey = Key };
+        for (int round = 0; round < 40; round++)
+        {
+            var results = new XisfSignatureVerificationResult[32];
+            RunTogether(results.Length, i => results[i] = file.VerifySignature(options));
+            Assert.All(results, r => Assert.True(r.IsValid, $"round {round}: {r.Status} {r.Failure}"));
+        }
+    }
+
+    [Fact]
+    public void Valid_and_altered_files_are_told_apart_from_several_threads_at_once()
+    {
+        using var valid = Read(Header(Root(Body)));
+        // The header changed after the signature: the digest no longer matches.
+        string unchanged = Header(Root(Body));
+        string altered = unchanged.Replace(">x</Property>", ">y</Property>");
+        Assert.NotEqual(unchanged, altered);
+        using var changed = Read(altered);
+        // Signed by another key than the one the caller trusts: the signature value no longer matches.
+        using var other = RSA.Create(2048);
+        using var forged = Read(Header(Root(Body), new Spec { Signer = other }));
+        var files = new[] { valid, changed, forged };
+        var expected = new[] { XisfSignatureFailure.None, XisfSignatureFailure.DigestMismatch, XisfSignatureFailure.SignatureMismatch };
+        var options = new XisfSignatureVerificationOptions { PublicKey = Key };
+        for (int round = 0; round < 40; round++)
+        {
+            var results = new XisfSignatureVerificationResult[48];
+            RunTogether(results.Length, i => results[i] = files[i % 3].VerifySignature(options));
+            for (int i = 0; i < results.Length; i++)
+            {
+                Assert.Equal(expected[i % 3], results[i].Failure);
+                Assert.Equal(i % 3 == 0, results[i].IsValid);
+            }
+        }
+    }
+
+    [Fact]
+    public void Verifying_leaves_the_key_of_the_caller_usable_and_undisposed()
+    {
+        using var key = RSA.Create(2048);
+        using var file = Read(Header(Root(Body), new Spec { Signer = key }));
+        var options = new XisfSignatureVerificationOptions { PublicKey = key };
+        RunTogether(16, _ => Assert.True(file.VerifySignature(options).IsValid));
+        Assert.True(file.VerifySignature(options).IsValid);
+        Assert.NotEmpty(key.SignData([1, 2, 3], HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
     }
 
     [Fact]
