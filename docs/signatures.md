@@ -101,6 +101,13 @@ read (`XisfReadOptions.VerifyChecksums`, on by default): a changed pixel then th
 though `VerifySignature` said `Valid`. A file read with `VerifyChecksums: false` cannot be verified (`ChecksumsNotVerified`), since its
 blocks would never be checked against the signed header.
 
+### Threads
+
+`VerifySignature` can be called from several threads at once on the same file, and with the same `PublicKey` object: the file is not changed by a
+verification, and each call works on its own copy of the public part of the key, which it disposes itself. The key you give is read once, for
+its public parameters, and is never disposed or changed; do not dispose it, or import other parameters into it, while a verification runs.
+A verification never turns an altered file into `Valid` because of another one running at the same time.
+
 ### Trust is yours
 
 A signature only says that the holder of a private key signed the header. Anyone can sign a header with a key of their own and put the
