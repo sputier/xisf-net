@@ -242,6 +242,7 @@ public class ConformanceTests
     [InlineData("-1.5E+03", "-1.5E+03")]
     [InlineData("2.0D-5", "2.0D-5")]
     [InlineData("1.5e-05", "1.5e-05")]
+    [InlineData("1.2e-05", "1.2e-05")] // The lowercase exponent of PixInsight.
     [InlineData("(1.5, -2)", "(1.5, -2)")]
     [InlineData("'Nébuleuse'", "'Nébuleuse'")]
     [InlineData("", "")]
@@ -307,6 +308,8 @@ public class ConformanceTests
     [InlineData("NAXIS10")]
     [InlineData("PC1_2")]
     [InlineData("FILTER01")]
+    [InlineData("PSFFLX00")] // Index 00 on keywords that are not indexed keywords of the standard, as PixInsight writes them.
+    [InlineData("NOISE00")]
     [InlineData("CCD-TEMP")]
     [InlineData("X_BAYER")]
     public void Fits_names_of_the_rules_are_written(string name)
