@@ -10,6 +10,7 @@ dotnet add package Eleris.XisfNet
 
 [`XisfFile.Open`](files.md#open-or-read) reads the XML header of a file and keeps the file open: the pixels are read only when you ask for them, so opening a file of several hundred megabytes is immediate.
 
+<!-- example: read -->
 ```csharp
 using Eleris.XisfNet;
 
@@ -27,6 +28,7 @@ float[] red = light.ReadChannel<float>(0);
 float[] rgb = light.ReadPixels<float>(XisfPixelStorage.Normal);
 Console.WriteLine($"First pixel: R {rgb[0]}, G {rgb[1]}, B {rgb[2]}");
 ```
+<!-- /example -->
 
 On the master light of an integration made by PixInsight 1.9.3 (three Float32 RGB images of 4144 x 2822 pixels), this prints:
 
@@ -41,6 +43,7 @@ First pixel: R 0.0020205018, G 0.0047316183, B 0.00238647
 
 ## Write an image
 
+<!-- example: write -->
 ```csharp
 using Eleris.XisfNet;
 
@@ -60,6 +63,7 @@ var file = new XisfFile();
 file.Images.Add(image);
 file.Save("m42.xisf", new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 ```
+<!-- /example -->
 
 The file is written to a temporary file first, then moved over the target: a failure never leaves half a file. See [Files](files.md) for the options, [Images](images.md) for the pixels, and [Properties](properties.md) for the metadata. `SaveDistributed("m42.xish")` writes a distributed unit instead, a header file and a data blocks file: see [Distributed units](distributed.md).
 
