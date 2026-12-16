@@ -22,6 +22,19 @@ internal static class SignatureWriter
     /// </summary>
     public static void Validate(XisfSigningOptions signing, string parameterName)
     {
+        try
+        {
+            ValidateCore(signing, parameterName);
+        }
+        catch (Exception e) when (e is CryptographicException or ObjectDisposedException)
+        {
+            // A key that cannot be used (disposed, or refused by the platform) is a mistake of the options, as the other checks.
+            throw new ArgumentException($"The signing key cannot be used: {e.Message}", parameterName, e);
+        }
+    }
+
+    private static void ValidateCore(XisfSigningOptions signing, string parameterName)
+    {
         var hash = signing.HashAlgorithm;
         if (hash != HashAlgorithmName.SHA256 && hash != HashAlgorithmName.SHA384 && hash != HashAlgorithmName.SHA512)
             throw new ArgumentException("The hash algorithm of a signature must be SHA-256, SHA-384 or SHA-512.", parameterName);
@@ -43,7 +56,9 @@ internal static class SignatureWriter
             {
                 case RSA rsa when rsa.KeySize < 2048:
                     throw new ArgumentException("An RSA signing key must have at least 2048 bits.", parameterName);
-                case RSA:
+                case RSA usable:
+                    // Exporting the public part fails now, rather than at the signing, for a key that cannot be used (disposed).
+                    _ = usable.ExportParameters(false);
                     break;
                 case ECDsa ecdsa:
                     try

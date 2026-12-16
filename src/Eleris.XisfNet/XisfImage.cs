@@ -294,7 +294,8 @@ public sealed partial class XisfImage
     /// How the pixels of this image are compressed when it is written, instead of <see cref="XisfWriteOptions.Compression"/>; null
     /// (the default) to follow the options of the file, <see cref="XisfCompression.None"/> to store this image uncompressed. This is a
     /// choice for writing: it is not read from a file. <see cref="XisfDataBlock.Compression"/> of <see cref="DataBlock"/> says how the pixels
-    /// were stored, with this type: <c>image.Compression = image.DataBlock?.Compression</c> writes them the same way.
+    /// were stored, with this type: <c>image.Compression = image.DataBlock?.Compression</c> writes them the same way. For a codec that
+    /// XISF 1.0 does not define, that is null: leave this property null to copy such a block as it was stored.
     /// </summary>
     public XisfCompression? Compression
     {

@@ -26,7 +26,7 @@ The other exceptions are mistakes of the calling code or problems of the system,
 | A cancelled token | `OperationCanceledException` |
 | A file or stream that cannot be opened, read or written; a `CreateNew` save onto an existing path | `IOException` (`XisfFileExistsException` for `CreateNew`), `UnauthorizedAccessException` |
 
-Each public method lists its exceptions in its XML documentation. An `IndexOutOfRangeException`, an `OverflowException`, a `NullReferenceException`, an `OutOfMemoryException` or a hang caused by a file is a bug: please report it as [SECURITY.md](https://github.com/sputier/xisf-net/blob/main/SECURITY.md) explains.
+Each public method lists its exceptions in its XML documentation. An asynchronous method reports them through its task: await it inside the `try`, since a few argument checks may also throw before the task is returned. An `IndexOutOfRangeException`, an `OverflowException`, a `NullReferenceException`, an `OutOfMemoryException` or a hang caused by a file is a bug: please report it as [SECURITY.md](https://github.com/sputier/xisf-net/blob/main/SECURITY.md) explains.
 
 The messages quote the file: an attribute value, a name, a digest. A message is at most 1024 characters, shortened in the middle (never inside a surrogate pair), and its control characters, line and paragraph separators, format characters (such as the bidirectional overrides) and lone surrogates are written as `\uXXXX`, so that a file cannot flood a log or forge lines in it. The `InvalidOperationException` of a save that refuses a value read from a file and the `Message` of a signature verification are bounded the same way. The whole value of a refused path or URL stays in `XisfExternalBlockException.Reference`.
 

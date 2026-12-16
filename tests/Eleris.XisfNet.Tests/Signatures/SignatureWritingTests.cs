@@ -138,6 +138,10 @@ public class SignatureWritingTests
             using var dsa = DSA.Create(2048);
             RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(dsa) }));
         }
+        var disposed = RSA.Create(2048);
+        var unusable = new XisfSigningOptions(disposed);
+        disposed.Dispose();
+        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = unusable }));
         Assert.Throws<ArgumentNullException>(() => new XisfSigningOptions((AsymmetricAlgorithm)null!));
     }
 

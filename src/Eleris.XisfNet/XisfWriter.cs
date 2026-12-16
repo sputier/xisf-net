@@ -716,7 +716,7 @@ internal static class XisfWriter
         }
         catch (ArgumentException e)
         {
-            throw new InvalidOperationException($"A name, value or comment of the file holds a character that XML 1.0 cannot hold: {e.Message}", e);
+            throw new InvalidOperationException(XisfException.Bounded($"A name, value or comment of the file holds a character that XML 1.0 cannot hold: {e.Message}"), e);
         }
         if (stream.Length > uint.MaxValue) throw new InvalidOperationException("The XML header is larger than 4 GB.");
         return stream.ToArray();

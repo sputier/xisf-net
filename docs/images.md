@@ -153,7 +153,7 @@ file.Save("out.xisf");
 
 ### Values and what is refused
 
-Every value is validated when it is created and when it is read, so a value you hold is always valid. A file with an invalid one is refused with an `XisfException` whose message names the image, the element and the problem; an invalid value you create throws an `ArgumentException`.
+Every value of these elements is validated when it is created and when it is read, so a value you hold is always valid. A file with an invalid one is refused with an `XisfException` whose message names the image, the element and the problem; an invalid value you create throws an `ArgumentException`.
 
 | Element | Valid |
 | --- | --- |
