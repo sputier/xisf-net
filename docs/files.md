@@ -47,7 +47,7 @@ Console.WriteLine(file.HeaderComments[0]);                                   // 
 Console.WriteLine(file.Metadata.Get<string>("XISF:CreatorApplication"));    // PixInsight 1.9.3
 ```
 
-Elements and attributes that the library does not know never make it fail: they are kept, in `UnknownElements` of the file and of each image, and written back. An attached block of an unknown element is copied to its new place; one whose location cannot be read is dropped when the file is saved, with the whole unknown element that holds it: what would be left of the element could be read as something else.
+Elements and attributes that the library does not know never make it fail: they are kept, in `UnknownElements` of the file and of each image, and written back. An attached block of an unknown element is copied to its new place; one whose location cannot be read is dropped when the file is saved, with the whole unknown element that holds it: what would be left of the element could be read as something else. For the same reason, when an unknown optional element of an image (a `Thumbnail`, an `ICCProfile`...) is left out, the unknown elements of its kind that follow it are left out too.
 
 ## References
 

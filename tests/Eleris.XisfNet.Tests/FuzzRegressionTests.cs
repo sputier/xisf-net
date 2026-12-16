@@ -101,6 +101,32 @@ public class FuzzRegressionTests
     }
 
     [Fact]
+    public void A_stray_Data_element_without_namespace_is_removed_too()
+    {
+        // The reader takes elements without namespace for XISF ones: so must the writer when it removes a stray Data element.
+        byte[] bytes = Raw.Header(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><xisf version=\"1.0\"><Image geometry=\"5:5:1\" sampleFormat=\"UInt8\" location=\"attachment:512:25\"><Data/></Image></xisf>",
+            (512, new byte[25]));
+        using var again = Raw.RoundTrip(Raw.Read(bytes), new XisfWriteOptions(MaxInlineBlockSize: 256));
+        Assert.Equal(new byte[25], again.Images[0].ReadPixels<byte>());
+    }
+
+    [Fact]
+    public void The_unknown_elements_of_a_kind_that_follow_one_left_out_are_left_out_too()
+    {
+        // The first Thumbnail is unknown (it has a child) and its block cannot be read: it is left out. The second one, unknown because it
+        // is not the first, would become the first, be validated, and be refused (it has no geometry).
+        byte[] bytes = Raw.File(
+            "<Image geometry=\"2:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">0102"
+            + "<Thumbnail><ICCProfile location=\"attachment:4096:1000000\"/></Thumbnail><Thumbnail/><Resolution horizontal=\"1\" vertical=\"1\" x=\"\"/></Image>");
+        using var file = Raw.Read(bytes);
+        Assert.Equal(3, file.Images[0].UnknownElements.Count);
+        using var again = Raw.RoundTrip(file);
+        Assert.Null(again.Images[0].Thumbnail);
+        Assert.Equal("Resolution", Assert.Single(again.Images[0].UnknownElements).Name.LocalName);
+    }
+
+    [Fact]
     public void An_unknown_element_whose_blocks_can_be_read_is_written_back_with_them()
     {
         byte[] block = Encoding.ASCII.GetBytes("unknown block");

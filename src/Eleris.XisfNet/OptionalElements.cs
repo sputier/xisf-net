@@ -28,6 +28,11 @@ internal static class OptionalElements
 
     // ---- Reading ----
 
+    /// <summary>Whether an element is one of the optional elements of an image, which only the first of its kind is read as.</summary>
+    public static bool IsKind(XElement element) =>
+        XisfNames.IsXisf(element.Name)
+        && element.Name.LocalName is "ColorFilterArray" or "Resolution" or "DisplayFunction" or "RGBWorkingSpace" or "ICCProfile" or "Thumbnail";
+
     /// <summary>
     /// Reads a child of an image if it is one of the optional elements and has nothing this version does not know. Returns false when the
     /// child is something else, to be kept as an unknown element.

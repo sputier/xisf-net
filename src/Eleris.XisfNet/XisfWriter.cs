@@ -406,10 +406,14 @@ internal static class XisfWriter
         foreach (var property in image.Properties)
             e.Add(PropertyCodec.ToElement(property, addBlock));
         OptionalElements.Write(e, image, addBlock);
+        // When an unknown optional element (a second Thumbnail, a profile with something unknown) is left out, the ones of its kind
+        // that follow are left out too: the next one would otherwise be the first of its kind, and be read in its place.
+        var leftOut = new HashSet<XName>();
         foreach (var unknown in image.UnknownElements)
         {
-            var clone = CloneUnknown(unknown, image.UnknownBlocks, blocks);
+            var clone = leftOut.Contains(unknown.Name) ? null : CloneUnknown(unknown, image.UnknownBlocks, blocks);
             if (clone is not null) e.Add(clone);
+            else if (OptionalElements.IsKind(unknown)) leftOut.Add(unknown.Name);
         }
         return e;
     }
@@ -676,7 +680,7 @@ internal static class XisfWriter
                 if (e.HasElements || XisfNames.Is(e, "Image") || XisfNames.Is(e, "Thumbnail"))
                 {
                     // A Data element read with the element, where it meant nothing (its block was not embedded), would be taken for this one.
-                    e.Elements(XisfNames.Ns + "Data").Remove();
+                    e.Elements().Where(child => XisfNames.Is(child, "Data")).Remove();
                     e.SetAttributeValue("location", "embedded");
                     var data = new XElement(XisfNames.Ns + "Data", new XAttribute("encoding", "base64"));
                     if (compression is { } c)

@@ -78,6 +78,10 @@ public sealed partial class Mutator(Random random, IReadOnlyList<FuzzInput> seed
         {
             mutated = Chance(2) ? MutateIndex(file) : MutateBytes(file);
         }
+        else if (LooksLikeXml(file))
+        {
+            mutated = Chance(4) ? MutateBytes(file) : MutateXmlFile(file);
+        }
         else
         {
             mutated = MutateBytes(file);
@@ -304,17 +308,32 @@ public sealed partial class Mutator(Random random, IReadOnlyList<FuzzInput> seed
         var header = XisfLayout.Header(file);
         if (header is null) return MutateBlocks(file);
         var (xml, length) = header.Value;
-        int choice = _r.Next(100);
-        if (choice < 6) return EncodingTrick(file, xml, length);
-        string mutated = choice switch
-        {
-            < 50 => ReplaceAttribute(xml, file),
-            < 56 => RemoveAttribute(xml),
-            < 62 => AddAttribute(xml, file),
-            < 88 => Structural(xml, file),
-            _ => TextTrick(xml),
-        };
-        return XisfLayout.ReplaceHeader(file, length, mutated);
+        if (Chance(16)) return EncodingTrick(file, xml, length);
+        return XisfLayout.ReplaceHeader(file, length, MutateXml(xml, file));
+    }
+
+    /// <summary>A header file of a distributed unit: the XML header alone, from its first byte.</summary>
+    private byte[] MutateXmlFile(byte[] file)
+    {
+        string xml = Encoding.UTF8.GetString(file);
+        return Chance(16) ? Encode(xml) : Encoding.UTF8.GetBytes(MutateXml(xml, file));
+    }
+
+    private string MutateXml(string xml, byte[] file) => _r.Next(94) switch
+    {
+        < 44 => ReplaceAttribute(xml, file),
+        < 50 => RemoveAttribute(xml),
+        < 56 => AddAttribute(xml, file),
+        < 82 => Structural(xml, file),
+        _ => TextTrick(xml),
+    };
+
+    /// <summary>Whether a file starts as an XML document (a header file of a distributed unit).</summary>
+    public static bool LooksLikeXml(ReadOnlySpan<byte> file)
+    {
+        if (file.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF])) file = file[3..];
+        file = file.TrimStart(" \t\r\n"u8);
+        return file.Length > 0 && file[0] == (byte)'<';
     }
 
     private string ReplaceAttribute(string xml, byte[] file)
@@ -403,7 +422,8 @@ public sealed partial class Mutator(Random random, IReadOnlyList<FuzzInput> seed
         "2147483647", "2147483648", "-2147483648", "4294967295", "4294967296", "9007199254740993", "9223372036854775807",
         "9223372036854775808", "-9223372036854775808", "18446744073709551615", "18446744073709551616", "99999999999999999999999999",
         " 5", "+5", "05", "5 ", "0x10", "1e3", "\u0661\u0662", "\uff15", "", "-0", "NaN", "Infinity", "-Infinity", "1.5", "1e308", "1e309",
-        "4.9e-324", "\u221e", "1,5", "1 000",
+        "4.9e-324", "\u221e", "1,5", "1 000", "0x1f", "0X1F", "0b101", "0B", "0o17", "0x", "-0x1", "0x10000000000000000", "0xffffffffffffffff",
+        "+Inf", "-Inf", "inf", "0x1111", "1_000",
     ];
 
     private string Number(byte[] file)
@@ -501,7 +521,8 @@ public sealed partial class Mutator(Random random, IReadOnlyList<FuzzInput> seed
             case 5:
             case 6:
             {
-                string id = Chance(3) ? "" : ":" + Pick(new[] { "1111", "2222", "0", "", "ffffffffffffffff", "10000000000000000", "-1", "xyz", " 1111", IdOf(old) });
+                string id = Chance(3) ? "" : ":" + Pick(new[] { "0x1111", "0x2222", "1111", "4369", "0", "", "0xffffffffffffffff", "0x10000000000000000",
+                    "18446744073709551615", "18446744073709551616", "-1", "xyz", " 0x1111", "0b1000100010001", "0o10421", IdOf(old) });
                 return $"path({PathReference()}){id}";
             }
             case 7:
@@ -807,6 +828,24 @@ public sealed partial class Mutator(Random random, IReadOnlyList<FuzzInput> seed
     /// <summary>Encodes the header in another encoding, adds a byte order mark, or puts invalid UTF-8 in it.</summary>
     private byte[] EncodingTrick(byte[] file, string xml, int length)
     {
+        byte[] text = Encode(xml);
+        // The blocks stay where they are when the new header fits; otherwise the file is made of the header alone.
+        if (text.Length <= length)
+        {
+            byte[] result = (byte[])file.Clone();
+            text.CopyTo(result, 16);
+            result.AsSpan(16 + text.Length, length - text.Length).Clear();
+            return result;
+        }
+        var alone = new byte[16 + text.Length];
+        file.AsSpan(0, 16).CopyTo(alone);
+        BinaryPrimitives.WriteUInt32LittleEndian(alone.AsSpan(8), (uint)text.Length);
+        text.CopyTo(alone, 16);
+        return alone;
+    }
+
+    private byte[] Encode(string xml)
+    {
         byte[] text;
         switch (_r.Next(5))
         {
@@ -833,18 +872,6 @@ public sealed partial class Mutator(Random random, IReadOnlyList<FuzzInput> seed
                 text = Encoding.UTF32.GetBytes(xml);
                 break;
         }
-        // The blocks stay where they are when the new header fits; otherwise the file is made of the header alone.
-        if (text.Length <= length)
-        {
-            byte[] result = (byte[])file.Clone();
-            text.CopyTo(result, 16);
-            result.AsSpan(16 + text.Length, length - text.Length).Clear();
-            return result;
-        }
-        var alone = new byte[16 + text.Length];
-        file.AsSpan(0, 16).CopyTo(alone);
-        BinaryPrimitives.WriteUInt32LittleEndian(alone.AsSpan(8), (uint)text.Length);
-        text.CopyTo(alone, 16);
-        return alone;
+        return text;
     }
 }

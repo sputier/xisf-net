@@ -237,11 +237,12 @@ public static class Seeds
         var nodes = BlocksFileWithTwoNodes([(0x1111, pixels), (0x2222, Samples(16, i => (byte)(255 - i)))]);
         string xml = Xml(
             "<Image geometry=\"8:8:1\" sampleFormat=\"UInt8\" location=\"path(pixels.raw)\"/>"
-            + "<Image geometry=\"8:8:1\" sampleFormat=\"UInt8\" location=\"path(@header_dir/blocks.xisb):1111\"/>"
-            + "<Property id=\"Other\" type=\"UI8Vector\" length=\"16\" location=\"path(blocks.xisb):2222\"/>");
+            + "<Image geometry=\"8:8:1\" sampleFormat=\"UInt8\" location=\"path(@header_dir/blocks.xisb):0x1111\"/>"
+            + "<Property id=\"Other\" type=\"UI8Vector\" length=\"16\" location=\"path(blocks.xisb):8738\"/>");
+        // A header file is the XML header alone (XISF 1.0, section 9.3).
         yield return ("dist-handmade", new FuzzInput("unit.xish", new Dictionary<string, byte[]>
         {
-            ["unit.xish"] = Monolithic(xml),
+            ["unit.xish"] = Encoding.UTF8.GetBytes(xml),
             ["pixels.raw"] = whole,
             ["blocks.xisb"] = nodes,
         }));

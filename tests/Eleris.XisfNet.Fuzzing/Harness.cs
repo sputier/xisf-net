@@ -584,6 +584,12 @@ public sealed class Harness : IDisposable
 
         // ---- Saving what was read ----
 
+        /// <summary>
+        /// The options of the second reading: the defaults, with no limit on the header, which a save makes longer when it writes the
+        /// References expanded.
+        /// </summary>
+        private static XisfReadOptions Reread { get; } = new(MaxHeaderSize: int.MaxValue);
+
         private void SaveAndCompare(XisfFile file, List<ImageRead> reads)
         {
             using var output = new MemoryStream();
@@ -600,7 +606,7 @@ public sealed class Harness : IDisposable
             XisfFile again;
             try
             {
-                again = XisfFile.Read(new MemoryStream(output.ToArray(), writable: false));
+                again = XisfFile.Read(new MemoryStream(output.ToArray(), writable: false), Reread);
             }
             catch (Exception e)
             {
@@ -680,7 +686,7 @@ public sealed class Harness : IDisposable
             if (!saved) return;
             try
             {
-                using var again = XisfFile.Read(header);
+                using var again = XisfFile.Read(header, Reread);
                 if (again.Images.Count != file.Images.Count) Report(FindingKind.Inconsistent, "distributed image count", "");
             }
             catch (Exception e)

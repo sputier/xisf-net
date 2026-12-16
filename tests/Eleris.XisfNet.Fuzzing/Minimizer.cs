@@ -55,7 +55,9 @@ public sealed class Minimizer(Func<FuzzInput, bool> stillFails, TimeSpan budget)
     private bool Xml(string name)
     {
         byte[] file = _input.Files[name];
-        if (XisfLayout.Header(file) is not { } header) return false;
+        // A monolithic file, or a header file: the XML alone.
+        bool alone = !file.AsSpan().StartsWith("XISF0100"u8) && Mutator.LooksLikeXml(file);
+        if ((alone ? (System.Text.Encoding.UTF8.GetString(file), file.Length) : XisfLayout.Header(file)) is not { } header) return false;
         XDocument document;
         try
         {
@@ -107,7 +109,7 @@ public sealed class Minimizer(Func<FuzzInput, bool> stillFails, TimeSpan budget)
             {
                 return false;
             }
-            var mutated = _input.With(name, XisfLayout.ReplaceHeader(_input.Files[name], header.HeaderLength, xml));
+            var mutated = _input.With(name, alone ? System.Text.Encoding.UTF8.GetBytes(xml) : XisfLayout.ReplaceHeader(_input.Files[name], header.HeaderLength, xml));
             if (!stillFails(mutated)) return false;
             _input = mutated;
             document = candidate;
