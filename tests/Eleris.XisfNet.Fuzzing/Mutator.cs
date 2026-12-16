@@ -446,6 +446,8 @@ public sealed partial class Mutator(Random random, IReadOnlyList<FuzzInput> seed
         "F32Vector", "F64Vector", "C32Vector", "C64Vector", "I8Matrix", "UI8Matrix", "I16Matrix", "UI16Matrix", "I32Matrix", "UI32Matrix",
         "I64Matrix", "UI64Matrix", "F32Matrix", "F64Matrix", "C32Matrix", "C64Matrix", "Byte", "Short", "UShort", "Int", "UInt", "Float",
         "Double", "ByteArray", "IVector", "UIVector", "Vector", "ByteMatrix", "IMatrix", "UIMatrix", "Matrix", "Unknown", "", "string", "Int128",
+        "UInt128", "Float128", "Complex128", "I128Vector", "UI128Vector", "F128Vector", "C128Vector", "I128Matrix", "UI128Matrix", "F128Matrix",
+        "C128Matrix", "Table", "Complex", "Int256",
     ];
 
     private string Value(string attribute, string element, string old, string xml, byte[] file)

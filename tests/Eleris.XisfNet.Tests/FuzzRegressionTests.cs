@@ -1,4 +1,5 @@
 using System.Text;
+using Eleris.XisfNet.Compression;
 
 namespace Eleris.XisfNet.Tests;
 
@@ -155,6 +156,46 @@ public class FuzzRegressionTests
         using var again = Raw.RoundTrip(file);
         Assert.Null(again.Images[0].Thumbnail);
         Assert.Equal("Resolution", Assert.Single(again.Images[0].UnknownElements).Name.LocalName);
+    }
+
+    [Fact]
+    public void A_compressed_block_that_cannot_hold_the_image_is_refused_before_the_pixels_are_allocated()
+    {
+        // 10 bytes of zlib cannot make 2 GB: the reads find it out before they allocate their result.
+        using var output = new MemoryStream();
+        using (var zlib = new System.IO.Compression.ZLibStream(output, System.IO.Compression.CompressionLevel.Optimal)) zlib.Write(new byte[10]);
+        byte[] compressed = output.ToArray();
+        byte[] bytes = Raw.File($"<Image geometry=\"536870000:1:2\" sampleFormat=\"UInt16\" location=\"attachment:2048:{compressed.Length}\" compression=\"zlib:2147480000\"/>",
+            (2048, compressed));
+        using var file = XisfFile.Open(new MemoryStream(bytes));
+        var image = file.Images[0];
+        foreach (var read in new Action[]
+        {
+            () => image.ReadPixels<ushort>(), () => image.ReadChannel<ushort>(1), () => image.ReadRows<ushort>(0, 0, 1),
+            () => image.ReadPixelsAsync<ushort>().GetAwaiter().GetResult(), () => image.ReadChannelAsync<ushort>(0).GetAwaiter().GetResult(),
+            () => image.ReadRowsAsync<ushort>(0, 0, 1).GetAwaiter().GetResult(),
+        })
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Throws<XisfCompressionException>(read);
+            Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 64 << 20);
+        }
+    }
+
+    [Fact]
+    public void An_external_block_too_small_for_the_image_is_refused_before_the_pixels_are_allocated()
+    {
+        // The unit announces 1.4 GB of pixels in a data blocks file of a few bytes: the block is found and measured first.
+        using var folder = new TempFolder();
+        var file = new XisfFile();
+        file.Images.Add(XisfImage.Create<float>(new float[4], 2, 2));
+        file.SaveDistributed(folder.File("unit.xish"), new XisfWriteOptions(MaxInlineBlockSize: 0));
+        string header = File.ReadAllText(folder.File("unit.xish")).Replace("geometry=\"2:2:1\"", "geometry=\"65536:4:1316:4\"");
+        File.WriteAllText(folder.File("unit.xish"), header);
+        using var opened = XisfFile.Open(folder.File("unit.xish"));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<XisfException>(() => opened.Images[0].ReadPixels<float>());
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 64 << 20);
     }
 
     [Fact]

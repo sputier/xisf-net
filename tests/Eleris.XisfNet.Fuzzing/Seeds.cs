@@ -122,6 +122,20 @@ public static class Seeds
         yield return new XisfProperty(prefix + "F64M", large ? new double[30, 30] : new double[2, 2] { { 1, 2 }, { 3, 4 } });
         yield return new XisfProperty(prefix + "C32M", new XisfComplex32[1, 1] { { new(1, 1) } });
         yield return new XisfProperty(prefix + "C64M", new Complex[1, 2] { { 1, Complex.ImaginaryOne } });
+        // The 128-bit types and tables (optional in XISF 1.0).
+        yield return new XisfProperty(prefix + "I128", Int128.MinValue);
+        yield return new XisfProperty(prefix + "UI128", UInt128.MaxValue);
+        yield return new XisfProperty(prefix + "F128", XisfFloat128.NaN);
+        yield return new XisfProperty(prefix + "C128", new XisfComplex128(XisfFloat128.PositiveInfinity, XisfFloat128.Zero));
+        yield return new XisfProperty(prefix + "I128V", Samples(n, i => (Int128)i << 70));
+        yield return new XisfProperty(prefix + "UI128M", new UInt128[1, 2] { { 1, UInt128.MaxValue } });
+        var table = new XisfTable(new XisfTableStructure(
+            new XisfTableField("Name", XisfPropertyType.String, "the name"),
+            new XisfTableField("Value", XisfPropertyType.Float64),
+            new XisfTableField("Count", XisfPropertyType.Int32)))
+        { Caption = "a table" };
+        for (int i = 0; i < (large ? 50 : 2); i++) table.AddRow($"row {i}", i * 0.5, i);
+        yield return new XisfProperty(prefix + "Table", table);
     }
 
     private static IEnumerable<(string, FuzzInput)> Written()

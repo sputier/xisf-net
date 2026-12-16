@@ -35,8 +35,9 @@ switch (arguments.Command)
                 using var file = XisfFile.Read(Path.Combine(folder, input.MainName));
                 foreach (var image in file.Images) _ = image.ToString();
             }
-            catch (XisfException e)
+            catch (XisfException e) when (!name.StartsWith("regressions/", StringComparison.Ordinal))
             {
+                // The inputs of past findings may be invalid on purpose; the other seeds may not.
                 found++;
                 Console.WriteLine($"--- {name} is refused: {e.Message}");
             }

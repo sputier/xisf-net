@@ -557,6 +557,12 @@ public sealed class Harness : IDisposable
             {
                 _ = p.ToString() + p.Comment + p.Format + p.TypeName + p.DataBlock?.ToString();
                 if (p.Value is Array array) _ = array.Length;
+                if (p.Value is XisfTable table)
+                {
+                    _ = table.ToString() + table.Caption + table.Structure.Count;
+                    for (int row = 0; row < Math.Min(table.RowCount, 16); row++)
+                        for (int column = 0; column < table.ColumnCount; column++) _ = table[row, column]?.ToString();
+                }
             }
         }
 
@@ -629,7 +635,18 @@ public sealed class Harness : IDisposable
         private T[] Measured<T>(string phase, Func<T[]> read) where T : unmanaged
         {
             long before = GC.GetAllocatedBytesForCurrentThread();
-            var result = read();
+            T[] result;
+            try
+            {
+                result = read();
+            }
+            catch (Exception) when (GC.GetAllocatedBytesForCurrentThread() - before > RefusalBudget)
+            {
+                // Whatever the limits, a read that fails must fail before it allocates for what it cannot deliver.
+                Report(FindingKind.Memory, $"{Api(phase)}|allocations before a refusal",
+                    $"{phase} allocated {GC.GetAllocatedBytesForCurrentThread() - before} bytes, then failed ({variant}).");
+                throw;
+            }
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             if (!variant.DefaultLimits)
             {
@@ -640,6 +657,9 @@ public sealed class Harness : IDisposable
             }
             return result;
         }
+
+        /// <summary>What a read may allocate before it fails: its buffers of 1 MiB, the stored bytes of a small block.</summary>
+        private const long RefusalBudget = 64L << 20;
 
         private static bool SameSpan<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) where T : unmanaged =>
             MemoryMarshal.AsBytes(a).SequenceEqual(MemoryMarshal.AsBytes(b));
@@ -745,6 +765,14 @@ public sealed class Harness : IDisposable
 
         private static bool SameValue(object a, object b)
         {
+            if (a is XisfTable t && b is XisfTable u)
+            {
+                if (t.RowCount != u.RowCount || t.ColumnCount != u.ColumnCount || t.Caption != u.Caption) return false;
+                for (int row = 0; row < t.RowCount; row++)
+                    for (int column = 0; column < t.ColumnCount; column++)
+                        if (!SameValue(t[row, column], u[row, column])) return false;
+                return true;
+            }
             if (a is Array x && b is Array y)
                 return x.Rank == y.Rank && x.Length == y.Length && StructuralComparisons.StructuralEqualityComparer.Equals(Flatten(x), Flatten(y));
             return Equals(a, b);
