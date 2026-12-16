@@ -289,7 +289,7 @@ public class DataBlockTests
     {
         using var opened = XisfFile.Open(new MemoryStream(Raw.File(
             "<Image geometry=\"2:2:1\" sampleFormat=\"UInt16\" location=\"attachment:2048:8\" compression=\"lzma:8\"/>", (2048, Pixels))));
-        Assert.Throws<NotSupportedException>(() => opened.Images[0].ReadPixels<ushort>());
+        Assert.Throws<XisfCompressionException>(() => opened.Images[0].ReadPixels<ushort>());
         // External blocks are in header files (section 10.2).
         using var distributed = XisfFile.Open(new MemoryStream(Raw.HeaderFile(
             "<Image geometry=\"2:2:1\" sampleFormat=\"UInt16\" location=\"path(@header_dir/data.xisb):0\"/>")));
@@ -306,7 +306,7 @@ public class DataBlockTests
         using var file = Raw.Read(Raw.File(Image("attachment:2048:8", "compression=\"rar:whatever:3\"") + "<Property id=\"A\" type=\"Int32\" value=\"1\"/>",
             (2048, Pixels)));
         Assert.Equal(1, file.Properties.Get<int>("A"));
-        Assert.Contains("rar", Assert.Throws<NotSupportedException>(() => file.Images[0].ReadPixels<ushort>()).Message);
+        Assert.Contains("rar", Assert.Throws<XisfCompressionException>(() => file.Images[0].ReadPixels<ushort>()).Message);
     }
 
     [Fact]
@@ -322,7 +322,7 @@ public class DataBlockTests
             Assert.Equal("lzma+sh:8:2", block.Compression);
             Assert.Equal(XisfByteOrder.BigEndian, block.ByteOrder);
             Assert.Equal(5, block.Size);
-            Assert.Throws<NotSupportedException>(() => saved.Images[0].ReadPixels<ushort>());
+            Assert.Throws<XisfCompressionException>(() => saved.Images[0].ReadPixels<ushort>());
             string header = Raw.HeaderOf(Raw.Save(saved));
             Assert.Contains("compression=\"zstd:100\"", header);
             file.Dispose();

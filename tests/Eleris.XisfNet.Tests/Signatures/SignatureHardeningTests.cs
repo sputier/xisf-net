@@ -354,6 +354,18 @@ public class SignatureReviewTests
     }
 
     [Fact]
+    public void A_minimum_key_size_below_1024_is_refused_with_the_reading_options_and_without_a_signature()
+    {
+        // Issue #41: MinKeySize used to be checked only when a signature was verified.
+        byte[] bytes = Raw.Save(new XisfFile());
+        var options = new XisfReadOptions { SignatureVerification = new XisfSignatureVerificationOptions { MinKeySize = 512 } };
+        Assert.Equal("options", Assert.Throws<ArgumentOutOfRangeException>(() => XisfFile.Read(new MemoryStream(bytes), options)).ParamName);
+        using var file = XisfFile.Read(new MemoryStream(bytes));
+        Assert.Null(file.Signature);
+        Assert.Equal("options", Assert.Throws<ArgumentOutOfRangeException>(() => file.VerifySignature(new XisfSignatureVerificationOptions { MinKeySize = 512 })).ParamName);
+    }
+
+    [Fact]
     public void A_certificate_of_another_kind_than_the_method_is_no_key()
     {
         string path = Path.Combine(AppContext.BaseDirectory, "TestData", "signatures", "library-certificate-rsa-sha256.xisf");

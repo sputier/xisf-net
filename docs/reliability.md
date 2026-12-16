@@ -10,18 +10,25 @@ A damaged or hostile file fails with an `XisfException` or one of its subclasses
 | --- | --- |
 | A file that is not valid XISF: bad signature, truncated file, invalid XML, a block outside the file or overlapping another, inconsistent attributes | `XisfException` |
 | A block whose checksum does not match | `XisfChecksumException` |
-| Compressed data that does not decompress | `XisfCompressionException` |
+| Compressed data that does not decompress, or a codec that XISF 1.0 does not define (only that block is unavailable: the rest of the file is read) | `XisfCompressionException` |
 | A size beyond a limit of the reading options | `XisfLimitExceededException`, with the name of the limit in `LimitName` |
 | A block of a distributed unit that cannot be reached: a path refused, a missing file, a URL without resolver | `XisfExternalBlockException`, with the path or URL in `Reference` |
+| A read with `RequireValidSignature` of a file whose signature is not valid | `XisfSignatureException`, with the verification in `Result` |
 
-Two other exceptions come from what a file holds without it being damaged:
+The other exceptions are mistakes of the calling code or problems of the system, one kind each:
 
-- `NotSupportedException` when the pixels of a block compressed with a codec that XISF 1.0 does not define are read. The file is read; only that block is unavailable.
-- `NotSupportedException` when an image of more than 2 GB is read whole with `ReadPixels` or loaded by `Read`: read it by rows, from a file opened with `Open`. With the default `MaxPixelCount`, an image holds at most 2 147 483 591 samples, which is more than an array holds when the samples are larger than a byte.
+| Kind | Exception |
+| --- | --- |
+| An argument that the method refuses: a null, a channel or rows outside the image, a destination too small, a stream that cannot seek given to `Open`, options out of range or that contradict each other (named `options`) | `ArgumentException`, or its subclasses `ArgumentNullException` and `ArgumentOutOfRangeException` |
+| A value refused when it is set: a `ColorSpace` with more channels than the image, a compression level out of range | `ArgumentException` or `ArgumentOutOfRangeException` |
+| A call that the object cannot serve as it is: pixels read as the wrong type, an image whose samples do not fit in one array read whole (read it by rows), a save of values read from a file that a conforming encoder cannot write | `InvalidOperationException` |
+| Pixels read after `Dispose` | `ObjectDisposedException` |
+| A cancelled token | `OperationCanceledException` |
+| A file or stream that cannot be opened, read or written; a `CreateNew` save onto an existing path | `IOException` (`XisfFileExistsException` for `CreateNew`), `UnauthorizedAccessException` |
 
-The other exceptions are mistakes of the calling code or real problems of the system: `ArgumentException` (a channel or rows outside the image, a destination too small, a stream that cannot seek given to `Open`), `InvalidOperationException` (pixels read as the wrong type), `ObjectDisposedException` (pixels read after `Dispose`), `OperationCanceledException` (a cancelled token), and `IOException` (a file that cannot be opened by `Open`, `Read` or a save; a stream that fails). An `IndexOutOfRangeException`, an `OverflowException`, a `NullReferenceException`, an `OutOfMemoryException` or a hang caused by a file is a bug: please report it as [SECURITY.md](https://github.com/sputier/xisf-net/blob/main/SECURITY.md) explains.
+Each public method lists its exceptions in its XML documentation. An `IndexOutOfRangeException`, an `OverflowException`, a `NullReferenceException`, an `OutOfMemoryException` or a hang caused by a file is a bug: please report it as [SECURITY.md](https://github.com/sputier/xisf-net/blob/main/SECURITY.md) explains.
 
-The messages quote the file: an attribute value, a name, a digest. A message is at most 1024 characters, shortened in the middle (never inside a surrogate pair), and its control characters, line and paragraph separators, format characters (such as the bidirectional overrides) and lone surrogates are written as `\uXXXX`, so that a file cannot flood a log or forge lines in it. The `NotSupportedException` of an unknown codec, the `InvalidOperationException` of a save that refuses a value read from a file, and the `Message` of a signature verification are bounded the same way. The whole value of a refused path or URL stays in `XisfExternalBlockException.Reference`.
+The messages quote the file: an attribute value, a name, a digest. A message is at most 1024 characters, shortened in the middle (never inside a surrogate pair), and its control characters, line and paragraph separators, format characters (such as the bidirectional overrides) and lone surrogates are written as `\uXXXX`, so that a file cannot flood a log or forge lines in it. The `InvalidOperationException` of a save that refuses a value read from a file and the `Message` of a signature verification are bounded the same way. The whole value of a refused path or URL stays in `XisfExternalBlockException.Reference`.
 
 A file that was read can hold values that the specification does not allow in a file written (an image `id` or `uuid` of the wrong form, two images with one `id`): a save refuses them with an `InvalidOperationException` that names the section of the specification, as [Images](images.md) explains.
 

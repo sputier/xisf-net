@@ -406,9 +406,6 @@ public sealed class Harness : IDisposable
         {
             if (e is XisfException) return true;
             if (e is OperationCanceledException) return variant.Cancelled;
-            // An unknown codec is documented to throw NotSupportedException when the block is read: the file is not damaged.
-            if (e is NotSupportedException && e.GetType() == typeof(NotSupportedException) && e.Message.Contains("compression codec", StringComparison.Ordinal))
-                return true;
             return false;
         }
 

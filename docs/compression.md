@@ -59,7 +59,7 @@ All the codecs of XISF 1.0 are read, with or without `+sh`, in one piece or in s
 - Sub-blocks may have any layout. A sub-block whose compressed and uncompressed sizes are equal is stored uncompressed (revision 2 of the specification, section 10.6.1); so is a block without `subblocks` attribute whose stored size equals its uncompressed size, which is one sub-block. Older writers could compress a sub-block to that very size, so for `zlib` and `zstd`, whose data can be recognized, the data is decoded first and copied if it does not decode; an `lz4` sub-block of equal sizes is always copied.
 - The shuffling is undone once the sub-blocks are joined.
 - The `compression` and `subblocks` attributes of an embedded block are on its `Data` child element (section 10.6), where the writer puts them; on the element of the block, they are read too.
-- The `compression` attribute names the codec of the whole block. A codec that XISF 1.0 does not define makes the data of its block unavailable (`NotSupportedException` when the pixels are read), not the file: the rest is read, and a save copies the block as it was stored.
+- The `compression` attribute names the codec of the whole block. A codec that XISF 1.0 does not define makes the data of its block unavailable (`XisfCompressionException` when the pixels are read), not the file: the rest is read, and a save copies the block as it was stored.
 
 ### Untrusted files
 

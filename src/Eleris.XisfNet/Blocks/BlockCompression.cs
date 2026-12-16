@@ -103,13 +103,13 @@ internal sealed class BlockCompression
     /// <summary>Whether this version of the library can decompress the block.</summary>
     public bool IsAvailable => UncompressedSize >= 0 && BlockCodecs.Find(Codec) is not null;
 
-    /// <summary>Throws the <see cref="NotSupportedException"/> that says why the block cannot be decompressed.</summary>
+    /// <summary>Throws the <see cref="XisfCompressionException"/> that says why the block cannot be decompressed.</summary>
     public void ThrowUnavailable(string context)
     {
         // The codec comes from the file: its name is shortened and escaped as in the messages of XisfException.
         if (UncompressedSize < 0)
-            throw new NotSupportedException(XisfException.Bounded($"{context}: the compression codec '{Codec}' is not a codec of XISF 1.0."));
-        throw new NotSupportedException(XisfException.Bounded($"{context}: the compression codec '{Codec}' is not supported by this version of the library."));
+            throw new XisfCompressionException($"{context}: the compression codec '{Codec}' is not a codec of XISF 1.0.");
+        throw new XisfCompressionException($"{context}: the compression codec '{Codec}' is not supported by this version of the library.");
     }
 
     /// <summary>The size above which the writer splits a block into sub-blocks: 1 GiB, below the input limit of every codec.</summary>
@@ -289,7 +289,7 @@ internal sealed class BlockCompression
         byte[] data, string codecName, int level, bool shuffle, int itemSize, int maxSubblockSize = MaxSubblockSize)
     {
         IBlockCodec codec = BlockCodecs.Find(codecName)
-            ?? throw new NotSupportedException($"The compression codec '{codecName}' is not supported by this version of the library.");
+            ?? throw new System.Diagnostics.UnreachableException($"The writer asked for the unregistered codec '{codecName}'.");
         if (data.Length == 0) return null;
         // Shuffling items of one byte changes nothing: the plain codec is written.
         shuffle &= itemSize is > 1 and <= 1024;

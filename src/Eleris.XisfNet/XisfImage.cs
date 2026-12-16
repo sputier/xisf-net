@@ -273,10 +273,15 @@ public sealed partial class XisfImage
     /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/> (see <see cref="XisfSampleFormat"/>).</typeparam>
     /// <param name="layout">The order of the returned samples: planar (the default) or normal, whatever the order in the file.</param>
     /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
-    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format.</exception>
-    /// <exception cref="XisfException">The data is damaged: bad checksum, bad compressed data, truncated file.</exception>
-    /// <exception cref="NotSupportedException">The data is compressed with a codec that is not supported.</exception>
-    /// <exception cref="XisfExternalBlockException">The data is in another file or resource of a distributed unit that cannot be reached.</exception>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format, or the samples of the image do not fit in an array (read it by rows).</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="layout"/> is not a defined value.</exception>
+    /// <exception cref="XisfException">The stored data cannot be read: it is damaged (<see cref="XisfChecksumException"/>,
+    /// <see cref="XisfCompressionException"/>, which also reports a codec that this version does not implement), exceeds a limit of the
+    /// reading options (<see cref="XisfLimitExceededException"/>), or is in a resource of a distributed unit that cannot be reached
+    /// (<see cref="XisfExternalBlockException"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The file the image was opened from is disposed.</exception>
+    /// <exception cref="IOException">The file the image was opened from cannot be read.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public T[] ReadPixels<T>(XisfPixelStorage layout = XisfPixelStorage.Planar, CancellationToken cancellationToken = default) where T : unmanaged
     {
         CheckType<T>();
@@ -290,6 +295,15 @@ public sealed partial class XisfImage
     /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
     /// <param name="layout">The order of the returned samples.</param>
     /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format, or the samples of the image do not fit in an array (read it by rows).</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="layout"/> is not a defined value.</exception>
+    /// <exception cref="XisfException">The stored data cannot be read: it is damaged (<see cref="XisfChecksumException"/>,
+    /// <see cref="XisfCompressionException"/>, which also reports a codec that this version does not implement), exceeds a limit of the
+    /// reading options (<see cref="XisfLimitExceededException"/>), or is in a resource of a distributed unit that cannot be reached
+    /// (<see cref="XisfExternalBlockException"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The file the image was opened from is disposed.</exception>
+    /// <exception cref="IOException">The file the image was opened from cannot be read.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public async Task<T[]> ReadPixelsAsync<T>(XisfPixelStorage layout = XisfPixelStorage.Planar, CancellationToken cancellationToken = default)
         where T : unmanaged
     {
@@ -305,6 +319,16 @@ public sealed partial class XisfImage
     /// <param name="destination">Receives the samples in its first <see cref="SampleCount"/> items.</param>
     /// <param name="layout">The order of the samples.</param>
     /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="layout"/> is not a defined value.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> holds fewer than <see cref="SampleCount"/> items.</exception>
+    /// <exception cref="XisfException">The stored data cannot be read: it is damaged (<see cref="XisfChecksumException"/>,
+    /// <see cref="XisfCompressionException"/>, which also reports a codec that this version does not implement), exceeds a limit of the
+    /// reading options (<see cref="XisfLimitExceededException"/>), or is in a resource of a distributed unit that cannot be reached
+    /// (<see cref="XisfExternalBlockException"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The file the image was opened from is disposed.</exception>
+    /// <exception cref="IOException">The file the image was opened from cannot be read.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public void CopyPixels<T>(Span<T> destination, XisfPixelStorage layout = XisfPixelStorage.Planar, CancellationToken cancellationToken = default)
         where T : unmanaged
     {
@@ -321,6 +345,15 @@ public sealed partial class XisfImage
     /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
     /// <param name="channel">The zero-based index of the channel.</param>
     /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format, or the samples of a channel do not fit in an array (read it by rows).</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="channel"/> is not a channel of the image.</exception>
+    /// <exception cref="XisfException">The stored data cannot be read: it is damaged (<see cref="XisfChecksumException"/>,
+    /// <see cref="XisfCompressionException"/>, which also reports a codec that this version does not implement), exceeds a limit of the
+    /// reading options (<see cref="XisfLimitExceededException"/>), or is in a resource of a distributed unit that cannot be reached
+    /// (<see cref="XisfExternalBlockException"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The file the image was opened from is disposed.</exception>
+    /// <exception cref="IOException">The file the image was opened from cannot be read.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public T[] ReadChannel<T>(int channel, CancellationToken cancellationToken = default) where T : unmanaged
     {
         CheckType<T>();
@@ -335,6 +368,15 @@ public sealed partial class XisfImage
     /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
     /// <param name="channel">The zero-based index of the channel.</param>
     /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format, or the samples of a channel do not fit in an array (read it by rows).</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="channel"/> is not a channel of the image.</exception>
+    /// <exception cref="XisfException">The stored data cannot be read: it is damaged (<see cref="XisfChecksumException"/>,
+    /// <see cref="XisfCompressionException"/>, which also reports a codec that this version does not implement), exceeds a limit of the
+    /// reading options (<see cref="XisfLimitExceededException"/>), or is in a resource of a distributed unit that cannot be reached
+    /// (<see cref="XisfExternalBlockException"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The file the image was opened from is disposed.</exception>
+    /// <exception cref="IOException">The file the image was opened from cannot be read.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public async Task<T[]> ReadChannelAsync<T>(int channel, CancellationToken cancellationToken = default) where T : unmanaged
     {
         CheckType<T>();
@@ -350,6 +392,16 @@ public sealed partial class XisfImage
     /// <param name="channel">The zero-based index of the channel.</param>
     /// <param name="destination">Receives the samples in its first <see cref="PixelCount"/> items.</param>
     /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="channel"/> is not a channel of the image.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> holds fewer than <see cref="PixelCount"/> items.</exception>
+    /// <exception cref="XisfException">The stored data cannot be read: it is damaged (<see cref="XisfChecksumException"/>,
+    /// <see cref="XisfCompressionException"/>, which also reports a codec that this version does not implement), exceeds a limit of the
+    /// reading options (<see cref="XisfLimitExceededException"/>), or is in a resource of a distributed unit that cannot be reached
+    /// (<see cref="XisfExternalBlockException"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The file the image was opened from is disposed.</exception>
+    /// <exception cref="IOException">The file the image was opened from cannot be read.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public void CopyChannel<T>(int channel, Span<T> destination, CancellationToken cancellationToken = default) where T : unmanaged
     {
         CheckType<T>();
@@ -364,6 +416,16 @@ public sealed partial class XisfImage
     /// <param name="destination">Receives the samples in its first <see cref="SampleCount"/> items.</param>
     /// <param name="layout">The order of the samples.</param>
     /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="layout"/> is not a defined value.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> holds fewer than <see cref="SampleCount"/> items.</exception>
+    /// <exception cref="XisfException">The stored data cannot be read: it is damaged (<see cref="XisfChecksumException"/>,
+    /// <see cref="XisfCompressionException"/>, which also reports a codec that this version does not implement), exceeds a limit of the
+    /// reading options (<see cref="XisfLimitExceededException"/>), or is in a resource of a distributed unit that cannot be reached
+    /// (<see cref="XisfExternalBlockException"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The file the image was opened from is disposed.</exception>
+    /// <exception cref="IOException">The file the image was opened from cannot be read.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public Task CopyPixelsAsync<T>(Memory<T> destination, XisfPixelStorage layout = XisfPixelStorage.Planar, CancellationToken cancellationToken = default)
         where T : unmanaged
     {
@@ -378,6 +440,16 @@ public sealed partial class XisfImage
     /// <param name="channel">The zero-based index of the channel.</param>
     /// <param name="destination">Receives the samples in its first <see cref="PixelCount"/> items.</param>
     /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="channel"/> is not a channel of the image.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> holds fewer than <see cref="PixelCount"/> items.</exception>
+    /// <exception cref="XisfException">The stored data cannot be read: it is damaged (<see cref="XisfChecksumException"/>,
+    /// <see cref="XisfCompressionException"/>, which also reports a codec that this version does not implement), exceeds a limit of the
+    /// reading options (<see cref="XisfLimitExceededException"/>), or is in a resource of a distributed unit that cannot be reached
+    /// (<see cref="XisfExternalBlockException"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The file the image was opened from is disposed.</exception>
+    /// <exception cref="IOException">The file the image was opened from cannot be read.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public Task CopyChannelAsync<T>(int channel, Memory<T> destination, CancellationToken cancellationToken = default) where T : unmanaged
     {
         CheckType<T>();
@@ -409,8 +481,17 @@ public sealed partial class XisfImage
     /// <param name="rowCount">The number of rows.</param>
     /// <param name="destination">Receives the samples, <paramref name="rowCount"/> times <see cref="Width"/> of them, in its first items.</param>
     /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The channel or the rows are not in the image.</exception>
-    /// <exception cref="ArgumentException">The destination is too small.</exception>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="channel"/> is not a channel of the image, the rows are not in the
+    /// image, or they hold more samples than an array.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> holds fewer than <paramref name="rowCount"/> times <see cref="Width"/> items.</exception>
+    /// <exception cref="XisfException">The stored data cannot be read: it is damaged (<see cref="XisfChecksumException"/>,
+    /// <see cref="XisfCompressionException"/>, which also reports a codec that this version does not implement), exceeds a limit of the
+    /// reading options (<see cref="XisfLimitExceededException"/>), or is in a resource of a distributed unit that cannot be reached
+    /// (<see cref="XisfExternalBlockException"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The file the image was opened from is disposed.</exception>
+    /// <exception cref="IOException">The file the image was opened from cannot be read.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public void CopyRows<T>(int channel, long firstRow, int rowCount, Span<T> destination, CancellationToken cancellationToken = default)
         where T : unmanaged
     {
@@ -457,6 +538,16 @@ public sealed partial class XisfImage
     /// <param name="firstRow">The zero-based index of the first row.</param>
     /// <param name="rowCount">The number of rows; <paramref name="rowCount"/> times <see cref="Width"/> samples must fit in an array.</param>
     /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="channel"/> is not a channel of the image, the rows are not in the
+    /// image, or they hold more samples than an array.</exception>
+    /// <exception cref="XisfException">The stored data cannot be read: it is damaged (<see cref="XisfChecksumException"/>,
+    /// <see cref="XisfCompressionException"/>, which also reports a codec that this version does not implement), exceeds a limit of the
+    /// reading options (<see cref="XisfLimitExceededException"/>), or is in a resource of a distributed unit that cannot be reached
+    /// (<see cref="XisfExternalBlockException"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The file the image was opened from is disposed.</exception>
+    /// <exception cref="IOException">The file the image was opened from cannot be read.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public T[] ReadRows<T>(int channel, long firstRow, int rowCount, CancellationToken cancellationToken = default) where T : unmanaged
     {
         var range = CheckRows<T>(channel, firstRow, rowCount, null);
@@ -473,6 +564,17 @@ public sealed partial class XisfImage
     /// <param name="rowCount">The number of rows.</param>
     /// <param name="destination">Receives the samples in its first <paramref name="rowCount"/> times <see cref="Width"/> items.</param>
     /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="channel"/> is not a channel of the image, the rows are not in the
+    /// image, or they hold more samples than an array.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> holds fewer than <paramref name="rowCount"/> times <see cref="Width"/> items.</exception>
+    /// <exception cref="XisfException">The stored data cannot be read: it is damaged (<see cref="XisfChecksumException"/>,
+    /// <see cref="XisfCompressionException"/>, which also reports a codec that this version does not implement), exceeds a limit of the
+    /// reading options (<see cref="XisfLimitExceededException"/>), or is in a resource of a distributed unit that cannot be reached
+    /// (<see cref="XisfExternalBlockException"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The file the image was opened from is disposed.</exception>
+    /// <exception cref="IOException">The file the image was opened from cannot be read.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public async Task CopyRowsAsync<T>(int channel, long firstRow, int rowCount, Memory<T> destination, CancellationToken cancellationToken = default)
         where T : unmanaged
     {
@@ -512,6 +614,16 @@ public sealed partial class XisfImage
     /// <param name="firstRow">The zero-based index of the first row.</param>
     /// <param name="rowCount">The number of rows.</param>
     /// <param name="cancellationToken">Stops the read between two chunks of data.</param>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is not the type of the sample format.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="channel"/> is not a channel of the image, the rows are not in the
+    /// image, or they hold more samples than an array.</exception>
+    /// <exception cref="XisfException">The stored data cannot be read: it is damaged (<see cref="XisfChecksumException"/>,
+    /// <see cref="XisfCompressionException"/>, which also reports a codec that this version does not implement), exceeds a limit of the
+    /// reading options (<see cref="XisfLimitExceededException"/>), or is in a resource of a distributed unit that cannot be reached
+    /// (<see cref="XisfExternalBlockException"/>).</exception>
+    /// <exception cref="ObjectDisposedException">The file the image was opened from is disposed.</exception>
+    /// <exception cref="IOException">The file the image was opened from cannot be read.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public async Task<T[]> ReadRowsAsync<T>(int channel, long firstRow, int rowCount, CancellationToken cancellationToken = default) where T : unmanaged
     {
         var range = CheckRows<T>(channel, firstRow, rowCount, null);
@@ -562,7 +674,7 @@ public sealed partial class XisfImage
     private static int ArrayLength(long count) =>
         count <= Array.MaxLength
             ? (int)count
-            : throw new NotSupportedException($"{count} samples do not fit in an array: read the image by rows (CopyRows, ReadRows) instead.");
+            : throw new InvalidOperationException($"{count} samples do not fit in an array: read the image by rows (CopyRows, ReadRows) instead.");
 
     private void CheckType<T>() where T : unmanaged
     {
@@ -831,7 +943,7 @@ public sealed partial class XisfImage
     {
         long size = SampleCount * SampleFormats.Size(SampleFormat);
         if (size > Array.MaxLength)
-            throw new NotSupportedException($"The image holds {size} bytes of samples, more than an array can hold: open the file with XisfFile.Open and read it by rows (CopyRows, ReadRows).");
+            throw new InvalidOperationException($"The image holds {size} bytes of samples, more than an array can hold: open the file with XisfFile.Open and read it by rows (CopyRows, ReadRows).");
         return new byte[size];
     }
 

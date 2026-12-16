@@ -19,7 +19,6 @@ internal static class SignatureVerifier
     public static XisfSignatureVerificationResult Verify(SigDocument document, SignatureModel signature, bool checksumsVerified,
         XisfSignatureVerificationOptions options)
     {
-        if (options.MinKeySize < 1024) throw new ArgumentOutOfRangeException(nameof(options), "MinKeySize cannot be below 1024 bits.");
         if (signature.Error is not null) return CannotVerify(XisfSignatureFailure.MalformedSignature, signature.Error);
         if (!checksumsVerified)
             return CannotVerify(XisfSignatureFailure.ChecksumsNotVerified,

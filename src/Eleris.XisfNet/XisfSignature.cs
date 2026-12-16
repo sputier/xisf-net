@@ -245,6 +245,20 @@ public sealed class XisfSignatureVerificationOptions
     /// lower it with <see cref="AllowSha1"/> to verify them.
     /// </summary>
     public int MinKeySize { get; init; } = 2048;
+
+    /// <summary>The smallest <see cref="MinKeySize"/>.</summary>
+    internal const int MinKeySizeLimit = 1024;
+
+    /// <summary>Refuses options that no signature could satisfy; null gives <see cref="Default"/>.</summary>
+    /// <param name="options">The options, or null.</param>
+    /// <param name="parameterName">The parameter of the public method that received them, named by the exception.</param>
+    internal static XisfSignatureVerificationOptions Validate(XisfSignatureVerificationOptions? options, string parameterName)
+    {
+        if (options is null) return Default;
+        if (options.MinKeySize < MinKeySizeLimit)
+            throw new ArgumentOutOfRangeException(parameterName, $"MinKeySize cannot be below {MinKeySizeLimit} bits.");
+        return options;
+    }
 }
 
 /// <summary>The result of the verification of a signature.</summary>
@@ -342,19 +356,4 @@ public sealed class XisfSigningOptions
 
     /// <summary>The <c>id</c> written on the root element, which the reference points to. The default is the one of the specification.</summary>
     public string RootId { get; init; } = "XISFRootElement";
-}
-
-/// <summary>Thrown by a read with <see cref="XisfReadOptions.RequireValidSignature"/> when the signature of the file is not valid.</summary>
-public sealed class XisfSignatureException : XisfException
-{
-    /// <summary>Creates the exception for a result.</summary>
-    /// <param name="result">The result of the verification.</param>
-    public XisfSignatureException(XisfSignatureVerificationResult result)
-        : base($"The signature of the XML header is not valid: {(result ?? throw new ArgumentNullException(nameof(result))).Message}")
-    {
-        Result = result;
-    }
-
-    /// <summary>The result of the verification.</summary>
-    public XisfSignatureVerificationResult Result { get; }
 }

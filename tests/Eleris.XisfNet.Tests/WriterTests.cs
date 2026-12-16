@@ -199,7 +199,7 @@ public class WriterTests
     {
         var file = Sample();
         file.Images[0].FitsKeywords.Add(new XisfFitsKeyword("BAD", "'\u0001'"));
-        var e = Assert.Throws<ArgumentException>(() => Raw.Save(file));
+        var e = Assert.Throws<InvalidOperationException>(() => Raw.Save(file));
         Assert.Contains("XML 1.0", e.Message);
     }
 

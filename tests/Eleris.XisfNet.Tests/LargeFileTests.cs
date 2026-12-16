@@ -76,8 +76,8 @@ public class LargeFileTests
         var image = file.Images[0];
         Assert.Equal(2_500_000_000L, image.SampleCount);
         Assert.Equal(50000, image.RowCount);
-        Assert.Throws<NotSupportedException>(() => image.ReadPixels<byte>());
-        Assert.Throws<NotSupportedException>(() => image.ReadChannel<byte>(0));
+        Assert.Throws<InvalidOperationException>(() => image.ReadPixels<byte>());
+        Assert.Throws<InvalidOperationException>(() => image.ReadChannel<byte>(0));
     }
 
     [Fact]

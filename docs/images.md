@@ -56,7 +56,7 @@ A file can hold several images (`file.Images`; PixInsight writes an integration 
 
 ### Rows, for images too large for an array
 
-A .NET array or span holds at most 2 147 483 591 items. An image with more samples than that (a 50 000 x 50 000 mosaic of 8-bit samples has 2.5 billion) cannot be read with `ReadPixels`, nor even with `ReadChannel` when one channel has more: they throw a `NotSupportedException`. Read it by rows instead. A row is a run of `Width` samples; `RowCount` is `PixelCount / Width` (for more than two dimensions, the rows of every plane follow each other).
+A .NET array or span holds at most 2 147 483 591 items. An image with more samples than that (a 50 000 x 50 000 mosaic of 8-bit samples has 2.5 billion) cannot be read with `ReadPixels`, nor even with `ReadChannel` when one channel has more: they throw an `InvalidOperationException`. Read it by rows instead. A row is a run of `Width` samples; `RowCount` is `PixelCount / Width` (for more than two dimensions, the rows of every plane follow each other).
 
 ```csharp
 // The limit of samples is raised on purpose: the default (MaxPixelCount = 2 147 483 591) refuses such an image when the header is read.

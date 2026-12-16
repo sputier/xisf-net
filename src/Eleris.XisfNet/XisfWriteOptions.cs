@@ -36,7 +36,7 @@ public sealed record XisfWriteOptions(
         if (!Enum.IsDefined(options.Checksum)) throw new ArgumentOutOfRangeException(nameof(options), "Checksum is not a known algorithm.");
         if (options.Signing is not null)
         {
-            Signatures.SignatureWriter.Validate(options.Signing);
+            Signatures.SignatureWriter.Validate(options.Signing, nameof(options));
             if (options.Checksum == XisfChecksumAlgorithm.Sha1)
                 throw new ArgumentException("A signed file cannot use SHA-1 checksums: use SHA-256 or stronger.", nameof(options));
             if (options.Checksum == XisfChecksumAlgorithm.None) options = options with { Checksum = XisfChecksumAlgorithm.Sha256 };

@@ -85,6 +85,24 @@ public sealed class XisfChecksumException : XisfException
 }
 
 /// <summary>
+/// Thrown when the data of a compressed block cannot be decompressed: the data is malformed (the file is damaged), or the
+/// <c>compression</c> attribute names a codec that XISF 1.0 does not define or that this version does not implement. Such a block
+/// makes its own data unavailable, not the file: the rest is read, and a save copies the block as it was stored. It is an
+/// <see cref="XisfException"/>, so code that catches the errors of a file catches it too.
+/// </summary>
+public sealed class XisfCompressionException : XisfException
+{
+    /// <summary>Creates the exception with a message.</summary>
+    /// <param name="message">The message that describes the error.</param>
+    public XisfCompressionException(string message) : base(message) { }
+
+    /// <summary>Creates the exception with a message and the exception that caused it.</summary>
+    /// <param name="message">The message that describes the error.</param>
+    /// <param name="innerException">The exception that caused this one.</param>
+    public XisfCompressionException(string message, Exception innerException) : base(message, innerException) { }
+}
+
+/// <summary>
 /// Thrown when a file asks for more than a limit of <see cref="XisfReadOptions"/> allows: a header, a data block or an image larger than
 /// the limit. The file may be valid; raise the limit if you trust it.
 /// </summary>
@@ -152,4 +170,19 @@ public sealed class XisfFileExistsException : IOException
 
     /// <summary>The full path of the file that exists.</summary>
     public string FileName { get; }
+}
+
+/// <summary>Thrown by a read with <see cref="XisfReadOptions.RequireValidSignature"/> when the signature of the file is not valid.</summary>
+public sealed class XisfSignatureException : XisfException
+{
+    /// <summary>Creates the exception for a result.</summary>
+    /// <param name="result">The result of the verification.</param>
+    public XisfSignatureException(XisfSignatureVerificationResult result)
+        : base($"The signature of the XML header is not valid: {(result ?? throw new ArgumentNullException(nameof(result))).Message}")
+    {
+        Result = result;
+    }
+
+    /// <summary>The result of the verification.</summary>
+    public XisfSignatureVerificationResult Result { get; }
 }

@@ -542,7 +542,7 @@ public class CompressedBlockTests
                 (2048, new byte[8])));
             Assert.Equal(5, file.Properties.Get<int>("P"));
             Assert.False(file.Images[0].DataBlock is null);
-            Assert.Throws<NotSupportedException>(() => file.Images[0].ReadPixels<byte>());
+            Assert.Throws<XisfCompressionException>(() => file.Images[0].ReadPixels<byte>());
             // Saved again, the block is copied as it was stored.
             using var again = Raw.Read(Raw.Save(file));
             Assert.Equal(codec, again.Images[0].DataBlock!.Compression);

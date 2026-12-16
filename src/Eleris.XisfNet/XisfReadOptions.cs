@@ -158,6 +158,7 @@ public sealed record XisfReadOptions(
         if (options.MaxTableCells < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxTableCells cannot be negative.");
         if (options.MaxDecompressionRatio < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxDecompressionRatio cannot be negative.");
         if (options.MaxExternalResources < 1) throw new ArgumentOutOfRangeException(nameof(options), "MaxExternalResources must be at least 1.");
+        XisfSignatureVerificationOptions.Validate(options.SignatureVerification, nameof(options));
         if (options.AllowedBlockDirectories is { } directories)
             foreach (string directory in directories)
                 if (string.IsNullOrEmpty(directory) || !Path.IsPathFullyQualified(directory))

@@ -82,7 +82,7 @@ Every block of the file is described by an `XisfDataBlock` (the `DataBlock` of a
 | `attachment:position:size` | After the header, at a position from the start of the file |
 | `path(...)`, `url(...)` | Another file or resource of a distributed unit, read safely: see [Distributed units](distributed.md) |
 
-Big-endian blocks (`byteOrder="big"`) are converted to the order of the machine. Checksums (`sha-1`, `sha-256`, `sha-512`, `sha3-256`, `sha3-512`, with or without the hyphen of SHA-1 and SHA-2) are verified when a block is read; a mismatch throws an `XisfChecksumException` that gives the expected and the actual digests. SHA-3 is computed by the system when it can, by the library otherwise (macOS, older systems). Blocks compressed with any codec of XISF 1.0 (`zlib`, `lz4`, `lz4hc`, `zstd` and their `+sh` byte shuffling variants) are decompressed, with their sub-blocks (see [Compression](compression.md)). A codec that XISF does not define throws a `NotSupportedException` when the data is asked for. Such a block makes its image unavailable, not the file: the rest is read, and a save copies the block as it is stored, with its compression. The `compression` and `subblocks` attributes of an embedded block are on its `Data` element (section 10.6); on the parent element, they are read too. The specification does not say where the `checksum` and `byteOrder` of an embedded block go: they are read from the parent element, else from the `Data` element. The alternate names of sample formats (`Byte`, `UShort`, `UInt`, `Float`, `Double`) are read.
+Big-endian blocks (`byteOrder="big"`) are converted to the order of the machine. Checksums (`sha-1`, `sha-256`, `sha-512`, `sha3-256`, `sha3-512`, with or without the hyphen of SHA-1 and SHA-2) are verified when a block is read; a mismatch throws an `XisfChecksumException` that gives the expected and the actual digests. SHA-3 is computed by the system when it can, by the library otherwise (macOS, older systems). Blocks compressed with any codec of XISF 1.0 (`zlib`, `lz4`, `lz4hc`, `zstd` and their `+sh` byte shuffling variants) are decompressed, with their sub-blocks (see [Compression](compression.md)). A codec that XISF does not define throws an `XisfCompressionException` when the data is asked for. Such a block makes its image unavailable, not the file: the rest is read, and a save copies the block as it is stored, with its compression. The `compression` and `subblocks` attributes of an embedded block are on its `Data` element (section 10.6); on the parent element, they are read too. The specification does not say where the `checksum` and `byteOrder` of an embedded block go: they are read from the parent element, else from the `Data` element. The alternate names of sample formats (`Byte`, `UShort`, `UInt`, `Float`, `Double`) are read.
 
 ## Saving
 
@@ -191,6 +191,10 @@ The checksums are verified, as by default. The defaults themselves do not change
 | `MaxReferenceExpansion` | 64 Mi | The most characters that resolving the `Reference` elements may add to the header, every copy counted. See [References](#references). |
 | `MaxTableCells` | 4 Mi | The most cells of all the tables of the file, copies made by references included. See [Tables](tables.md). |
 | `MaxDecompressionRatio` | 0 | The most times its stored size that a compressed block may decompress to, for blocks of more than 16 MiB; 0 means no cap. See [above](#files-you-do-not-control). |
+| `RequireValidSignature` | `false` | Whether the read fails with an `XisfSignatureException` unless the header is signed and its signature is valid, checked before any data block is read. It needs `VerifyChecksums`. See [Signatures](signatures.md). |
+| `SignatureVerification` | null | The key, trust validator and algorithms of the check of `RequireValidSignature`; null for the defaults of `XisfSignatureVerificationOptions`. |
+
+The options are checked when they are passed to `Open` or `Read`: a value out of its range, or options that contradict each other (`RequireValidSignature` without `VerifyChecksums`, a `MinKeySize` below 1024), throw an `ArgumentException` (or `ArgumentOutOfRangeException`) named `options`, before the file is touched.
 
 ```csharp
 var careful = new XisfReadOptions(MaxHeaderSize: 4 << 20, MaxBlockSize: 512 << 20, MaxPixelCount: 100_000_000);
@@ -203,14 +207,14 @@ using var file = XisfFile.Open(path, careful);
 | --- | --- |
 | A file that is not valid XISF: bad signature, truncated file, invalid XML, a block outside the file or overlapping another, inconsistent attributes | `XisfException` |
 | A block whose checksum does not match | `XisfChecksumException` (an `XisfException`) |
-| Compressed data that does not decompress | `XisfCompressionException` (an `XisfException`) |
+| Compressed data that does not decompress, or a codec that XISF 1.0 does not define | `XisfCompressionException` (an `XisfException`) |
 | A size beyond a limit of the reading options | `XisfLimitExceededException` (an `XisfException`), with the name of the limit in `LimitName` |
 | A block of a distributed unit that cannot be reached: a path refused, a missing file, a URL without resolver | `XisfExternalBlockException` (an `XisfException`), with the path or URL in `Reference` |
-| A feature not supported yet: a codec that XISF 1.0 does not define | `NotSupportedException` |
-| A mistake of the calling code: a wrong type of pixel, a channel out of range | `ArgumentException`, `InvalidOperationException` |
-| Something at the path of a `CreateNew` save | `XisfFileExistsException` (an `IOException`) |
 | A read with `RequireValidSignature` of a file whose signature is not valid | `XisfSignatureException` (an `XisfException`), with the verification in `Result` |
+| A mistake of the calling code: an argument refused (a channel out of range, options out of range) | `ArgumentException` and its subclasses |
+| A call the object cannot serve: a wrong type of pixel, an image too large for one array read whole, a value that a save cannot write | `InvalidOperationException` |
+| Something at the path of a `CreateNew` save | `XisfFileExistsException` (an `IOException`) |
 
-A damaged or hostile file fails with an `XisfException` or a `NotSupportedException`, never with an index, overflow or out-of-memory error. The XML header is parsed with DTDs prohibited and no external resolution, so entity expansion and external entities are refused, and elements nested deeper than `MaxXmlDepth` are refused as soon as the parser reaches them, before anything walks the tree. Positions and sizes, 64-bit unsigned in the specification, are checked against the length of the file before any read. A compressed block that announces more bytes than its codec can produce from its data (about 1032 times for zlib) is refused before its output is allocated.
+A damaged or hostile file fails with an `XisfException` (or a subclass) and nothing else, never with an index, overflow or out-of-memory error. The XML header is parsed with DTDs prohibited and no external resolution, so entity expansion and external entities are refused, and elements nested deeper than `MaxXmlDepth` are refused as soon as the parser reaches them, before anything walks the tree. Positions and sizes, 64-bit unsigned in the specification, are checked against the length of the file before any read. A compressed block that announces more bytes than its codec can produce from its data (about 1032 times for zlib) is refused before its output is allocated.
 
 All the blocks that a reading holds in memory count against `MaxTotalDecodedBytes`, so a small file cannot make `Read` allocate more than that, whatever it announces. For files you do not control, use `XisfReadOptions.Untrusted`. [Reliability and limits](reliability.md) gives the guarantees in full, and how the reader is fuzzed.
