@@ -183,7 +183,7 @@ internal static class XisfWriter
     /// not verify checksums, the digest is computed again.
     /// </summary>
     private static bool CanReuseChecksum(Block block, XisfWriteOptions options) =>
-        block.Source!.Info.ChecksumAlgorithm == options.Checksum && block.Source.Info.ByteOrder == XisfByteOrder.LittleEndian;
+        block.Source!.IsDirect && block.Source.Info.ChecksumAlgorithm == options.Checksum && block.Source.Info.ByteOrder == XisfByteOrder.LittleEndian;
 
     /// <summary>Writes the blocks that are not inline at their positions, the output being at <paramref name="position"/>.</summary>
     private static void WriteAttached(Stream output, Plan plan, long position, CancellationToken cancellationToken)

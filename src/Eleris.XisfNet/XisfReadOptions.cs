@@ -17,7 +17,7 @@ namespace Eleris.XisfNet;
 /// default is <see cref="Array.MaxLength"/>.</param>
 /// <param name="MaxTotalDecodedBytes">The most bytes that the blocks of one file may hold in memory together: the values of the properties,
 /// and every block that <c>Read</c> loads (with the compressed bytes of a compressed block). The default is 4 GiB. Reading the pixels of
-/// a file opened with <c>Open</c> is bound by <paramref name="MaxBlockSize"/> per call, not by this total.</param>
+/// a file opened with <c>Open</c> is bound by <paramref name="MaxBlockSize"/> per call, not by this total; the file also keeps the last unit it decoded to read rows, at most <paramref name="MaxBlockSize"/> bytes, until it is disposed.</param>
 /// <param name="MaxXmlDepth">The deepest nesting of elements accepted in the XML header, refused as soon as the parser reaches it. XISF headers use
 /// 4 or 5 levels; the default is 256.</param>
 /// <param name="VerifyChecksums">Whether the <c>checksum</c> attribute of a data block is checked when the block is read. A mismatch throws

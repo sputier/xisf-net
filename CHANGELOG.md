@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `ReadRows`, `CopyRows` and their asynchronous versions no longer decode the whole compressed block on every call (#47). A block divided into sub-blocks and not byte-shuffled is decoded one sub-block at a time, so only those that cover the rows are read; any other compressed block is decoded whole, and the file keeps that one decoded unit (at most `MaxBlockSize` bytes, freed with the file) once it is asked for twice in a row. Reading a 140 MB zlib image in bands went from 5.7 s to 0.5 s and from 4.4 GB allocated to 0.4 GB. Read limits and checksum verification are unchanged. The `--peak` benchmarks gain `open-bands` and `open-bands-async`.
+
 - Repository set up: library project (`Eleris.XisfNet`, net10.0, no dependency), tests, documentation site, CI and release workflows.
 - Byte shuffling (the `+sh` codecs): shuffle and unshuffle for any item size, trailing bytes that do not make an item copied as they are (#8).
 - LZ4 block decoder, hardened against malformed input, and fast LZ4 encoder (#9).

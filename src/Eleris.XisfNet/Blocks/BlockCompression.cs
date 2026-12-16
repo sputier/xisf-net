@@ -181,6 +181,72 @@ internal sealed class BlockCompression
         return unshuffled;
     }
 
+    // ---- Units: the parts of the data that can be decoded on their own ----
+
+    /// <summary>
+    /// Whether a part of the data can be decoded without the rest: the block is divided into several sub-blocks that each hold a run of
+    /// the data as it is. Byte shuffling (<c>+sh</c>) is applied to the whole block before it is divided (section 10.6.1): sub-block 1 then
+    /// holds bytes of every item, and a run of items spreads over as many places of the block as an item has bytes, so a shuffled block is
+    /// one unit, decoded whole. A block of one sub-block, or none, is one unit as well.
+    /// </summary>
+    public bool DecodesByUnit => Subblocks is { Count: > 1 } && (!Shuffled || ItemSize == 1);
+
+    private sealed record Starts(long[] Data, long[] Stored);
+
+    private Starts? _starts;
+
+    /// <summary>The start of every unit, in the decompressed data then in the stored bytes, each followed by the total; built once.</summary>
+    private Starts GetStarts()
+    {
+        if (Volatile.Read(ref _starts) is { } known) return known;
+        var list = Subblocks!;
+        var data = new long[list.Count + 1];
+        var stored = new long[list.Count + 1];
+        for (int i = 0; i < list.Count; i++)
+        {
+            stored[i + 1] = stored[i] + list[i].Compressed;
+            data[i + 1] = data[i] + list[i].Uncompressed;
+        }
+        // One immutable object, published in one write: a reader sees both arrays complete or neither.
+        return Interlocked.CompareExchange(ref _starts, new Starts(data, stored), null) ?? _starts!;
+    }
+
+    /// <summary>The unit that holds the byte <paramref name="offset"/> of the decompressed data.</summary>
+    public int UnitAt(long offset)
+    {
+        if (!DecodesByUnit) return 0;
+        var starts = GetStarts().Data;
+        int index = Array.BinarySearch(starts, offset);
+        if (index < 0) index = ~index - 1;
+        return Math.Clamp(index, 0, starts.Length - 2);
+    }
+
+    /// <summary>Where a unit is in the decompressed data, and its size.</summary>
+    public (long Start, long Length) UnitData(int unit)
+    {
+        if (!DecodesByUnit) return (0, UncompressedSize);
+        var data = GetStarts().Data;
+        return (data[unit], data[unit + 1] - data[unit]);
+    }
+
+    /// <summary>Where a unit is in the stored bytes, and its size.</summary>
+    public (long Start, long Length) UnitStored(int unit)
+    {
+        var stored = GetStarts().Stored;
+        return (stored[unit], stored[unit + 1] - stored[unit]);
+    }
+
+    /// <summary>Decompresses one unit of a block that <see cref="DecodesByUnit"/>, from the stored bytes of that unit alone.</summary>
+    public byte[] DecompressUnit(int unit, ReadOnlySpan<byte> storedUnit)
+    {
+        var (_, length) = UnitData(unit);
+        IBlockCodec codec = BlockCodecs.Find(Codec)!;
+        // The sizes were checked by CheckFeasible, and the codec fills its destination exactly or throws.
+        var output = GC.AllocateUninitializedArray<byte>((int)length);
+        DecompressSubblock(codec, storedUnit, output);
+        return output;
+    }
+
     /// <summary>
     /// Decompresses a sub-block. One whose compressed and uncompressed lengths are equal is stored as it is (XISF 1.0 revision 2); older
     /// writers could produce a compressed sub-block of that length, so zlib and Zstandard, whose data is checked, are tried first. The

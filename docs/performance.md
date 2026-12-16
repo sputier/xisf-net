@@ -113,6 +113,29 @@ What remains above the size of the image is the codec's: reading a compressed bl
 and, for `+sh`, the unshuffled ones; `Open` + `ReadPixels` of a compressed block then copies them into the array returned. Compressing
 holds the shuffled bytes and the compressed output.
 
+### Rows of a compressed block
+
+Reading an image band by band (`ReadRows`, 256 rows of the last channel at a time, the whole channel) used to decompress the whole
+block for every band, so that the time and the memory allocated grew with the number of bands (`--peak open-bands`, no checksum
+unless said; the 140 MB image is read in 12 bands, the 52 MB one in 17):
+
+| Operation | Image | Stored as | Time before | Time after | Allocated before | Allocated after | Peak before | Peak after |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| bands, `ReadRows` | UInt16 mono | uncompressed | 72 ms | 74 ms | 52 MB | 52 MB | 10 | 10 |
+| bands, `ReadRows` | UInt16 mono | zlib | 3306 ms | 265 ms | 1814 MB | 156 MB | 487 | 164 |
+| bands, `ReadRows` | UInt16 mono | zstd+sh | 918 ms | 156 ms | 2241 MB | 181 MB | 670 | 193 |
+| bands, `ReadRows` | Float32 RGB | uncompressed | 63 ms | 63 ms | 47 MB | 47 MB | 20 | 20 |
+| bands, `ReadRows` | Float32 RGB | zlib | 5698 ms | 510 ms | 4443 MB | 413 MB | 1006 | 422 |
+| bands, `ReadRows` | Float32 RGB | zstd+sh | 1866 ms | 284 ms | 4512 MB | 419 MB | 2122 | 430 |
+| bands, `ReadRows` | Float32 RGB | zlib, SHA-1 | 6086 ms | 713 ms | 4443 MB | 413 MB | 1006 | 424 |
+| bands, `ReadRowsAsync` | Float32 RGB | zlib | 9276 ms | 603 ms | 4448 MB | 415 MB | 2123 | 425 |
+| bands, `ReadRowsAsync` | Float32 RGB | zstd+sh | 2078 ms | 322 ms | 4517 MB | 421 MB | 2131 | 432 |
+
+The time after is about that of decoding the block once (`Open` + one `ReadRows` of the same image takes 606 ms for zlib and 316 ms
+for zstd+sh, first-call compilation included). The peak is now the decoded block, kept, and the stored bytes while it is decoded. A single `ReadRows` is unchanged (it decodes the block, keeps nothing
+but a weak reference). Files whose writer divides the block into sub-blocks (this library does above 1 GiB) read only the sub-blocks
+that cover the rows: the memory is one sub-block, and the time of a read of a few rows no longer depends on the size of the block.
+
 ## Against the Python xisf package
 
 The same files read and written with the Python [xisf](https://pypi.org/project/xisf/) package 1.0.1 (numpy, zlib, zstandard), by
@@ -159,6 +182,9 @@ the same as the .NET one: the stored bytes, then the decompressed bytes, which t
 * **Copying a file with checksums** (`Open` then `Save` with the same algorithm) verifies the checksum of each block once, while reading
   it through, and writes that digest, instead of verifying it and computing the same digest again. The digest is reused only when it
   was verified during the save, so it always describes the bytes copied.
+
+* **Rows of a compressed block** are decoded by unit (a sub-block, or the block) and the last unit is kept once it is requested twice,
+  so reading a compressed image band by band takes the time of decoding it once instead of once per band (see above).
 
 Measured and kept as they were: chunks of 4 MiB instead of 1 MiB read no faster (the 1 MiB chunk stays in the cache while it is
 swapped or hashed). Computing the checksum on another thread while a block is decompressed was tried and dropped: on this processor the

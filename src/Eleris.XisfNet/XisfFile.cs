@@ -16,6 +16,7 @@ namespace Eleris.XisfNet;
 public sealed class XisfFile : IDisposable
 {
     private ByteSource? _source;
+    private Blocks.ReadBudget? _budget;
     private IReadOnlyList<string> _headerComments = [];
     private IReadOnlyDictionary<string, string> _namespaces = new Dictionary<string, string>();
 
@@ -120,6 +121,9 @@ public sealed class XisfFile : IDisposable
 
     /// <summary>The external resources of a distributed unit, opened when a block needs them, closed with the file.</summary>
     internal BlockResources? Resources { get; set; }
+
+    /// <summary>The budget of the read, which also holds the decoded unit kept between two reads of rows; released with the file.</summary>
+    internal void SetBudget(Blocks.ReadBudget budget) => _budget = budget;
 
     internal void SetHeader(int size, IReadOnlyList<string> comments, IReadOnlyDictionary<string, string> namespaces, XDocument document)
     {
@@ -651,6 +655,7 @@ public sealed class XisfFile : IDisposable
 
     private void ReleaseSource()
     {
+        _budget?.DecodedUnits.Close();
         _source?.Dispose();
         _source = null;
         Resources?.Dispose();
