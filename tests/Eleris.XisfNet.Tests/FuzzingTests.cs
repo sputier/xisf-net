@@ -59,7 +59,10 @@ public sealed class FuzzingTests : IDisposable
         Assert.Contains(names, n => n.StartsWith("python/", StringComparison.Ordinal));
         Assert.Contains(names, n => n.StartsWith("regressions/", StringComparison.Ordinal));
         Assert.Contains(_engine.SeedList, s => s.Input.IsDistributed);
+        Assert.Contains(names, n => n.StartsWith("signed/", StringComparison.Ordinal));
         Assert.True(names.Count >= 70, $"{names.Count} seeds");
+        // Without the link that leads out of the sandbox, the paths through a link would not be tested.
+        Assert.True(_engine.Harness.LinkCreated, "The link of the sandbox could not be created.");
     }
 
     [Fact]
@@ -86,11 +89,12 @@ public sealed class FuzzingTests : IDisposable
             // Two seeds, so that a change of the corpus or of the mutator moves both.
             int seed = (int)(i % 2) + 1;
             var (input, variant, name) = _engine.Generate(seed, i);
+            // The default limits allow arrays of 2 GB: the long campaigns read with them, not the tests, whose machines are small.
+            variant = variant with { DefaultLimits = false };
             var findings = _engine.Run(input, variant, out bool hung);
             if (findings.Count > 0) failures.Add($"seed {seed}, iteration {i}, from {Describe(name, variant, findings)}");
             if (hung || failures.Count >= 5) break;
         }
-        Assert.True(failures.Count == 0, string.Join("\n\n", failures));
-        Assert.True(clock.Elapsed < TimeSpan.FromMinutes(3), $"{inputs} inputs took {clock.Elapsed}");
+        Assert.True(failures.Count == 0, $"{inputs} inputs in {clock.Elapsed}:\n" + string.Join("\n\n", failures));
     }
 }

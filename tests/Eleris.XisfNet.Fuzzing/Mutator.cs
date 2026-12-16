@@ -475,6 +475,12 @@ public sealed partial class Mutator(Random random, IReadOnlyList<FuzzInput> seed
             case "unit": return Pick(new[] { "inch", "cm", "", "mm", "INCH" });
             case "m" or "s" or "h" or "l" or "r": return string.Join(":", Enumerable.Range(0, Pick(new[] { 1, 3, 4, 5 })).Select(_ => Pick(Numbers)));
             case "x" or "y" or "Y": return string.Join(":", Enumerable.Range(0, Pick(new[] { 2, 3, 4 })).Select(_ => Pick(Numbers)));
+            case "Algorithm":
+                return Pick(new[] { "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", "http://www.w3.org/2000/09/xmldsig#rsa-sha1",
+                    "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256", "http://www.w3.org/2001/10/xml-exc-c14n#",
+                    "http://www.w3.org/TR/2001/REC-xml-c14n-20010315", "http://www.w3.org/2006/12/xml-c14n11#WithComments",
+                    "http://www.w3.org/2000/09/xmldsig#enveloped-signature", "http://www.w3.org/TR/1999/REC-xslt-19991116", "", "urn:unknown" });
+            case "URI": return Pick(new[] { "", "#", "#xisf", "#xpointer(/)", "http://example.invalid/x", "file:///C:/Windows/win.ini", Ids(xml) });
             case "gamma": return Pick(new[] { "sRGB", "srgb", "2.2", "0", "-1", "NaN", "" });
             case "value":
                 return element == "FITSKeyword"
@@ -528,7 +534,7 @@ public sealed partial class Mutator(Random random, IReadOnlyList<FuzzInput> seed
             case 7:
             {
                 string url = Pick(new[] { "http://example.invalid/a.xisb", "https://example.invalid/a.xisb", "file:///C:/Windows/win.ini", "FILE:///etc/passwd",
-                    "\\\\server\\share\\x.xisb", "data:,abc", "relative/x.xisb", "javascript:alert(1)", "http://[::1]/", "", "http://", "ftp://h/x" });
+                    "\\\\fuzz.invalid\\share\\x.xisb", "data:,abc", "relative/x.xisb", "javascript:alert(1)", "http://[::1]/", "", "http://", "ftp://h/x" });
                 return $"url({url}){(Chance(2) ? ":1111" : "")}";
             }
             default:
@@ -551,7 +557,7 @@ public sealed partial class Mutator(Random random, IReadOnlyList<FuzzInput> seed
             "blocks.xisb", "@header_dir/blocks.xisb", "pixels.raw", "plain.xisb", "zstd.xisb", "copy.xisb", "./blocks.xisb", "BLOCKS.XISB",
             "../" + Harness.CanaryName, "..\\" + Harness.CanaryName, "@header_dir/../" + Harness.CanaryName, "sub/../../" + Harness.CanaryName,
             "../outside/" + Harness.CanaryName, "link/" + Harness.CanaryName, "@header_dir/link/" + Harness.CanaryName, "../allowed/allowed.xisb",
-            outside, outside.Replace('\\', '/'), "\\\\?\\" + outside, "\\\\.\\" + outside, "\\\\localhost\\C$\\Windows\\win.ini", "C:..\\x.xisb", "\\x.xisb",
+            outside, outside.Replace('\\', '/'), "\\\\?\\" + outside, "\\\\.\\" + outside, "\\\\fuzz.invalid\\C$\\Windows\\win.ini", "C:..\\x.xisb", "\\x.xisb",
             "/etc/passwd", "CON", "NUL.xisb", "aux", "COM1.txt", "blocks.xisb:stream", "", " ", new string('a', 300) + ".xisb",
             string.Concat(Enumerable.Repeat("a/", 3000)) + "x", "@header_dir", "@header_dirx/a", "%2e%2e/" + Harness.CanaryName,
             "\uff0e\uff0e/" + Harness.CanaryName, "blocks.xisb/", "blocks.xisb.", "link", "sub", ".", "..", "@header_dir/", "a\u0000b",

@@ -17,11 +17,16 @@ public sealed class Engine : IDisposable
     {
         _seeds = Seeds.All(corpusDirectory);
         _distributed = _seeds.Where(s => s.Input.IsDistributed).ToList();
-        byte[] canary = _seeds.First(s => s.Name == "dist-plain").Input.Files.First(f => f.Key.EndsWith(".xisb", StringComparison.Ordinal)).Value;
-        Harness = new Harness(workDirectory, canary);
+        _canary = _seeds.First(s => s.Name == "dist-plain").Input.Files.First(f => f.Key.EndsWith(".xisb", StringComparison.Ordinal)).Value;
+        _workDirectory = workDirectory;
+        Harness = new Harness(workDirectory, _canary);
     }
 
-    public Harness Harness { get; }
+    private readonly byte[] _canary;
+    private readonly string _workDirectory;
+    private int _hangs;
+
+    public Harness Harness { get; private set; }
 
     public IReadOnlyList<(string Name, FuzzInput Input)> SeedList => _seeds;
 
@@ -54,9 +59,25 @@ public sealed class Engine : IDisposable
     /// <summary>Runs an input with the time limit. A hang is reported as a finding with <paramref name="hung"/> set: the thread still runs.</summary>
     public List<Finding> Run(FuzzInput input, Variant variant, out bool hung)
     {
-        var task = Task.Run(() => Harness.Run(input, variant));
-        hung = !task.Wait(Timeout);
-        if (hung) return [new Finding(FindingKind.Hang, "hang", $"The input did not finish within {Timeout.TotalSeconds} s ({variant}).")];
+        var harness = Harness;
+        var task = Task.Run(() => harness.Run(input, variant));
+        try
+        {
+            hung = !task.Wait(Timeout);
+        }
+        catch (AggregateException e)
+        {
+            // The harness itself failed (writing the unit, a snapshot): a finding, with the input, rather than a dead worker.
+            hung = false;
+            var inner = e.InnerExceptions.Count == 1 ? e.InnerException! : e;
+            return [new Finding(FindingKind.Exception, $"harness|{inner.GetType().FullName}", $"{Format(variant)}\n{inner}")];
+        }
+        if (hung)
+        {
+            // The hung thread still uses its harness: the next inputs get a new one, in a directory of their own.
+            Harness = new Harness(_workDirectory + "-" + (++_hangs).ToString(CultureInfo.InvariantCulture), _canary);
+            return [new Finding(FindingKind.Hang, "hang", $"The input did not finish within {Timeout.TotalSeconds} s ({variant}).")];
+        }
         return task.Result;
     }
 

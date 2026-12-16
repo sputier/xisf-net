@@ -54,6 +54,24 @@ switch (arguments.Command)
         Console.WriteLine($"{engine.SeedList.Count} seeds, {found} finding(s).");
         return found > 0 ? 1 : 0;
     }
+    case "signed-seeds":
+    {
+        // The signed seeds of Corpus/signed: written once with fresh keys (the keys change at each run, so the files are committed).
+        string output = arguments.Require("out");
+        Directory.CreateDirectory(output);
+        using var rsa = System.Security.Cryptography.RSA.Create(2048);
+        using var ecdsa = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        foreach (var (name, key) in new (string, System.Security.Cryptography.AsymmetricAlgorithm)[] { ("signed-rsa.xisf", rsa), ("signed-ecdsa.xisf", ecdsa) })
+        {
+            var file = new XisfFile();
+            var image = XisfImage.Create<ushort>(Enumerable.Range(0, 6 * 4).Select(i => (ushort)(i * 100)).ToArray(), 6, 4);
+            image.Properties.Set("Observation:Object:Name", "M 42");
+            file.Images.Add(image);
+            file.Properties.Set("Fuzz:Note", "signed seed");
+            file.Save(Path.Combine(output, name), new XisfWriteOptions(MaxInlineBlockSize: 0) { Signing = new XisfSigningOptions(key) });
+        }
+        return 0;
+    }
     case "compact":
     {
         // Removes the zeros that pad the header of a file (the minimiser keeps the length of the header while it works).
@@ -236,6 +254,7 @@ internal static class Campaign
                 if (process is { HasExited: false }) continue;
                 if (process is not null)
                 {
+                    Finish(process);
                     var (iteration, done) = Progress(output, seed);
                     executed[w] += done;
                     if (process.ExitCode is not (0 or 1))
@@ -299,14 +318,26 @@ internal static class Campaign
         string stdout = Path.Combine(output, "work", seed.ToString(CultureInfo.InvariantCulture), "stdout.txt");
         string stderr = Path.Combine(output, "work", seed.ToString(CultureInfo.InvariantCulture), "stderr.txt");
         Directory.CreateDirectory(Path.GetDirectoryName(stdout)!);
-        var outWriter = new StreamWriter(stdout, append: true) { AutoFlush = true };
-        var errWriter = new StreamWriter(stderr, append: false) { AutoFlush = true };
+        var outWriter = new StreamWriter(new FileStream(stdout, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
+        var errWriter = new StreamWriter(new FileStream(stderr, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
         process.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (outWriter) outWriter.WriteLine(e.Data); };
         process.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (errWriter) errWriter.WriteLine(e.Data); };
-        process.Exited += (_, _) => { };
+        Writers[process] = (outWriter, errWriter);
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
         return process;
+    }
+
+    /// <summary>The log files of each worker, closed once it has exited and its output is read through.</summary>
+    private static readonly Dictionary<Process, (StreamWriter Out, StreamWriter Error)> Writers = [];
+
+    private static void Finish(Process process)
+    {
+        // Without an argument, waits for the redirected output to be read to its end too.
+        process.WaitForExit();
+        if (!Writers.Remove(process, out var writers)) return;
+        lock (writers.Out) writers.Out.Dispose();
+        lock (writers.Error) writers.Error.Dispose();
     }
 
     private static (long Iteration, long Done) Progress(string output, int seed)

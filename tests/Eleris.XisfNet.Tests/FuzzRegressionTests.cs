@@ -30,6 +30,37 @@ public class FuzzRegressionTests
     }
 
     [Fact]
+    public void A_message_escapes_separators_and_bidirectional_overrides_and_never_splits_a_surrogate_pair()
+    {
+        var e = new XisfException("a\u2028b\u2029c\u202Ed\u200Be");
+        Assert.Equal("a\\u2028b\\u2029c\\u202ed\\u200be", e.Message);
+        Assert.Equal("lone \\ud800 high", new XisfException("lone \ud800 high").Message);
+
+        // A long message is cut after its first 640 characters: a pair that straddles the cut stays whole or goes whole.
+        string pair = "\U0001F600";
+        var cut = new XisfException(new string('a', 639) + pair + new string('b', 5000));
+        Assert.True(cut.Message.Length <= XisfException.MaxMessageLength);
+        for (int i = 0; i < cut.Message.Length; i++)
+        {
+            if (char.IsHighSurrogate(cut.Message[i])) Assert.True(i + 1 < cut.Message.Length && char.IsLowSurrogate(cut.Message[i + 1]));
+            if (char.IsLowSurrogate(cut.Message[i])) Assert.True(i > 0 && char.IsHighSurrogate(cut.Message[i - 1]));
+        }
+    }
+
+    [Fact]
+    public void The_kinds_left_out_are_matched_with_or_without_namespace()
+    {
+        // The first Thumbnail has no namespace, the second the XISF one: the reader takes both for the same kind, so must the writer.
+        byte[] bytes = Raw.Header(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><xisf version=\"1.0\"><Image geometry=\"2:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">0102"
+            + "<Thumbnail><ICCProfile location=\"attachment:4096:1000000\"/></Thumbnail>"
+            + $"<Thumbnail xmlns=\"{Raw.Ns}\"/></Image></xisf>");
+        using var again = Raw.RoundTrip(Raw.Read(bytes));
+        Assert.Null(again.Images[0].Thumbnail);
+        Assert.Empty(again.Images[0].UnknownElements);
+    }
+
+    [Fact]
     public void The_subclasses_bound_their_messages_too()
     {
         var limit = new XisfLimitExceededException(new string('m', 5000), "MaxHeaderSize");

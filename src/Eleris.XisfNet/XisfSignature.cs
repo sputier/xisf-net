@@ -73,7 +73,7 @@ public sealed class XisfSignature
     /// Why the <c>Signature</c> element does not have the structure of an XML signature, or null when it has. A malformed signature can
     /// never be verified.
     /// </summary>
-    public string? StructureError => _model.Error;
+    public string? StructureError => _model.Error is { } error ? XisfException.Bounded(error) : null;
 
     /// <summary>
     /// The X.509 certificates of <c>KeyInfo</c>, in the order of the file, each new and owned by the caller (dispose them). Nothing is said
@@ -257,7 +257,8 @@ public sealed class XisfSignatureVerificationResult
     {
         Status = status;
         Failure = failure;
-        Message = message;
+        // The message may quote the header (a method, a reference, a reason of the system): bounded as the messages of XisfException.
+        Message = XisfException.Bounded(message);
         KeySource = keySource;
         _signerCertificate = signerCertificate;
     }

@@ -408,12 +408,14 @@ internal static class XisfWriter
         OptionalElements.Write(e, image, addBlock);
         // When an unknown optional element (a second Thumbnail, a profile with something unknown) is left out, the ones of its kind
         // that follow are left out too: the next one would otherwise be the first of its kind, and be read in its place.
-        var leftOut = new HashSet<XName>();
+        // The kinds by local name, as the reader matches them (an element without namespace is an XISF one).
+        var leftOut = new HashSet<string>(StringComparer.Ordinal);
         foreach (var unknown in image.UnknownElements)
         {
-            var clone = leftOut.Contains(unknown.Name) ? null : CloneUnknown(unknown, image.UnknownBlocks, blocks);
+            bool kind = OptionalElements.IsKind(unknown);
+            var clone = kind && leftOut.Contains(unknown.Name.LocalName) ? null : CloneUnknown(unknown, image.UnknownBlocks, blocks);
             if (clone is not null) e.Add(clone);
-            else if (OptionalElements.IsKind(unknown)) leftOut.Add(unknown.Name);
+            else if (kind) leftOut.Add(unknown.Name.LocalName);
         }
         return e;
     }
@@ -444,7 +446,7 @@ internal static class XisfWriter
             throw new InvalidOperationException($"The image offset {image.Offset.ToString(CultureInfo.InvariantCulture)} must be a finite number of at least 0 (section 11.5.2).");
     }
 
-    private static string Shorten(string text) => text.Length <= 64 ? text : text[..64] + "...";
+    private static string Shorten(string text) => XisfException.Bounded(text.Length <= 64 ? text : text[..64] + "...");
 
     /// <summary>
     /// The attributes of a FITS keyword as section 11.6 wants them: the name without padding and in upper case, and the value of

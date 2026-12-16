@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace Eleris.XisfNet.Fuzzing;
@@ -125,7 +127,8 @@ public sealed class Harness : IDisposable
 
     private readonly string _root;
     private readonly List<FileStream> _locks = [];
-    private readonly bool _linkCreated;
+    /// <summary>Whether the link that leads out of the sandbox exists: without it, the paths through a link are not tested.</summary>
+    public bool LinkCreated { get; }
 
     /// <summary>Prepares the directories of a worker: the sandbox of the unit, and the files outside it, held locked.</summary>
     /// <param name="workDirectory">A directory of its own for this harness.</param>
@@ -153,7 +156,7 @@ public sealed class Harness : IDisposable
 
         // A link inside the sandbox that leads out of it: the library must refuse paths through it.
         string link = Path.Combine(Sandbox, "link");
-        _linkCreated = Directory.Exists(link) || TryCreateLink(link, outsideDirectory);
+        LinkCreated = Directory.Exists(link) || TryCreateLink(link, outsideDirectory);
         Snapshot = TakeSnapshot();
     }
 
@@ -302,14 +305,12 @@ public sealed class Harness : IDisposable
         {
             if (variant.FromPath)
             {
-                foreach (var (name, bytes) in input.Files)
-                {
-                    // A name that cannot be a file (the inputs are mutated, the names are not): skip the unit.
-                    File.WriteAllBytes(Path.Combine(harness.Sandbox, name), bytes);
-                }
+                // The names come from the seeds, never from a mutation: they are valid file names.
+                foreach (var (name, bytes) in input.Files) File.WriteAllBytes(Path.Combine(harness.Sandbox, name), bytes);
                 _mainPath = Path.Combine(harness.Sandbox, input.MainName);
-                harness.Snapshot = harness.TakeSnapshot();
             }
+            // Every reading, from a path or not, must leave the files as they are.
+            harness.Snapshot = harness.TakeSnapshot();
 
             // Open: the header now, the blocks on demand.
             var opened = Guard("Open", () => variant switch
@@ -322,12 +323,10 @@ public sealed class Harness : IDisposable
             if (opened is not null)
             {
                 Statistics.Count("opened");
-                using (opened)
-                {
-                    var read = Exercise(opened, "Open");
-                    SaveAndCompare(opened, read);
-                    if (variant.Distributed && variant.FromPath) SaveDistributed(opened);
-                }
+                var read = Exercise(opened, "Open");
+                SaveAndCompare(opened, read);
+                if (variant.Distributed && variant.FromPath) SaveDistributed(opened);
+                Guard("Dispose", opened.Dispose);
             }
 
             // Read: everything into memory.
@@ -343,17 +342,14 @@ public sealed class Harness : IDisposable
             if (loaded is not null)
             {
                 Statistics.Count("read");
-                using (loaded)
-                {
-                    var read = Exercise(loaded, "Read");
-                    SaveAndCompare(loaded, read);
-                }
+                var read = Exercise(loaded, "Read");
+                SaveAndCompare(loaded, read);
+                Guard("Dispose", loaded.Dispose);
             }
         }
 
         public void Cleanup()
         {
-            if (_mainPath is null) return;
             var after = harness.TakeSnapshot();
             var before = harness.Snapshot;
             foreach (var (path, state) in after)
@@ -390,16 +386,42 @@ public sealed class Harness : IDisposable
             return false;
         }
 
+        /// <summary>
+        /// A save refuses what the specification does not allow (an image id, a uuid, two images with one id...): documented, with the
+        /// section in the message. What was read from a file may be such a thing; the reader keeps it as it is.
+        /// </summary>
+        private static bool AllowedInSave(string phase, Exception e) =>
+            phase is "Save" or "SaveDistributed" && e.GetType() == typeof(InvalidOperationException) && e.Message.Contains("(section ", StringComparison.Ordinal);
+
+        /// <summary>
+        /// Whether a message could flood or forge a log: too long, or with a control character, a line or paragraph separator, a format
+        /// character (a bidirectional override), or a lone surrogate.
+        /// </summary>
+        public static bool IsUnsafeMessage(string message)
+        {
+            if (message.Length > 2048) return true;
+            for (int i = 0; i < message.Length; i++)
+            {
+                char c = message[i];
+                if (char.IsControl(c)) return true;
+                if (char.IsHighSurrogate(c) && (i + 1 >= message.Length || !char.IsLowSurrogate(message[i + 1]))) return true;
+                if (char.IsLowSurrogate(c) && (i == 0 || !char.IsHighSurrogate(message[i - 1]))) return true;
+                if (char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator
+                    or System.Globalization.UnicodeCategory.Format) return true;
+            }
+            return false;
+        }
+
         private void Check(string phase, Exception e)
         {
             // Unwrap the exceptions of a task.
             if (e is AggregateException { InnerExceptions.Count: 1 } a) e = a.InnerException!;
             CheckCanary(phase, e);
-            if (Allowed(e))
+            if (Allowed(e) || AllowedInSave(phase, e))
             {
                 Statistics.Refused(e);
-                // The messages quote the file: they must stay short and hold no control character (no flooding or forging of a log).
-                if (e.Message.Length > 2048 || e.Message.Any(char.IsControl))
+                // The messages quote the file: they must stay short and hold nothing that forges a line of a log.
+                if (IsUnsafeMessage(e.Message))
                     Report(FindingKind.Exception, $"{Api(phase)}|unbounded message|{Frames(e)}",
                         $"A message of {e.Message.Length} characters:\n{e.Message[..Math.Min(300, e.Message.Length)]}...");
                 return;
@@ -476,6 +498,30 @@ public sealed class Harness : IDisposable
                 Properties(file.Properties);
                 Properties(file.Metadata);
             });
+            Guard(phase + " Signature", () =>
+            {
+                if (file.Signature is { } signature)
+                {
+                    _ = (signature.Placement, signature.CanonicalizationMethod, signature.SignatureMethod, signature.References.Count, signature.HasKeyValue);
+                    if (signature.StructureError is { } error && IsUnsafeMessage(error))
+                        Report(FindingKind.Exception, "Signature|unbounded structure error", error[..Math.Min(300, error.Length)]);
+                    using var certificates = new CertificateCollection(signature.GetCertificates());
+                    _ = signature.GetElement().Name;
+                }
+                // Without a key, then trusting any key the header holds: the whole verification runs on what the file says.
+                var results = new[]
+                {
+                    file.VerifySignature(),
+                    file.VerifySignature(new XisfSignatureVerificationOptions { TrustValidator = _ => true, AllowSha1 = true, MinKeySize = 1024 }),
+                };
+                foreach (var result in results)
+                {
+                    _ = result.ToString();
+                    if (IsUnsafeMessage(result.Message))
+                        Report(FindingKind.Exception, "VerifySignature|unbounded message", result.Message[..Math.Min(300, result.Message.Length)]);
+                    result.GetSignerCertificate()?.Dispose();
+                }
+            });
             var reads = new List<ImageRead>();
             for (int i = 0; i < file.Images.Count && i < 64; i++)
             {
@@ -531,8 +577,8 @@ public sealed class Harness : IDisposable
             var token = Token;
             T[]? planar = Guard(phase + " ReadPixels", () => variant.Async
                 ? image.ReadPixelsAsync<T>(XisfPixelStorage.Planar, token).GetAwaiter().GetResult()
-                : image.ReadPixels<T>(XisfPixelStorage.Planar, token));
-            T[]? normal = Guard(phase + " ReadPixels normal", () => image.ReadPixels<T>(XisfPixelStorage.Normal, token));
+                : Measured(phase + " ReadPixels", () => image.ReadPixels<T>(XisfPixelStorage.Planar, token)));
+            T[]? normal = Guard(phase + " ReadPixels normal", () => Measured(phase + " ReadPixels normal", () => image.ReadPixels<T>(XisfPixelStorage.Normal, token)));
             long pixels = image.PixelCount;
             int channels = image.ChannelCount;
             if (planar is not null && normal is not null)
@@ -551,7 +597,7 @@ public sealed class Harness : IDisposable
             {
                 T[]? channel = Guard(phase + " ReadChannel", () => variant.Async
                     ? image.ReadChannelAsync<T>(c, token).GetAwaiter().GetResult()
-                    : image.ReadChannel<T>(c, token));
+                    : Measured(phase + " ReadChannel", () => image.ReadChannel<T>(c, token)));
                 if (channel is not null && planar is not null && !SameSpan<T>(planar.AsSpan((int)(c * pixels), (int)pixels), channel))
                     Report(FindingKind.Inconsistent, $"{phase}|channel differs", $"Channel {c} of {channels}.");
             }
@@ -563,7 +609,7 @@ public sealed class Harness : IDisposable
                 if (count < 1 || first < 0) continue;
                 T[]? read = Guard(phase + " ReadRows", () =>
                 {
-                    if (!variant.Async) return image.ReadRows<T>(c, first, count, token);
+                    if (!variant.Async) return Measured(phase + " ReadRows", () => image.ReadRows<T>(c, first, count, token));
                     var destination = new T[(long)count * width];
                     image.CopyRowsAsync<T>(c, first, count, destination, token).GetAwaiter().GetResult();
                     return destination;
@@ -574,6 +620,25 @@ public sealed class Harness : IDisposable
             }
             if (planar is not null) Statistics.Count("pixels read");
             return planar is null ? null : MemoryMarshal.AsBytes(planar.AsSpan()).ToArray();
+        }
+
+        /// <summary>
+        /// Runs a read on this thread and checks what it allocated against the limits: its result, twice (a conversion of storage), and
+        /// three blocks of MaxBlockSize (the stored bytes, the decompressed ones, the unshuffled ones), plus a few MiB of buffers.
+        /// </summary>
+        private T[] Measured<T>(string phase, Func<T[]> read) where T : unmanaged
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            var result = read();
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (!variant.DefaultLimits)
+            {
+                long bound = 2L * result.Length * Unsafe.SizeOf<T>() + 3 * TightOptions.MaxBlockSize + (8 << 20);
+                if (allocated > bound)
+                    Report(FindingKind.Memory, $"{Api(phase)}|allocations",
+                        $"{phase} allocated {allocated} bytes for a result of {result.Length} samples; the bound is {bound} ({variant}).");
+            }
+            return result;
         }
 
         private static bool SameSpan<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) where T : unmanaged =>
@@ -623,6 +688,7 @@ public sealed class Harness : IDisposable
                 CompareProperties("file properties", file.Properties, again.Properties);
                 for (int i = 0; i < reads.Count; i++)
                 {
+                    CompareImage(i, file.Images[i], again.Images[i]);
                     CompareProperties("image properties", file.Images[i].Properties, again.Images[i].Properties);
                     if (reads[i].Planar is not { } expected) continue;
                     byte[]? actual;
@@ -639,6 +705,27 @@ public sealed class Harness : IDisposable
                         Report(FindingKind.Inconsistent, "pixels change after save", $"Image {i}: the pixels read back differ.");
                 }
             }
+        }
+
+        /// <summary>
+        /// What must survive a save besides the pixels: the geometry, the format, the color space, the FITS keywords, the optional elements
+        /// that were typed (a save may normalise their values, as the specification wants, but never drops or adds one).
+        /// </summary>
+        private void CompareImage(int index, XisfImage saved, XisfImage read)
+        {
+            var differences = new List<string>();
+            if (!saved.Dimensions.SequenceEqual(read.Dimensions) || saved.ChannelCount != read.ChannelCount) differences.Add("geometry");
+            if (saved.SampleFormat != read.SampleFormat) differences.Add("sample format");
+            if (saved.ColorSpace != read.ColorSpace) differences.Add("color space");
+            if (saved.FitsKeywords.Count != read.FitsKeywords.Count) differences.Add("FITS keywords");
+            if ((saved.ColorFilterArray is null) != (read.ColorFilterArray is null)) differences.Add("ColorFilterArray");
+            if ((saved.Resolution is null) != (read.Resolution is null)) differences.Add("Resolution");
+            if ((saved.DisplayFunction is null) != (read.DisplayFunction is null)) differences.Add("DisplayFunction");
+            if ((saved.RgbWorkingSpace is null) != (read.RgbWorkingSpace is null)) differences.Add("RGBWorkingSpace");
+            if ((saved.IccProfile is null) != (read.IccProfile is null) || saved.IccProfile?.Length != read.IccProfile?.Length) differences.Add("ICCProfile");
+            if ((saved.Thumbnail is null) != (read.Thumbnail is null)) differences.Add("Thumbnail");
+            if (differences.Count > 0)
+                Report(FindingKind.Inconsistent, $"image changes after save|{string.Join(",", differences)}", $"Image {index}: {string.Join(", ", differences)} differ.");
         }
 
         private void CompareProperties(string what, XisfPropertyCollection saved, XisfPropertyCollection read)
@@ -715,5 +802,14 @@ public sealed class ForwardOnlyStream(Stream inner) : Stream
     {
         if (disposing) inner.Dispose();
         base.Dispose(disposing);
+    }
+}
+
+/// <summary>Disposes the certificates of a collection.</summary>
+internal sealed class CertificateCollection(System.Security.Cryptography.X509Certificates.X509Certificate2Collection certificates) : IDisposable
+{
+    public void Dispose()
+    {
+        foreach (var certificate in certificates) certificate.Dispose();
     }
 }
