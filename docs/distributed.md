@@ -6,13 +6,16 @@ A distributed XISF unit keeps its header and its data apart: an XISF header file
 
 ## Reading
 
+<!-- example: dist-open -->
 ```csharp
 using (var file = XisfFile.Open("m42.xish"))
 {
     XisfImage image = file.Images[0];
     float[] red = image.ReadChannel<float>(0);    // read from m42.xisb, opened now
+    Console.WriteLine($"{red.Length} red samples, block {image.DataBlock}");
 }
 ```
+<!-- /example -->
 
 A header file holds the XML header and nothing else (section 9.3 of the specification): it starts with `<?xml version="1.0" encoding="UTF-8"?>`, without the binary preamble of a monolithic file. Data that starts with the signature `XISF0100` is a monolithic file, whatever its name, and a monolithic file cannot have `path(...)` or `url(...)` blocks (section 10.2). A header file cannot have attached blocks (`attachment:...`, section 10.1): one that does is refused. Its blocks are found through the `location` attribute of each element:
 
@@ -42,10 +45,12 @@ The header is untrusted: a `path(...)` must not make the library read a file the
 
 To read blocks from other directories, name them:
 
+<!-- example: dist-allowed -->
 ```csharp
 var options = new XisfReadOptions { AllowedBlockDirectories = [@"D:\Astro\Blocks"] };
 using var file = XisfFile.Open(@"C:\Projects\m42.xish", options);
 ```
+<!-- /example -->
 
 A header opened from a stream has no directory: its relative paths are refused, and only absolute paths in `AllowedBlockDirectories` are read. On Linux and macOS, a backslash in a block path is taken as a separator, as in a header written on Windows.
 
@@ -55,6 +60,7 @@ The check is made when the block is first read, just before its file is opened, 
 
 The library never accesses a network, nor any URL, by itself. To read blocks in URLs, give a resolver: it receives the absolute URI of the resource and returns a readable stream of it.
 
+<!-- example: dist-url -->
 ```csharp
 using var http = new HttpClient();
 var options = new XisfReadOptions
@@ -68,6 +74,7 @@ var options = new XisfReadOptions
 };
 using var file = await XisfFile.OpenAsync("m42.xish", options);
 ```
+<!-- /example -->
 
 The URI comes from the untrusted header: check its scheme and its host before fetching it. `file:` URIs (and UNC paths written as URLs) are refused before the resolver is called, as are relative URLs: local files go through `path(...)` and its checks. Without a resolver, a block in a URL throws an `XisfExternalBlockException` that says so.
 
@@ -94,10 +101,12 @@ The blocks read count against `MaxBlockSize` and `MaxTotalDecodedBytes` as the b
 
 ## Writing
 
+<!-- example: dist-save -->
 ```csharp
 file.SaveDistributed("m42.xish", new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 // Writes m42.xish and m42.xisb, side by side.
 ```
+<!-- /example -->
 
 `SaveDistributed` (and `SaveDistributedAsync`) writes the header file at the path given, and one data blocks file next to it, of the same name with the extension `.xisb`. Every block too large to be inline (`MaxInlineBlockSize`) goes into the data blocks file, at a multiple of `BlockAlignment`, behind a block index of one node; the header points to it as `path(@header_dir/m42.xisb):0x` followed by its id in 16 hexadecimal digits. Smaller blocks stay inline in the header, as in a monolithic file. The two files can be moved together to another directory. Checksums and compression work as for a monolithic file (`XisfWriteOptions.Compression`, overridden per image by `XisfImage.Compression`, and the `XISF:CompressionCodecs` metadata): the `compression` attribute stays in the header, and the uncompressed length is also written in the block index. A block that compresses well enough to fit `MaxInlineBlockSize` stays inline in the header.
 

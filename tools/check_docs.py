@@ -12,7 +12,9 @@ What is checked:
     heading id in a page
   * code: every fenced block has a language
   * raw HTML: only <a id="..."></a> anchors and comments
-  * example markers: each "<!-- example: Name -->" is closed by "<!-- /example -->" and holds one fenced block
+  * example markers: each "<!-- example: Name -->" is closed by "<!-- /example -->" and holds one C# block; names are unique
+  * C# examples: every C# block of the guide is an example (the tests of tests/Eleris.XisfNet.Tests/Guide compile and run each one),
+    or repeats the code of one
   * links: relative links point to an existing file of the documentation, and #fragments to an existing heading or <a id>
 """
 from __future__ import annotations
@@ -60,6 +62,7 @@ class Page:
         self.tokens = MarkdownIt("commonmark").enable("table").parse(self.text)
         self.ids: set[str] = set()
         self.links: list[tuple[int, str]] = []
+        self.examples: dict[str, tuple[int, str]] = {}  # name -> (line, code of its block)
 
 
 def main() -> int:
@@ -85,6 +88,8 @@ def main() -> int:
 
     for page in pages.values():
         check_links(page, pages, error)
+
+    check_csharp_examples(pages, error)
 
     for message in errors:
         print(message)
@@ -208,11 +213,19 @@ def check_examples(page: Page, error) -> None:
             if open_name:
                 error(page, number, f"example '{open_name}' (line {open_line}) is not closed")
             open_name, open_line, fences = match.group(1), number, 0
+            if open_name in page.examples:
+                error(page, number, f"example '{open_name}' is already defined in this page")
         elif line == EXAMPLE_CLOSE:
             if not open_name:
                 error(page, number, "closing example marker without an opening one")
             elif fences != 1:
                 error(page, number, f"example '{open_name}' must hold exactly one code block, found {fences}")
+            else:
+                block = page.lines[open_line:number - 1]
+                if not block or block[0].strip() != "```csharp":
+                    error(page, open_line + 1, f"example '{open_name}' must be a C# block right after its marker")
+                else:
+                    page.examples.setdefault(open_name, (open_line, "\n".join(block[1:-1]) + "\n"))
             open_name = None
         elif open_name and line.startswith("```"):
             fences += 1 if line.strip() != "```" else 0
@@ -220,6 +233,34 @@ def check_examples(page: Page, error) -> None:
             error(page, number, "malformed example marker")
     if open_name:
         error(page, open_line, f"example '{open_name}' is not closed")
+
+
+def is_generated(page: Page) -> bool:
+    return page.rel.startswith("docs/api/")
+
+
+def check_csharp_examples(pages: dict[Path, Page], error) -> None:
+    """Every C# block of the guide is an example run by the tests, or the same code as one; example names are unique."""
+    seen: dict[str, str] = {}
+    codes: set[str] = set()
+    for page in pages.values():
+        for name, (line, code) in page.examples.items():
+            if name in seen:
+                error(page, line, f"example '{name}' is also in {seen[name]}")
+            seen.setdefault(name, f"{page.rel}:{line}")
+            codes.add(code.strip())
+    for page in pages.values():
+        if is_generated(page):
+            continue
+        inside = {line for _, (line, _) in page.examples.items()}
+        for token in page.tokens:
+            if token.type != "fence" or token.info.strip() != "csharp" or not token.map:
+                continue
+            line = token.map[0] + 1
+            if line - 1 in inside:
+                continue
+            if token.content.strip() not in codes:
+                error(page, line, "C# block outside an example: mark it with <!-- example: name --> and give it a test (tests/Eleris.XisfNet.Tests/Guide)")
 
 
 def check_links(page: Page, pages: dict[Path, Page], error) -> None:

@@ -16,6 +16,7 @@ There are two ways to load a file, with different costs.
 
 `Open` takes a path or a stream that can seek; the stream stays yours and must stay open while the file is used. A stream that cannot seek (a download, a pipe) makes `Open` throw an `ArgumentException` that points to `Read`: the pixels are read when asked for, which needs random access. `Read` takes a path or any readable stream: one that cannot seek is copied into memory first, up to `MaxInputBytes` (an `XisfLimitExceededException` beyond), then read; the stream is read to its end, from its current position, and stays yours. A forward-only reader that would decode the blocks as they pass is not provided: `Read` keeps everything in memory anyway. Both have an asynchronous version, `OpenAsync` and `ReadAsync`, with a `CancellationToken`.
 
+<!-- example: files-open-read -->
 ```csharp
 // Open: the header now, the pixels when asked. Keep the file open as long as its images are used.
 using (var file = XisfFile.Open("m42.xisf"))
@@ -26,6 +27,7 @@ using (var file = XisfFile.Open("m42.xisf"))
 // Read: everything in memory, nothing left open.
 XisfFile copy = await XisfFile.ReadAsync(httpStream, cancellationToken: token);
 ```
+<!-- /example -->
 
 After `Dispose`, the images of a file opened with `Open` cannot read their pixels any more (`ObjectDisposedException`). Several images of an opened file can be read at the same time from several threads.
 
@@ -40,12 +42,14 @@ After `Dispose`, the images of a file opened with `Open` cannot read their pixel
 | `HeaderSize`, `HeaderComments`, `Namespaces`, `HeaderDocument` | The XML header as read: its size in bytes, its comments, its namespace declarations, and the whole document. |
 | `Signature` | The XML signature of the header, or null; `VerifySignature()` checks it. See [Signatures](signatures.md). |
 
+<!-- example: files-structure -->
 ```csharp
 using var file = XisfFile.Open("masterLight.xisf");
 Console.WriteLine($"XISF {file.Version}, header of {file.HeaderSize} bytes, {file.Images.Count} images");
-Console.WriteLine(file.HeaderComments[0]);                                   // Created with PixInsight software...
+Console.WriteLine(file.HeaderComments[0]);                                       // Created with PixInsight software...
 Console.WriteLine(file.Metadata.GetValue<string>("XISF:CreatorApplication"));    // PixInsight 1.9.3
 ```
+<!-- /example -->
 
 Elements and attributes that the library does not know never make it fail: they are kept, in `UnknownElements` of the file and of each image, and written back. An attached block of an unknown element is copied to its new place; one whose location cannot be read is dropped when the file is saved, with the whole unknown element that holds it: what would be left of the element could be read as something else. For the same reason, when an unknown optional element of an image (a `Thumbnail`, an `ICCProfile`...) is left out, the unknown elements of its kind that follow it are left out too.
 
@@ -88,6 +92,7 @@ Big-endian blocks (`byteOrder="big"`) are converted to the order of the machine.
 
 `Save` writes the file to a path or a stream; `SaveAsync` does the same with asynchronous I/O. A stream does not need to seek.
 
+<!-- example: files-save -->
 ```csharp
 var options = new XisfWriteOptions
 {
@@ -100,6 +105,7 @@ var options = new XisfWriteOptions
 
 file.Save("m42.xisf", options);
 ```
+<!-- /example -->
 
 The writer lays the file out as PixInsight does: the signature, the header length, a reserved field of zeros, the UTF-8 XML header, then each attached block at the next multiple of the alignment, the gaps filled with zeros. The positions of the blocks are written in the header, whose length depends on them: they are computed again until the header fits before the first block. Every block is written little-endian. The header starts with `<?xml version="1.0" encoding="UTF-8"?>`, as section 9.5 requires. A block small enough to be in the header is written `embedded` (a `Data` child element, which carries the `compression` and `subblocks` attributes) when its element has child elements or is an image or a thumbnail, whose pixels cannot be inline (section 11.5); any other small block is written `inline:base64`.
 
@@ -120,6 +126,7 @@ The `Metadata` collection of the object is not changed by a save.
 
 The file is first written to a temporary file next to the target, flushed to the disk, then moved over the target. A failure or a cancellation leaves the target as it was, and no temporary file. `XisfSaveMode.CreateNew` refuses to replace anything: when something exists at the path, even something created while the file is being written, the save throws an `XisfFileExistsException`, an `IOException` that gives the path in `FileName`.
 
+<!-- example: files-create-new -->
 ```csharp
 try
 {
@@ -130,6 +137,7 @@ catch (XisfFileExistsException e)
     Console.WriteLine($"Not replaced: {e.FileName}");
 }
 ```
+<!-- /example -->
 
 The temporary file is created with the default permissions of the directory: a replaced file does not keep its permissions or its owner. In `CreateNew` mode the path is claimed by an empty file before the temporary file is moved over it; a process killed in between leaves that empty file.
 
@@ -143,21 +151,25 @@ Files opened with `Open` are read through a handle opened for synchronous I/O, w
 
 The defaults are safe without options. The sizes of blocks and images stay as large as .NET allows, so that the masters of PixInsight open (blocks of more than 256 MiB, files of more than a gigabyte): an uncompressed block is bound by the size of the file, so it multiplies nothing. What a few bytes can make a read allocate is capped: a compressed block above 16 MiB may not decompress to more than 1000 times its stored size (`MaxDecompressionRatio`), and the header is bounded (`MaxHeaderSize` 4 MiB, `MaxXmlDepth` 32, `MaxReferenceExpansion` 4 Mi characters, `MaxTableCells` 256 Ki, `MaxBlockIndexElements` 4096, `MaxExternalResources` 16; a PixInsight header with a long history is about 1.2 MB). A limit exceeded throws an `XisfLimitExceededException` that names the limit in `LimitName` and in its message, with how to raise it:
 
+<!-- example: files-raise-limits -->
 ```csharp
 // A header deeper than 32 levels, or an image of nearly one value compressed more than 1000 times:
 var options = XisfReadOptions.Default with { MaxXmlDepth = 64, MaxDecompressionRatio = 0 };
 ```
+<!-- /example -->
 
 ### Files you do not control
 
 For a file that comes from elsewhere (an upload, a download, a shared folder), start from `XisfReadOptions.Untrusted`, which also bounds the sizes:
 
+<!-- example: files-untrusted -->
 ```csharp
 using var file = XisfFile.Open(path, XisfReadOptions.Untrusted);
 
 // Raise only what your application needs; the rest stays.
 var wider = XisfReadOptions.Untrusted with { MaxPixelCount = 500_000_000, MaxBlockSize = 1L << 30, MaxTotalDecodedBytes = 2L << 30 };
 ```
+<!-- /example -->
 
 | Option | `Untrusted` | Default |
 | --- | --- | --- |
@@ -205,10 +217,12 @@ The checksums are verified, as by default. With `Untrusted`, an image fits when 
 
 The options are checked when they are passed to `Open` or `Read`: a value out of its range, or options that contradict each other (`RequireValidSignature` without `VerifyChecksums`, a `MinKeySize` below 1024), throw an `ArgumentException` (or `ArgumentOutOfRangeException`) named `options`, before the file is touched.
 
+<!-- example: files-careful -->
 ```csharp
 var careful = new XisfReadOptions { MaxHeaderSize = 4 << 20, MaxBlockSize = 512 << 20, MaxPixelCount = 100_000_000 };
 using var file = XisfFile.Open(path, careful);
 ```
+<!-- /example -->
 
 ## Errors
 

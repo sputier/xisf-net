@@ -10,7 +10,7 @@ dotnet add package Eleris.XisfNet
 
 [`XisfFile.Open`](files.md#open-or-read) reads the XML header of a file and keeps the file open: the pixels are read only when you ask for them, so opening a file of several hundred megabytes is immediate.
 
-<!-- example: read -->
+<!-- example: start-read -->
 ```csharp
 using Eleris.XisfNet;
 
@@ -43,7 +43,7 @@ First pixel: R 0.0020205018, G 0.0047316183, B 0.00238647
 
 ## Write an image
 
-<!-- example: write -->
+<!-- example: start-write -->
 ```csharp
 using Eleris.XisfNet;
 

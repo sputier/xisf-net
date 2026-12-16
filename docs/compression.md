@@ -6,10 +6,12 @@ XISF data blocks can be compressed, with the codecs `zlib`, `lz4`, `lz4hc` and `
 
 Set `Compression` in the `XisfWriteOptions` of the save: it applies to the pixels of every image and to the blocks of the properties (vectors, matrices, long strings).
 
+<!-- example: compression-save -->
 ```csharp
 file.Save("m42.xisf", new XisfWriteOptions { Compression = XisfCompression.Zstd });          // zstd, byte shuffling, default level
 file.Save("m42.xisf", new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zlib, Level: 90) });
 ```
+<!-- /example -->
 
 A single image can differ from the file with `XisfImage.Compression`: `image.Compression = XisfCompression.None` stores this image uncompressed whatever the file does, and a codec set on an image applies even when the options of the file have none. The setting is a choice for writing; an image that was read does not carry the compression of the file it came from (its `DataBlock.Compression` tells how it was stored, with the same type: `image.Compression = image.DataBlock?.Compression` writes it the same way, at the default level of the codec, since a file does not record the level). Blocks of unknown elements (an ICC profile, a thumbnail...) are copied as they were read.
 

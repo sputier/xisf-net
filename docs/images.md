@@ -32,6 +32,7 @@ The type parameter of the methods that read pixels must be that type: reading a 
 
 The order of the samples you get is the one you ask for, whatever the order in the file. The first dimension varies fastest: the sample of pixel (x, y) of channel c is at `c * PixelCount + y * Width + x` in planar order, and at `(y * Width + x) * ChannelCount + c` in normal order.
 
+<!-- example: images-read -->
 ```csharp
 using var file = XisfFile.Open("m42.xisf");
 XisfImage image = file.Images[0];
@@ -47,42 +48,22 @@ image.CopyPixels<float>(buffer, XisfPixelStorage.Normal);
 // With asynchronous I/O and a cancellation token.
 float[] blue = await image.ReadChannelAsync<float>(2, token);
 ```
+<!-- /example -->
 
 For an image of a file opened with `Open`, uncompressed and attached, the pixels are read in chunks of 1 MiB directly into the result, and `ReadChannel` of a planar image reads only the bytes of that channel, unless the block has a checksum to verify (the whole block is then read once to check it). Compressed, inline and embedded blocks are decoded whole, within `MaxBlockSize`.
 
-### Several images, and only one of them
-
-A file can hold several images (`file.Images`; PixInsight writes an integration and its rejection maps in one). With `Open`, reading the pixels of one image reads nothing of the others: each block is read from its own position in the file.
-
-### Rows, for images too large for an array
-
-A .NET array or span holds at most 2 147 483 591 items. An image with more samples than that (a 50 000 x 50 000 mosaic of 8-bit samples has 2.5 billion) cannot be read with `ReadPixels`, nor even with `ReadChannel` when one channel has more: they throw an `InvalidOperationException`. Read it by rows instead. A row is a run of `Width` samples; `RowCount` is `PixelCount / Width` (for more than two dimensions, the rows of every plane follow each other).
-
-```csharp
-// The limit of samples is raised on purpose: the default (MaxPixelCount = 2 147 483 591) refuses such an image when the header is read.
-using var file = XisfFile.Open("mosaic.xisf", new XisfReadOptions { MaxPixelCount = 1L << 40 });
-XisfImage image = file.Images[0];
-
-var band = new byte[64 * image.Width];
-for (long row = 0; row < image.RowCount; row += 64)
-{
-    int rows = (int)Math.Min(64, image.RowCount - row);
-    image.CopyRows<byte>(channel: 0, firstRow: row, rowCount: rows, band);   // or ReadRows, CopyRowsAsync, ReadRowsAsync
-    Process(band.AsSpan(0, rows * image.Width));
-}
-```
-
-`CopyRows`, `ReadRows`, `CopyRowsAsync` and `ReadRowsAsync` read the rows of one channel, whatever the order of the samples in the file, with the byte order converted. From a file opened with `Open`, an attached, uncompressed block is read only where the rows are, in chunks of 1 MiB: the image is never in memory. The first read of a block that has a checksum reads the whole block once, in chunks, to verify it (a mismatch throws an `XisfChecksumException`); the reads that follow go straight to the rows. An inline or embedded block is held in memory already. A compressed block is decoded one *unit* at a time, within `MaxBlockSize`: a unit is a sub-block when the block is divided into several (the `subblocks` attribute) and not byte-shuffled, so a read decodes only the sub-blocks that cover the rows; otherwise the unit is the whole block. Byte shuffling (`+sh`) is applied to the whole block before it is divided, so one row needs a byte from every part of it: a shuffled block is always decoded whole. To read an image band by band without decoding the same unit for every band, the file keeps **one** decoded unit, and only once it is asked for twice in a row: a read of a few rows leaves nothing held, a run of bands decodes each unit twice at most (once when the collector has not run in between), whatever the number of bands. The unit kept is at most `MaxBlockSize` bytes, one per file whatever the number of images, and is freed when the file is disposed. When the first read of a block that has a checksum reads its stored bytes through to verify them, a mismatch is found whichever sub-blocks the rows are in. Positions and sizes are computed in 64 bits and checked before the first byte is read.
-
-`Read` loads whole blocks and so cannot load an image of more than 2 GB; use `Open` for it. `Save` copies such an image in chunks.
-
 The asynchronous methods of an image: `ReadPixelsAsync`, `CopyPixelsAsync`, `ReadChannelAsync`, `CopyChannelAsync`, `ReadRowsAsync`, `CopyRowsAsync`. Every one takes a `CancellationToken`, checked between two chunks.
+
+### Several images, and large ones
+
+With `Open`, reading the pixels of one image reads nothing of the others: each block is read from its own position in the file. An image with more samples than a .NET array holds is read by rows: see [Large images](large-images.md).
 
 ## Create an image
 
+<!-- example: images-create -->
 ```csharp
 // Two dimensions, samples in planar order.
-var image = XisfImage.Create<float>(pixels, width: 4144, height: 2822, channelCount: 3);
+var image = XisfImage.Create<float>(pixels, width: 640, height: 480, channelCount: 3);
 image.ColorSpace = XisfColorSpace.Rgb;
 
 // Any number of dimensions.
@@ -94,6 +75,7 @@ var rgb = XisfImage.Create<byte>(interleaved, dimensions: [640, 480], channelCou
 // New samples for an existing image: same geometry, any sample format.
 image.SetPixels<double>(newSamples);
 ```
+<!-- /example -->
 
 The samples are copied into the image. An image in memory holds at most 2 GB of samples; larger images are read from files opened with `Open`. Setting `PixelStorage` changes the order in which the image is written; the samples are reordered when the file is saved, also for an image read from a file.
 
@@ -128,6 +110,7 @@ An `Image` can carry six optional child elements. Each is a typed, immutable val
 | `IccProfile` | `ICCProfile` | `XisfIccProfile`: the bytes of the profile, in `Data` |
 | `Thumbnail` | `Thumbnail` | `XisfThumbnail`: a 2-D image of 8 or 16 bits per sample, gray or RGB with at most one alpha channel, `Width`, `Height`, `ChannelCount`, `ColorSpace`, `PixelStorage`, `Bounds` (read only from files that have them), `ReadPixels<T>()` |
 
+<!-- example: images-optional -->
 ```csharp
 using var file = XisfFile.Open("raw.xisf");
 XisfImage image = file.Images[0];
@@ -150,6 +133,7 @@ image.IccProfile = new XisfIccProfile(File.ReadAllBytes("profile.icc"));
 image.Thumbnail = XisfThumbnail.Create<byte>(rgbPlanes, width: 160, height: 120, channelCount: 3);   // RGB, planar
 file.Save("out.xisf");
 ```
+<!-- /example -->
 
 ### Values and what is refused
 
@@ -178,6 +162,7 @@ An optional element that this version cannot interpret is not interpreted: it st
 
 `FitsKeywords` holds the `FITSKeyword` elements of the image, in order. The value and the comment are kept as text, exactly as written: a string value keeps its single quotes, a number its digits. `UnquotedValue` gives the text of a string value. A save writes the names as section 11.6 wants them, without padding and in upper case, and the value of a `COMMENT` or `HISTORY` keyword empty: its text goes to the comment.
 
+<!-- example: images-fits -->
 ```csharp
 foreach (XisfFitsKeyword keyword in image.FitsKeywords)
     Console.WriteLine($"{keyword.Name} = {keyword.Value} / {keyword.Comment}");
@@ -185,3 +170,4 @@ foreach (XisfFitsKeyword keyword in image.FitsKeywords)
 image.FitsKeywords.Add(new XisfFitsKeyword("OBSERVER", "'A. Astronomer'", "who took the image"));
 string observer = image.FitsKeywords.First(k => k.Name == "OBSERVER").UnquotedValue;   // A. Astronomer
 ```
+<!-- /example -->
