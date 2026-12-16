@@ -19,10 +19,12 @@ public class HardeningTests
     }
 
     [Fact]
-    public void The_depth_limit_is_an_option()
+    public void The_depth_limit_is_an_option_and_nesting_up_to_it_is_accepted()
     {
+        // Image is at depth 1, A at 2, B at 3, C at 4.
         byte[] bytes = Raw.File("<Image geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">00<A><B><C/></B></A></Image>");
         Assert.Single(Raw.Read(bytes).Images);
+        Assert.Single(Raw.Read(bytes, new XisfReadOptions(MaxXmlDepth: 4)).Images);
         Assert.Equal("MaxXmlDepth", Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions(MaxXmlDepth: 3))).LimitName);
     }
 
