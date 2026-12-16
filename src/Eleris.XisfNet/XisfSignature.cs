@@ -190,7 +190,7 @@ public enum XisfSignatureKeySource
 /// <summary>What a trust validator is asked about: the key that checked the signature, and the certificates the file carries.</summary>
 public sealed class XisfSignatureSigner
 {
-    internal XisfSignatureSigner(AsymmetricAlgorithm publicKey, X509Certificate2? certificate, X509Certificate2Collection certificates)
+    internal XisfSignatureSigner(AsymmetricAlgorithm publicKey, X509Certificate2? certificate, IReadOnlyList<X509Certificate2> certificates)
     {
         PublicKey = publicKey;
         Certificate = certificate;
@@ -207,14 +207,19 @@ public sealed class XisfSignatureSigner
     public X509Certificate2? Certificate { get; }
 
     /// <summary>
-    /// All the certificates of <c>KeyInfo</c>, such as intermediate certificates to build a chain with. Disposed when the verification
-    /// returns: use them during the call only.
+    /// All the certificates of <c>KeyInfo</c>, such as intermediate certificates to build a chain with (add them to
+    /// <see cref="X509ChainPolicy.ExtraStore"/>). The list is read-only; the certificates are disposed when the verification returns: use
+    /// them during the call only.
     /// </summary>
-    public X509Certificate2Collection Certificates { get; }
+    public IReadOnlyList<X509Certificate2> Certificates { get; }
 }
 
-/// <summary>Options of <see cref="XisfFile.VerifySignature(XisfSignatureVerificationOptions?)"/>.</summary>
-public sealed class XisfSignatureVerificationOptions
+/// <summary>
+/// Options of <see cref="XisfFile.VerifySignature(XisfSignatureVerificationOptions?)"/> and of <see cref="XisfReadOptions.SignatureVerification"/>.
+/// Set them with an object initializer, or derive them from <see cref="Default"/> with a <c>with</c> expression. They are checked when
+/// they are passed to a method: a value out of its range throws an <see cref="ArgumentException"/> named <c>options</c>.
+/// </summary>
+public sealed record XisfSignatureVerificationOptions
 {
     /// <summary>The default options: no key, no trust validator, SHA-1 refused.</summary>
     public static XisfSignatureVerificationOptions Default { get; } = new();
@@ -304,9 +309,11 @@ public sealed class XisfSignatureVerificationResult
 
 /// <summary>
 /// Signs the header of a file on save (<see cref="XisfWriteOptions.Signing"/>), with a detached XML signature after the root element, as
-/// XISF 1.0 specifies.
+/// XISF 1.0 specifies. The key or certificate is given to a constructor; the other settings are set with an object initializer or a
+/// <c>with</c> expression. They are checked when the options are passed to a save: a setting that cannot sign throws an
+/// <see cref="ArgumentException"/> named <c>options</c>.
 /// </summary>
-public sealed class XisfSigningOptions
+public sealed record XisfSigningOptions
 {
     /// <summary>Signs with a private key alone; its public key is written in a <c>KeyValue</c>. The key stays yours.</summary>
     /// <param name="privateKey">An <see cref="RSA"/> key (at least 2048 bits) or an <see cref="ECDsa"/> key on P-256, P-384 or P-521.</param>

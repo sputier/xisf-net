@@ -202,7 +202,7 @@ public class CompressedRowsTests
             Assert.Throws<XisfChecksumException>(() => file.Images[0].ReadRows<ushort>(0, 0, 1));
             Assert.Throws<XisfChecksumException>(() => file.Images[0].ReadRows<ushort>(0, 0, 1));
         }
-        using var unchecked_ = XisfFile.Open(new MemoryStream(bad), new XisfReadOptions(VerifyChecksums: false));
+        using var unchecked_ = XisfFile.Open(new MemoryStream(bad), new XisfReadOptions { VerifyChecksums = false });
         // Damaged data with no checksum: an error of the codec or other samples, never a crash.
         try { unchecked_.Images[0].ReadRows<ushort>(0, 0, 1); }
         catch (XisfException) { }

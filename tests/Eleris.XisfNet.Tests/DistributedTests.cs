@@ -92,7 +92,7 @@ public class DistributedTests
     {
         using var folder = new TempFolder();
         string header = folder.File("m42.xish");
-        Sample().SaveDistributed(header, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+        Sample().SaveDistributed(header, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 
         Assert.Equal(new[] { "m42.xisb", "m42.xish" }, Directory.GetFiles(folder.Path).Select(Path.GetFileName).Order().ToArray());
         byte[] xish = File.ReadAllBytes(header);
@@ -143,7 +143,7 @@ public class DistributedTests
     public async Task A_unit_is_written_and_read_asynchronously()
     {
         using var folder = new TempFolder();
-        await Sample().SaveDistributedAsync(folder.File("a.xish"), new XisfWriteOptions(BlockAlignment: 1, MaxInlineBlockSize: 0));
+        await Sample().SaveDistributedAsync(folder.File("a.xish"), new XisfWriteOptions { BlockAlignment = 1, MaxInlineBlockSize = 0 });
         using (var opened = await XisfFile.OpenAsync(folder.File("a.xish")))
         {
             Assert.Equal(Samples, await opened.Images[0].ReadPixelsAsync<ushort>());
@@ -170,7 +170,7 @@ public class DistributedTests
         // The second image overrides the compression of the file: stored as it is.
         file.Images[1].Compression = XisfCompression.None;
         // Nothing inline: well compressed, the pixels would fit in the header.
-        var options = new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1, MaxInlineBlockSize: 0, Compression: new XisfCompression(codec, Shuffle: shuffle));
+        var options = new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, MaxInlineBlockSize = 0, Compression = new XisfCompression(codec, Shuffle: shuffle) };
         await file.SaveDistributedAsync(folder.File("z.xish"), options);
 
         var root = XDocument.Parse(Raw.HeaderOf(File.ReadAllBytes(folder.File("z.xish")))).Root!;
@@ -542,7 +542,7 @@ public class DistributedTests
     {
         var resolver = new Resolver(new Dictionary<string, byte[]> { ["https://example.com/raw.bin"] = new byte[5000] }, seekable: false);
         using var file = XisfFile.Open(new MemoryStream(Header(Image("url(https://example.com/raw.bin)"))),
-            new XisfReadOptions(MaxInputBytes: 1000) { UrlResolver = resolver.Resolve });
+            new XisfReadOptions { MaxInputBytes = 1000, UrlResolver = resolver.Resolve });
         Assert.Equal("MaxInputBytes", Assert.Throws<XisfLimitExceededException>(() => file.Images[0].ReadPixels<ushort>()).LimitName);
     }
 
@@ -655,9 +655,9 @@ public class DistributedTests
             "<Property id=\"A\" type=\"UI8Vector\" length=\"3000\" location=\"path(d.xisb):1\"/>"
             + "<Property id=\"B\" type=\"UI8Vector\" length=\"3000\" location=\"path(d.xisb):2\"/>"));
         Assert.Equal("MaxTotalDecodedBytes",
-            Assert.Throws<XisfLimitExceededException>(() => XisfFile.Open(folder.File("u.xish"), new XisfReadOptions(MaxTotalDecodedBytes: 5000))).LimitName);
+            Assert.Throws<XisfLimitExceededException>(() => XisfFile.Open(folder.File("u.xish"), new XisfReadOptions { MaxTotalDecodedBytes = 5000 })).LimitName);
         Assert.Equal("MaxBlockSize",
-            Assert.Throws<XisfLimitExceededException>(() => XisfFile.Open(folder.File("u.xish"), new XisfReadOptions(MaxBlockSize: 2000))).LimitName);
+            Assert.Throws<XisfLimitExceededException>(() => XisfFile.Open(folder.File("u.xish"), new XisfReadOptions { MaxBlockSize = 2000 })).LimitName);
     }
 
     // ---- Paths that leave the directory of the header ----
@@ -866,7 +866,7 @@ public class DistributedTests
         unreadable.Close();
         var tooBig = new ResourceStream(new byte[5000], seekable: false);
         var given = new Queue<Stream>([unreadable, tooBig]);
-        var options = new XisfReadOptions(MaxInputBytes: 1000) { UrlResolver = (_, _) => ValueTask.FromResult(given.Dequeue()) };
+        var options = new XisfReadOptions { MaxInputBytes = 1000, UrlResolver = (_, _) => ValueTask.FromResult(given.Dequeue()) };
         using var file = XisfFile.Open(new MemoryStream(Header(Image("url(https://example.com/a)") + Image("url(https://example.com/b)"))), options);
         Assert.Throws<XisfExternalBlockException>(() => file.Images[0].ReadPixels<ushort>());
         Assert.Throws<XisfLimitExceededException>(() => file.Images[1].ReadPixels<ushort>());

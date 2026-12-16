@@ -30,7 +30,7 @@ rgb.ColorSpace = XisfColorSpace.Rgb;
 rgb.FitsKeywords.Add(new XisfFitsKeyword("OBJECT", "'M42'"));
 var output = new XisfFile();
 output.Images.Add(rgb);
-output.Save("m42.xisf", new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+output.Save("m42.xisf", new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 ```
 
 ## Documentation

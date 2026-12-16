@@ -60,7 +60,7 @@ A .NET array or span holds at most 2 147 483 591 items. An image with more sampl
 
 ```csharp
 // The limit of samples is raised on purpose: the default (MaxPixelCount = 2 147 483 591) refuses such an image when the header is read.
-using var file = XisfFile.Open("mosaic.xisf", new XisfReadOptions(MaxPixelCount: 1L << 40));
+using var file = XisfFile.Open("mosaic.xisf", new XisfReadOptions { MaxPixelCount = 1L << 40 });
 XisfImage image = file.Images[0];
 
 var band = new byte[64 * image.Width];

@@ -91,7 +91,7 @@ public class FuzzRegressionTests
         using var file = Raw.Read(bytes);
         Assert.Single(file.Images[0].UnknownElements);
 
-        byte[] saved = Raw.Save(file, new XisfWriteOptions(MaxInlineBlockSize: 256));
+        byte[] saved = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 256 });
         Assert.Contains("location=\"embedded\"", Raw.HeaderOf(saved));
         using var again = Raw.Read(saved);
         Assert.Equal(pixels, again.Images[0].ReadPixels<byte>());
@@ -127,7 +127,7 @@ public class FuzzRegressionTests
         Assert.Equal(8, file.Images[0].IccProfile!.Length);
         Assert.Single(file.Images[0].UnknownElements);
 
-        file.SaveDistributed(folder.File("unit.xish"), new XisfWriteOptions(MaxInlineBlockSize: 0));
+        file.SaveDistributed(folder.File("unit.xish"), new XisfWriteOptions { MaxInlineBlockSize = 0 });
         using var again = XisfFile.Read(folder.File("unit.xish"));
         Assert.Null(again.Images[0].IccProfile);
         Assert.Equal(2, again.Images[0].UnknownElements.Count);
@@ -148,7 +148,7 @@ public class FuzzRegressionTests
         byte[] bytes = Raw.Header(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?><xisf version=\"1.0\"><Image geometry=\"5:5:1\" sampleFormat=\"UInt8\" location=\"attachment:512:25\"><Data/></Image></xisf>",
             (512, new byte[25]));
-        using var again = Raw.RoundTrip(Raw.Read(bytes), new XisfWriteOptions(MaxInlineBlockSize: 256));
+        using var again = Raw.RoundTrip(Raw.Read(bytes), new XisfWriteOptions { MaxInlineBlockSize = 256 });
         Assert.Equal(new byte[25], again.Images[0].ReadPixels<byte>());
     }
 
@@ -198,7 +198,7 @@ public class FuzzRegressionTests
         using var folder = new TempFolder();
         using var file = new XisfFile();
         file.Images.Add(XisfImage.Create<float>(new float[4], 2, 2));
-        file.SaveDistributed(folder.File("unit.xish"), new XisfWriteOptions(MaxInlineBlockSize: 0));
+        file.SaveDistributed(folder.File("unit.xish"), new XisfWriteOptions { MaxInlineBlockSize = 0 });
         string header = File.ReadAllText(folder.File("unit.xish")).Replace("geometry=\"2:2:1\"", "geometry=\"65536:4:1316:4\"");
         File.WriteAllText(folder.File("unit.xish"), header);
         using var opened = XisfFile.Open(folder.File("unit.xish"));
@@ -225,7 +225,7 @@ public class FuzzRegressionTests
         byte[] bytes = Raw.File(
             "<Image geometry=\"1:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">07"
             + $"<x:Extra xmlns:x=\"urn:x\"><x:Part location=\"attachment:4096:{block.Length}\"/></x:Extra></Image>", (4096, block));
-        using var again = Raw.RoundTrip(Raw.Read(bytes), new XisfWriteOptions(MaxInlineBlockSize: 0));
+        using var again = Raw.RoundTrip(Raw.Read(bytes), new XisfWriteOptions { MaxInlineBlockSize = 0 });
         var part = Assert.Single(again.Images[0].UnknownElements).Elements().Single();
         string[] location = ((string)part.Attribute("location")!).Split(':');
         Assert.Equal("attachment", location[0]);

@@ -66,7 +66,7 @@ public class SignatureWritingTests
     public void A_certificate_is_written_and_given_back()
     {
         using var certificate = MakeCertificate();
-        byte[] bytes = Raw.Save(Sample(), new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha512) { Signing = new XisfSigningOptions(certificate) });
+        byte[] bytes = Raw.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha512, Signing = new XisfSigningOptions(certificate) });
         using var file = Raw.Read(bytes);
         Assert.Equal(1, file.Signature!.CertificateCount);
         var result = file.VerifySignature(new XisfSignatureVerificationOptions
@@ -126,7 +126,7 @@ public class SignatureWritingTests
         using var small = RSA.Create(1024);
         RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(small) }));
         using var rsa = RSA.Create(2048);
-        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1) { Signing = new XisfSigningOptions(rsa) }));
+        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, Signing = new XisfSigningOptions(rsa) }));
         RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { HashAlgorithm = HashAlgorithmName.SHA1 } }));
         RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { HashAlgorithm = HashAlgorithmName.MD5 } }));
         RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { RootId = "a:b" } }));

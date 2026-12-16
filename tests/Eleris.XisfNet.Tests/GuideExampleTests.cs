@@ -24,7 +24,7 @@ public class GuideExampleTests
 
         var created = new XisfFile();
         created.Images.Add(image);
-        created.Save(path, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+        created.Save(path, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 
         // Read an image
         using var file = XisfFile.Open(path);

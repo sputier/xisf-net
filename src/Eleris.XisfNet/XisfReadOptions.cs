@@ -3,34 +3,58 @@ namespace Eleris.XisfNet;
 /// <summary>
 /// Options of <see cref="XisfFile.Open(string, XisfReadOptions?, CancellationToken)"/>, <see cref="XisfFile.Read(string, XisfReadOptions?, CancellationToken)"/> and their
 /// overloads. The limits protect a program that reads files it does not control: every size announced by a file is checked against them
-/// before anything is allocated for it.
+/// before anything is allocated for it. Set them with an object initializer, or derive them from <see cref="Default"/> or
+/// <see cref="Untrusted"/> with a <c>with</c> expression. They are checked when they are passed to a method: a value out of its range
+/// throws an <see cref="ArgumentException"/> named <c>options</c>.
 /// </summary>
-/// <param name="MaxHeaderSize">The largest XML header, in bytes. The default is 16 MiB; the header of a PixInsight file with a long
-/// processing history is about 1 MiB.</param>
-/// <param name="MaxBlockSize">The largest data block that is held in memory at once, in bytes: an inline or embedded block, a compressed
-/// block, the uncompressed size of a compressed block, a property value, and every block loaded by <c>Read</c>. The default is
-/// <see cref="Array.MaxLength"/>, the size of the largest .NET array. The pixels of an uncompressed image attached to a file opened with
-/// <c>Open</c> are read in chunks and are not bound by it.</param>
-/// <param name="MaxPixelCount">The largest number of samples (pixels times channels) of an image. An image that declares more is refused
-/// when the file is read. The default is <see cref="Array.MaxLength"/>, the length of the largest array that <c>ReadPixels</c> can return.</param>
-/// <param name="MaxInputBytes">The most bytes taken from a stream that cannot seek, which <c>Read(Stream)</c> copies into memory. The
-/// default is <see cref="Array.MaxLength"/>.</param>
-/// <param name="MaxTotalDecodedBytes">The most bytes that the blocks of one file may hold in memory together: the values of the properties,
-/// and every block that <c>Read</c> loads (with the compressed bytes of a compressed block). The default is 4 GiB. Reading the pixels of
-/// a file opened with <c>Open</c> is bound by <paramref name="MaxBlockSize"/> per call, not by this total; the file also keeps the last unit it decoded to read rows, at most <paramref name="MaxBlockSize"/> bytes, until it is disposed.</param>
-/// <param name="MaxXmlDepth">The deepest nesting of elements accepted in the XML header, refused as soon as the parser reaches it. XISF headers use
-/// 4 or 5 levels; the default is 256.</param>
-/// <param name="VerifyChecksums">Whether the <c>checksum</c> attribute of a data block is checked when the block is read. A mismatch throws
-/// an <see cref="XisfChecksumException"/>. The default is <c>true</c>.</param>
-public sealed record XisfReadOptions(
-    int MaxHeaderSize = 16 * 1024 * 1024,
-    long MaxBlockSize = 2_147_483_591L,
-    long MaxPixelCount = 2_147_483_591L,
-    long MaxInputBytes = 2_147_483_591L,
-    bool VerifyChecksums = true,
-    long MaxTotalDecodedBytes = 4L * 1024 * 1024 * 1024,
-    int MaxXmlDepth = 256)
+public sealed record XisfReadOptions
 {
+    /// <summary>
+    /// The largest XML header, in bytes. The default is 16 MiB; the header of a PixInsight file with a long processing history is about
+    /// 1 MiB.
+    /// </summary>
+    public int MaxHeaderSize { get; init; } = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// The largest data block that is held in memory at once, in bytes: an inline or embedded block, a compressed block, the uncompressed
+    /// size of a compressed block, a property value, and every block loaded by <c>Read</c>. The default is <see cref="Array.MaxLength"/>,
+    /// the size of the largest .NET array. The pixels of an uncompressed image attached to a file opened with <c>Open</c> are read in
+    /// chunks and are not bound by it.
+    /// </summary>
+    public long MaxBlockSize { get; init; } = 2_147_483_591L;
+
+    /// <summary>
+    /// The largest number of samples (pixels times channels) of an image. An image that declares more is refused when the file is read.
+    /// The default is <see cref="Array.MaxLength"/>, the length of the largest array that <c>ReadPixels</c> can return.
+    /// </summary>
+    public long MaxPixelCount { get; init; } = 2_147_483_591L;
+
+    /// <summary>
+    /// The most bytes taken from a stream that cannot seek, which <c>Read(Stream)</c> copies into memory. The default is
+    /// <see cref="Array.MaxLength"/>.
+    /// </summary>
+    public long MaxInputBytes { get; init; } = 2_147_483_591L;
+
+    /// <summary>
+    /// Whether the <c>checksum</c> attribute of a data block is checked when the block is read. A mismatch throws an
+    /// <see cref="XisfChecksumException"/>. The default is <c>true</c>.
+    /// </summary>
+    public bool VerifyChecksums { get; init; } = true;
+
+    /// <summary>
+    /// The most bytes that the blocks of one file may hold in memory together: the values of the properties, and every block that
+    /// <c>Read</c> loads (with the compressed bytes of a compressed block). The default is 4 GiB. Reading the pixels of a file opened with
+    /// <c>Open</c> is bound by <see cref="MaxBlockSize"/> per call, not by this total; the file also keeps the last unit it decoded to
+    /// read rows, at most <see cref="MaxBlockSize"/> bytes, until it is disposed.
+    /// </summary>
+    public long MaxTotalDecodedBytes { get; init; } = 4L * 1024 * 1024 * 1024;
+
+    /// <summary>
+    /// The deepest nesting of elements accepted in the XML header, refused as soon as the parser reaches it. XISF headers use 4 or 5
+    /// levels; the default is 256.
+    /// </summary>
+    public int MaxXmlDepth { get; init; } = 256;
+
     /// <summary>The default options.</summary>
     public static XisfReadOptions Default { get; } = new();
 
@@ -48,14 +72,14 @@ public sealed record XisfReadOptions(
     /// application needs, <c>XisfReadOptions.Untrusted with { MaxPixelCount = 500_000_000 }</c>. The signature, the URL resolver and the
     /// allowed directories are not set: reading a distributed unit still refuses what leaves its directory.
     /// </summary>
-    public static XisfReadOptions Untrusted { get; } = new(
-        MaxHeaderSize: 4 * 1024 * 1024,
-        MaxBlockSize: 256L * 1024 * 1024,
-        MaxPixelCount: 128L * 1024 * 1024,
-        MaxInputBytes: 256L * 1024 * 1024,
-        MaxTotalDecodedBytes: 512L * 1024 * 1024,
-        MaxXmlDepth: 32)
+    public static XisfReadOptions Untrusted { get; } = new()
     {
+        MaxHeaderSize = 4 * 1024 * 1024,
+        MaxBlockSize = 256L * 1024 * 1024,
+        MaxPixelCount = 128L * 1024 * 1024,
+        MaxInputBytes = 256L * 1024 * 1024,
+        MaxTotalDecodedBytes = 512L * 1024 * 1024,
+        MaxXmlDepth = 32,
         MaxBlockIndexElements = 4096,
         MaxExternalResources = 16,
         MaxReferenceExpansion = 4L * 1024 * 1024,

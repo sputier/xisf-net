@@ -62,7 +62,7 @@ var file = new XisfFile();
 file.Images.Add(image);
 
 using var stream = new MemoryStream();
-file.Save(stream, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+file.Save(stream, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 stream.Position = 0;
 using var read = XisfFile.Read(stream);
 var back = read.Images[0];

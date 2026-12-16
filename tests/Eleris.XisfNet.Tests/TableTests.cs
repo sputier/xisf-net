@@ -58,8 +58,7 @@ public class TableTests
         file.Properties.Set(new XisfProperty("Catalog", table, "a comment"));
         image.Properties.Set("Before", 1).Set("Catalog", table).Set("After", "x");
 
-        var options = new XisfWriteOptions(MaxInlineBlockSize: inline, Checksum: XisfChecksumAlgorithm.Sha256,
-            Compression: compress ? new XisfCompression(XisfCompressionCodec.Lz4HC, Shuffle: true) : null);
+        var options = new XisfWriteOptions { MaxInlineBlockSize = inline, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, Compression = compress ? new XisfCompression(XisfCompressionCodec.Lz4HC, Shuffle: true) : null };
         using var read = Raw.RoundTrip(file, options);
         var property = read.Properties.Find("Catalog")!;
         Assert.Equal(XisfPropertyType.Table, property.Type);
@@ -168,8 +167,7 @@ public class TableTests
         var image = XisfImage.Create<byte>(new byte[1], 1, 1);
         image.Properties.Set("obsvar_2016", table);
         file.Images.Add(image);
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions(MaxInlineBlockSize: 0, Checksum: XisfChecksumAlgorithm.Sha1,
-            Compression: new XisfCompression(XisfCompressionCodec.Lz4HC)));
+        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, Compression = new XisfCompression(XisfCompressionCodec.Lz4HC) });
         var cell = XDocument.Parse(Raw.HeaderOf(bytes)).Descendants(Ns + "Cell").First(c => c.Attribute("length") is not null);
         Assert.StartsWith("attachment:", (string?)cell.Attribute("location"));
         Assert.StartsWith("lz4hc:5000", (string?)cell.Attribute("compression"));
@@ -318,9 +316,9 @@ public class TableTests
         var table = new XisfTable(new XisfTableStructure(new XisfTableField("v", XisfPropertyType.UI8Vector)));
         for (int i = 0; i < 4; i++) table.AddRow(new byte[10000]);
         file.Properties.Set("T", table);
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions(MaxInlineBlockSize: 0));
-        Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions(MaxTotalDecodedBytes: 30000)));
-        Assert.Equal(4, Raw.Read(bytes, new XisfReadOptions(MaxTotalDecodedBytes: 50000)).Properties.Get<XisfTable>("T").RowCount);
+        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 });
+        Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions { MaxTotalDecodedBytes = 30000 }));
+        Assert.Equal(4, Raw.Read(bytes, new XisfReadOptions { MaxTotalDecodedBytes = 50000 }).Properties.Get<XisfTable>("T").RowCount);
     }
 
     [Fact]

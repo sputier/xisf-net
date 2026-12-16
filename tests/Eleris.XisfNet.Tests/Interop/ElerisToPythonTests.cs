@@ -55,7 +55,7 @@ public class ElerisToPythonTests
                     if (expectedCodec is not null) Assert.True((expectedCodec == "" ? null : expectedCodec) == codec, $"{name}: the codec is {codec ?? "none"}, expected {(expectedCodec == "" ? "none" : expectedCodec)}.");
                     images[i]["codec"] = codec;
                     images[i]["subblocks"] = block.Subblocks is not null;
-                    images[i]["checksum"] = ChecksumName(options.Checksum);
+                    images[i]["checksum"] = ChecksumName(options.ChecksumAlgorithm);
                 }
                 if (damage)
                 {
@@ -127,7 +127,7 @@ public class ElerisToPythonTests
                         var file = new XisfFile();
                         string name = $"{label}_{format}_{storage}_inline{inline}.xisf";
                         var image = AddFormat(cases, file, name, format, dimensions, channels, storage);
-                        cases.Save(name, file, new XisfWriteOptions(MaxInlineBlockSize: inline), [image], expectedCodec: "");
+                        cases.Save(name, file, new XisfWriteOptions { MaxInlineBlockSize = inline }, [image], expectedCodec: "");
                     }
         cases.Run();
     }
@@ -146,7 +146,7 @@ public class ElerisToPythonTests
             cases.Image<double>(file, "multi.xisf", [16, 16], 4, XisfPixelStorage.Normal, id: "four", configure: i => i.Compression = XisfCompression.Lz4HC),
             cases.Image<uint>(file, "multi.xisf", [64, 64], 1, id: "wide", configure: i => i.Compression = XisfCompression.None),
         };
-        cases.Save("multi.xisf", file, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize: 0), images);
+        cases.Save("multi.xisf", file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize = 0 }, images);
         cases.Run();
     }
 
@@ -185,7 +185,7 @@ public class ElerisToPythonTests
                 var file = new XisfFile();
                 string name = $"{codec}_{shuffle}_{level}_{format}_{storage}.xisf";
                 var image = AddFormat(cases, file, name, format, [61, 47], 3, storage);
-                var options = new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1, MaxInlineBlockSize: 0, Compression: new XisfCompression(codec, level, shuffle));
+                var options = new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, MaxInlineBlockSize = 0, Compression = new XisfCompression(codec, level, shuffle) };
                 cases.Save(name, file, options, [image], expectedCodec: CodecName(codec, shuffle, format));
             }
         cases.Run();
@@ -202,10 +202,7 @@ public class ElerisToPythonTests
             var file = new XisfFile();
             string name = $"blocks_{codec}_{shuffle}_{level}_{format}.xisf";
             var image = AddFormat(cases, file, name, format, [61, 47], 3, XisfPixelStorage.Planar);
-            var options = new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha512, MaxInlineBlockSize: 0, Compression: new XisfCompression(codec, level, shuffle))
-            {
-                MaxSubblockSize = 1001,
-            };
+            var options = new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha512, MaxInlineBlockSize = 0, Compression = new XisfCompression(codec, level, shuffle), MaxSubblockSize = 1001 };
             cases.Save(name, file, options, [image], expectedCodec: CodecName(codec, shuffle, format));
         }
         cases.Run();
@@ -221,7 +218,7 @@ public class ElerisToPythonTests
             var file = new XisfFile();
             string name = $"noise_{codec.Codec}.xisf";
             var image = cases.Image(file, name, [64, 64], 1, planar: InteropData.Noise(4096, 5));
-            cases.Save(name, file, new XisfWriteOptions(MaxInlineBlockSize: 0, Compression: codec), [image], expectedCodec: "");
+            cases.Save(name, file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = codec }, [image], expectedCodec: "");
 
             // Sub-blocks: a block of noise followed by blocks that shrink.
             var mixed = new byte[8192];
@@ -230,7 +227,7 @@ public class ElerisToPythonTests
             file = new XisfFile();
             name = $"mixed_{codec.Codec}.xisf";
             image = cases.Image(file, name, [64, 128], 1, planar: mixed);
-            cases.Save(name, file, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize: 0, Compression: codec) { MaxSubblockSize = 1024 },
+            cases.Save(name, file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize = 0, Compression = codec, MaxSubblockSize = 1024 },
                 [image]);
         }
         cases.Run();
@@ -252,14 +249,14 @@ public class ElerisToPythonTests
                     var file = new XisfFile();
                     string name = $"checksum_{algorithm}_{compression.Codec}_{(damage ? "damaged" : "intact")}.xisf";
                     var image = cases.Image<ushort>(file, name, [50, 40], 1);
-                    var options = new XisfWriteOptions(Checksum: algorithm, MaxInlineBlockSize: 0, Compression: compression);
+                    var options = new XisfWriteOptions { ChecksumAlgorithm = algorithm, MaxInlineBlockSize = 0, Compression = compression };
                     cases.Save(name, file, options, [image], damage: damage);
                 }
         // The blocks of the properties have their checksum too.
         var withProperties = new XisfFile();
         var propertyImage = cases.Image<byte>(withProperties, "checksum_properties.xisf", [8, 8], 1);
         withProperties.Metadata.Set("T:Big", Enumerable.Range(0, 3000).Select(i => (double)i).ToArray());
-        cases.Save("checksum_properties.xisf", withProperties, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha3_512), [propertyImage],
+        cases.Save("checksum_properties.xisf", withProperties, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha3_512 }, [propertyImage],
             new JsonObject { ["T:Big"] = InteropData.PropertyExpectation(XisfPropertyType.F64Vector, Enumerable.Range(0, 3000).Select(i => (double)i).ToArray()) });
         cases.Run();
     }
@@ -299,8 +296,7 @@ public class ElerisToPythonTests
         AddProperties(file.Properties, new JsonObject(), properties.Take(5));
         metadataExpected["XISF:CreatorApplication"] = new JsonObject { ["type"] = "String", ["text"] = "interop test" };
         image["properties"] = imageExpected;
-        var options = new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize: maxInline, CreatorApplication: "interop test",
-            Compression: codec == XisfCompressionCodec.None ? null : new XisfCompression(codec, null, true));
+        var options = new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize = maxInline, CreatorApplication = "interop test", Compression = codec == XisfCompressionCodec.None ? null : new XisfCompression(codec, null, true) };
         cases.Save("properties.xisf", file, options, [image], metadataExpected);
         cases.Run();
     }

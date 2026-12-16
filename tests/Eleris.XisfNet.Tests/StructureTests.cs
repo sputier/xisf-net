@@ -65,7 +65,7 @@ public class StructureTests
         var e = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes));
         Assert.Equal("MaxHeaderSize", e.LimitName);
 
-        var small = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(Raw.File(GrayImage), new XisfReadOptions(MaxHeaderSize: 50)));
+        var small = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(Raw.File(GrayImage), new XisfReadOptions { MaxHeaderSize = 50 }));
         Assert.Equal("MaxHeaderSize", small.LimitName);
     }
 
@@ -173,7 +173,7 @@ public class StructureTests
         using var forwardAsync = await XisfFile.ReadAsync(new ForwardOnlyStream(new MemoryStream(bytes)));
         Assert.Equal(5000, forwardAsync.Images[0].ReadPixels<float>().Length);
 
-        var e = Assert.Throws<XisfLimitExceededException>(() => XisfFile.Read(new ForwardOnlyStream(new MemoryStream(bytes)), new XisfReadOptions(MaxInputBytes: 1000)));
+        var e = Assert.Throws<XisfLimitExceededException>(() => XisfFile.Read(new ForwardOnlyStream(new MemoryStream(bytes)), new XisfReadOptions { MaxInputBytes = 1000 }));
         Assert.Equal("MaxInputBytes", e.LimitName);
         Assert.Throws<ArgumentException>(() => XisfFile.Open(new ForwardOnlyStream(new MemoryStream(bytes))));
     }
@@ -183,7 +183,7 @@ public class StructureTests
     {
         var created = new XisfFile();
         created.Images.Add(XisfImage.Create<byte>(new byte[] { 9, 8, 7 }, 3, 1));
-        byte[] bytes = Raw.Save(created, new XisfWriteOptions(MaxInlineBlockSize: 0));
+        byte[] bytes = Raw.Save(created, new XisfWriteOptions { MaxInlineBlockSize = 0 });
         var stream = new MemoryStream();
         stream.Write(new byte[100]);
         stream.Write(bytes);
@@ -197,10 +197,10 @@ public class StructureTests
     public void Read_options_that_no_file_could_satisfy_are_refused()
     {
         byte[] bytes = Raw.File(GrayImage);
-        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Read(bytes, new XisfReadOptions(MaxHeaderSize: 0)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Read(bytes, new XisfReadOptions(MaxBlockSize: -1)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Read(bytes, new XisfReadOptions(MaxPixelCount: 0)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Read(bytes, new XisfReadOptions(MaxInputBytes: -1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Read(bytes, new XisfReadOptions { MaxHeaderSize = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Read(bytes, new XisfReadOptions { MaxBlockSize = -1 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Read(bytes, new XisfReadOptions { MaxPixelCount = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Read(bytes, new XisfReadOptions { MaxInputBytes = -1 }));
     }
 
     [Fact]
@@ -212,7 +212,7 @@ public class StructureTests
         image.Properties.Set("A:Vector", new double[] { 1, 2, 3 }).Set("A:Text", "text");
         image.FitsKeywords.Add(new XisfFitsKeyword("OBJECT", "'M42'"));
         created.Images.Add(image);
-        byte[] bytes = Raw.Save(created, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1, MaxInlineBlockSize: 16));
+        byte[] bytes = Raw.Save(created, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, MaxInlineBlockSize = 16 });
 
         var random = new Random(1234);
         for (int round = 0; round < 400; round++)

@@ -82,7 +82,7 @@ public class PropertyTests
 
         foreach (int inline in new[] { 0, 3072 })
         {
-            using var read = Raw.RoundTrip(file, new XisfWriteOptions(MaxInlineBlockSize: inline, Checksum: XisfChecksumAlgorithm.Sha1));
+            using var read = Raw.RoundTrip(file, new XisfWriteOptions { MaxInlineBlockSize = inline, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
             foreach (var collection in new[] { read.Properties, read.Metadata, read.Images[0].Properties })
             {
                 var property = collection.Find("Test:Value")!;
@@ -261,7 +261,7 @@ public class PropertyTests
         Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, file.Properties.Get<byte[]>("Q:Bytes"));
         Assert.Equal("some text", file.Properties.Get<string>("Q:Text"));
 
-        using var read = Raw.RoundTrip(file, new XisfWriteOptions(MaxInlineBlockSize: 0));
+        using var read = Raw.RoundTrip(file, new XisfWriteOptions { MaxInlineBlockSize = 0 });
         Assert.Equal("Float256", read.Properties.Find("Q:Quad")!.TypeName);
         Assert.Equal("c", read.Properties.Find("Q:Quad")!.Comment);
         Assert.Equal("1.5", read.Properties.Get<string>("Q:Quad"));

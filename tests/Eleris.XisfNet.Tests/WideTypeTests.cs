@@ -305,7 +305,7 @@ public class WideTypeTests
         var values = Enumerable.Range(0, 1000).Select(i => (XisfFloat128)(i * 0.5)).ToArray();
         file.Properties.Set("A:Values", values);
         file.Properties.Set("A:Complex", values.Select(v => new XisfComplex128(v, v)).ToArray());
-        using var read = Raw.RoundTrip(file, new XisfWriteOptions(MaxInlineBlockSize: 0, Compression: new XisfCompression(XisfCompressionCodec.Zstd, Shuffle: true)));
+        using var read = Raw.RoundTrip(file, new XisfWriteOptions { MaxInlineBlockSize = 0, Compression = new XisfCompression(XisfCompressionCodec.Zstd, Shuffle: true) });
         Assert.Equal(values, read.Properties.Get<XisfFloat128[]>("A:Values"));
         Assert.Equal(1000, read.Properties.Get<XisfComplex128[]>("A:Complex").Length);
         Assert.NotNull(read.Properties.Find("A:Values")!.DataBlock!.Compression);

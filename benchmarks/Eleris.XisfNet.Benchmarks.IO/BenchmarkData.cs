@@ -74,7 +74,7 @@ public static class BenchmarkData
     };
 
     public static XisfWriteOptions WriteOptions(Codec codec, bool checksum) =>
-        new(Checksum: checksum ? XisfChecksumAlgorithm.Sha1 : XisfChecksumAlgorithm.None, Compression: Compression(codec));
+        new() { ChecksumAlgorithm = checksum ? XisfChecksumAlgorithm.Sha1 : XisfChecksumAlgorithm.None, Compression = Compression(codec) };
 
     /// <summary>The path of a synthetic file, written the first time it is asked for.</summary>
     public static string SyntheticFile(DataSet set, Codec codec, bool checksum)

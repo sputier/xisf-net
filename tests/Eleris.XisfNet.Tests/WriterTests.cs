@@ -24,7 +24,7 @@ public class WriterTests
     [Fact]
     public void The_layout_follows_the_specification()
     {
-        byte[] bytes = Raw.Save(Sample(), new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1));
+        byte[] bytes = Raw.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
         Assert.Equal("XISF0100"u8.ToArray(), bytes[..8]);
         uint length = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(8));
         Assert.Equal(0u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(12)));
@@ -54,7 +54,7 @@ public class WriterTests
     public void The_metadata_says_who_wrote_the_file_and_how()
     {
         var before = DateTimeOffset.UtcNow.AddSeconds(-1);
-        using var read = Raw.RoundTrip(Sample(), new XisfWriteOptions(BlockAlignment: 16, MaxInlineBlockSize: 100, CreatorApplication: "Test 1.0"));
+        using var read = Raw.RoundTrip(Sample(), new XisfWriteOptions { BlockAlignment = 16, MaxInlineBlockSize = 100, CreatorApplication = "Test 1.0" });
         var m = read.Metadata;
         Assert.InRange(m.Get<DateTimeOffset>("XISF:CreationTime"), before, DateTimeOffset.UtcNow.AddSeconds(1));
         Assert.Equal("Test 1.0", m.Get<string>("XISF:CreatorApplication"));
@@ -91,7 +91,7 @@ public class WriterTests
     {
         var file = new XisfFile();
         for (int i = 0; i < 5; i++) file.Images.Add(XisfImage.Create<byte>(Enumerable.Repeat((byte)i, 5000).ToArray(), 100, 50));
-        using var read = Raw.RoundTrip(file, new XisfWriteOptions(BlockAlignment: 1));
+        using var read = Raw.RoundTrip(file, new XisfWriteOptions { BlockAlignment = 1 });
         Assert.Equal(5, read.Images.Count);
         for (int i = 0; i < 5; i++) Assert.All(read.Images[i].ReadPixels<byte>(), b => Assert.Equal(i, b));
     }
@@ -107,7 +107,7 @@ public class WriterTests
         Assert.Equal(reference.Length, forward.Length);
 
         var asynchronous = new MemoryStream();
-        await file.SaveAsync(asynchronous, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha3_256));
+        await file.SaveAsync(asynchronous, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha3_256 });
         using var read = Raw.Read(asynchronous.ToArray());
         Assert.Equal(file.Images[0].ReadPixels<ushort>(), read.Images[0].ReadPixels<ushort>());
     }
@@ -116,10 +116,10 @@ public class WriterTests
     public async Task An_opened_file_is_copied_from_its_file_while_written_with_a_checksum()
     {
         using var folder = new TempFolder();
-        Sample().Save(folder.File("a.xisf"), new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha512));
+        Sample().Save(folder.File("a.xisf"), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha512 });
         using var opened = XisfFile.Open(folder.File("a.xisf"));
-        opened.Save(folder.File("b.xisf"), new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
-        await opened.SaveAsync(folder.File("c.xisf"), new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1));
+        opened.Save(folder.File("b.xisf"), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
+        await opened.SaveAsync(folder.File("c.xisf"), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
 
         foreach (string name in new[] { "b.xisf", "c.xisf" })
         {
@@ -131,11 +131,11 @@ public class WriterTests
     [Fact]
     public void A_damaged_source_is_not_copied_with_a_new_valid_checksum()
     {
-        byte[] bytes = Raw.Save(Sample(), new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1));
+        byte[] bytes = Raw.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
         using var probe = Raw.Read(bytes);
         bytes[probe.Images[0].DataBlock!.Position + 10] ^= 1;
         using var opened = XisfFile.Open(new MemoryStream(bytes));
-        Assert.Throws<XisfChecksumException>(() => Raw.Save(opened, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256)));
+        Assert.Throws<XisfChecksumException>(() => Raw.Save(opened, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 }));
         Assert.Throws<XisfChecksumException>(() => Raw.Save(opened));
     }
 
@@ -212,7 +212,7 @@ public class WriterTests
             var file = new XisfFile();
             file.Images.Add(XisfImage.Create<byte>(new byte[200], 200, 1));
             file.Properties.Set("A:Pad", new string('x', extra));
-            byte[] bytes = Raw.Save(file, new XisfWriteOptions(BlockAlignment: 64, MaxInlineBlockSize: 0));
+            byte[] bytes = Raw.Save(file, new XisfWriteOptions { BlockAlignment = 64, MaxInlineBlockSize = 0 });
             using var read = Raw.Read(bytes);
             Assert.Equal(0, read.Images[0].DataBlock!.Position % 64);
             Assert.True(read.Images[0].DataBlock!.Position >= 16 + read.HeaderSize);

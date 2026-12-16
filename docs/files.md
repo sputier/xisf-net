@@ -89,12 +89,14 @@ Big-endian blocks (`byteOrder="big"`) are converted to the order of the machine.
 `Save` writes the file to a path or a stream; `SaveAsync` does the same with asynchronous I/O. A stream does not need to seek.
 
 ```csharp
-var options = new XisfWriteOptions(
-    Checksum: XisfChecksumAlgorithm.Sha256,   // a checksum for every block; None by default, as PixInsight
-    BlockAlignment: 4096,                     // attached blocks start at multiples of 4096 bytes (the default)
-    MaxInlineBlockSize: 3072,                 // smaller blocks are written in the header, in base64 (the default)
-    CreatorApplication: "My Stacker 2.1",     // XISF:CreatorApplication
-    Compression: XisfCompression.Zstd);       // compress the pixels (none by default); see Compression
+var options = new XisfWriteOptions
+{
+    ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256,  // a checksum for every block; None by default, as PixInsight
+    BlockAlignment = 4096,                             // attached blocks start at multiples of 4096 bytes (the default)
+    MaxInlineBlockSize = 3072,                         // smaller blocks are written in the header, in base64 (the default)
+    CreatorApplication = "My Stacker 2.1",             // XISF:CreatorApplication
+    Compression = XisfCompression.Zstd,                // compress the pixels (none by default); see Compression
+};
 
 file.Save("m42.xisf", options);
 ```
@@ -197,7 +199,7 @@ The checksums are verified, as by default. The defaults themselves do not change
 The options are checked when they are passed to `Open` or `Read`: a value out of its range, or options that contradict each other (`RequireValidSignature` without `VerifyChecksums`, a `MinKeySize` below 1024), throw an `ArgumentException` (or `ArgumentOutOfRangeException`) named `options`, before the file is touched.
 
 ```csharp
-var careful = new XisfReadOptions(MaxHeaderSize: 4 << 20, MaxBlockSize: 512 << 20, MaxPixelCount: 100_000_000);
+var careful = new XisfReadOptions { MaxHeaderSize = 4 << 20, MaxBlockSize = 512 << 20, MaxPixelCount = 100_000_000 };
 using var file = XisfFile.Open(path, careful);
 ```
 

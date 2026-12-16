@@ -33,7 +33,7 @@ public class ConformanceTests
     {
         // Section 10.6: for an embedded block, "the compression attribute shall be an attribute of the child Data element".
         var image = XisfImage.Create<ushort>(new ushort[1000], 1000, 1);
-        var options = new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256, Compression: XisfCompression.Zstd);
+        var options = new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, Compression = XisfCompression.Zstd };
         var element = ImageElement(Raw.Save(WithImage(image), options));
         Assert.Equal("embedded", (string?)element.Attribute("location"));
         Assert.Null(element.Attribute("compression"));
@@ -211,7 +211,7 @@ public class ConformanceTests
         // Revision 1, sections 11.1.8 and 11.1.9.
         var file = new XisfFile();
         file.Properties.Set("A:Vector", Array.Empty<double>()).Set("A:Matrix", new int[0, 3]);
-        var options = new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1, Compression: XisfCompression.Zstd);
+        var options = new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, Compression = XisfCompression.Zstd };
         var root = XDocument.Parse(Raw.HeaderOf(Raw.Save(file, options))).Root!;
         foreach (var e in root.Elements(XName.Get("Property", Raw.Ns)))
         {

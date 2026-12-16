@@ -95,7 +95,7 @@ The blocks read count against `MaxBlockSize` and `MaxTotalDecodedBytes` as the b
 ## Writing
 
 ```csharp
-file.SaveDistributed("m42.xish", new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+file.SaveDistributed("m42.xish", new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 // Writes m42.xish and m42.xisb, side by side.
 ```
 

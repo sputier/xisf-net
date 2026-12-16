@@ -157,7 +157,7 @@ public static class Seeds
                 foreach (var format in new[] { XisfSampleFormat.UInt16, XisfSampleFormat.Float32 })
                 {
                     var image = Image(format, 40, 30, 3);
-                    var options = new XisfWriteOptions(Checksum: checksums[k++ % checksums.Length], Compression: new XisfCompression(codec, Shuffle: shuffle));
+                    var options = new XisfWriteOptions { ChecksumAlgorithm = checksums[k++ % checksums.Length], Compression = new XisfCompression(codec, Shuffle: shuffle) };
                     yield return ($"{codec}-{shuffle}-{format}", One($"{codec}-{(shuffle ? "sh-" : "")}{format}", FileOf(image), options));
                 }
             }
@@ -166,17 +166,16 @@ public static class Seeds
         // Compression sub-blocks: the writer makes them for blocks over 1 GiB; the limit, internal, is lowered through reflection.
         foreach (var codec in new[] { XisfCompressionCodec.Zstd, XisfCompressionCodec.Lz4, XisfCompressionCodec.Zlib, XisfCompressionCodec.Lz4HC })
         {
-            var options = WithSubblocks(new XisfWriteOptions(Compression: new XisfCompression(codec, Shuffle: codec != XisfCompressionCodec.Zlib),
-                Checksum: XisfChecksumAlgorithm.Sha1, MaxInlineBlockSize: 0), 700);
+            var options = WithSubblocks(new XisfWriteOptions { Compression = new XisfCompression(codec, Shuffle: codec != XisfCompressionCodec.Zlib), ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, MaxInlineBlockSize = 0 }, 700);
             var ramp = XisfImage.Create<ushort>(Samples(40 * 30, i => (ushort)(i / 3)), 40, 30);
             yield return ($"subblocks-{codec}", One($"subblocks-{codec}", FileOf(ramp), options));
         }
 
         // Inline blocks (small images), attached blocks without alignment.
         yield return ("inline", One("inline", FileOf(Image(XisfSampleFormat.UInt8, 4, 3, 1), Image(XisfSampleFormat.Float64, 2, 2, 1)),
-            new XisfWriteOptions(MaxInlineBlockSize: 65535)));
+            new XisfWriteOptions { MaxInlineBlockSize = 65535 }));
         yield return ("unaligned", One("unaligned", FileOf(Image(XisfSampleFormat.UInt16, 9, 9, 2), Image(XisfSampleFormat.UInt8, 3, 3, 1)),
-            new XisfWriteOptions(BlockAlignment: 1, MaxInlineBlockSize: 0, Checksum: XisfChecksumAlgorithm.Sha256)));
+            new XisfWriteOptions { BlockAlignment = 1, MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 }));
 
         // Properties of every type: on the file, in the metadata, on an image; inline and attached, compressed.
         var withProperties = FileOf(Image(XisfSampleFormat.UInt16, 8, 8, 1));
@@ -187,8 +186,8 @@ public static class Seeds
         withProperties.Images[0].FitsKeywords.Add(new XisfFitsKeyword("HISTORY", "", "a step"));
         yield return ("properties", One("properties", withProperties));
         yield return ("properties-zstd", One("properties-zstd", withProperties,
-            new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1, Compression: XisfCompression.Zstd, MaxInlineBlockSize: 64)));
-        yield return ("properties-attached", One("properties-attached", withProperties, new XisfWriteOptions(MaxInlineBlockSize: 0)));
+            new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, Compression = XisfCompression.Zstd, MaxInlineBlockSize = 64 }));
+        yield return ("properties-attached", One("properties-attached", withProperties, new XisfWriteOptions { MaxInlineBlockSize = 0 }));
 
         // Optional elements: every one, with a thumbnail and an ICC profile in blocks.
         var optional = Image(XisfSampleFormat.UInt16, 16, 12, 3);
@@ -207,14 +206,14 @@ public static class Seeds
         optional.IccProfile = new XisfIccProfile(Samples(300, i => (byte)i));
         optional.Thumbnail = XisfThumbnail.Create<byte>(Samples(8 * 6 * 3, i => (byte)i), 8, 6, 3);
         yield return ("optional", One("optional", FileOf(optional)));
-        yield return ("optional-lz4", One("optional-lz4", FileOf(optional), new XisfWriteOptions(Compression: XisfCompression.Lz4HC, Checksum: XisfChecksumAlgorithm.Sha3_512)));
+        yield return ("optional-lz4", One("optional-lz4", FileOf(optional), new XisfWriteOptions { Compression = XisfCompression.Lz4HC, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha3_512 }));
 
         // Several dimensions, one sample, many channels.
         yield return ("volume", One("volume", FileOf(XisfImage.Create<float>(Samples(4 * 3 * 2 * 2, i => (float)i), [4, 3, 2], 2))));
         yield return ("one", One("one", FileOf(XisfImage.Create<byte>([42], 1, 1))));
         yield return ("channels", One("channels", FileOf(XisfImage.Create<ushort>(Samples(3 * 2 * 9, i => (ushort)i), [3, 2], 9))));
         yield return ("thumbnail16", One("thumbnail16", FileOf(WithThumbnail16(Image(XisfSampleFormat.UInt8, 5, 5, 1))),
-            new XisfWriteOptions(MaxInlineBlockSize: 0)));
+            new XisfWriteOptions { MaxInlineBlockSize = 0 }));
     }
 
     private static XisfWriteOptions WithSubblocks(XisfWriteOptions options, int size)
@@ -237,13 +236,13 @@ public static class Seeds
     private static IEnumerable<(string, FuzzInput)> Distributed()
     {
         yield return ("dist-plain", SaveDistributed("plain", FileOf(Image(XisfSampleFormat.UInt16, 12, 10, 3), Image(XisfSampleFormat.Float32, 6, 6, 1)),
-            new XisfWriteOptions(MaxInlineBlockSize: 0)));
+            new XisfWriteOptions { MaxInlineBlockSize = 0 }));
         var props = FileOf(Image(XisfSampleFormat.UInt8, 20, 10, 1));
         foreach (var p in AllProperties("P:", large: true)) props.Properties.Set(p);
         props.Images[0].IccProfile = new XisfIccProfile(Samples(500, i => (byte)(i * 3)));
         props.Images[0].Thumbnail = XisfThumbnail.Create<byte>(Samples(9, i => (byte)i), 3, 3);
         yield return ("dist-zstd", SaveDistributed("zstd", props,
-            new XisfWriteOptions(MaxInlineBlockSize: 16, Compression: XisfCompression.Zstd, Checksum: XisfChecksumAlgorithm.Sha512, BlockAlignment: 16)));
+            new XisfWriteOptions { MaxInlineBlockSize = 16, Compression = XisfCompression.Zstd, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha512, BlockAlignment = 16 }));
 
         // A header that points to a whole file (no index id) and to a data blocks file of two index nodes with free elements.
         byte[] pixels = Samples(64, i => (byte)i);

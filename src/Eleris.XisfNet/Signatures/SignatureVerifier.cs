@@ -311,9 +311,7 @@ internal static class SignatureVerifier
             return new XisfSignatureVerificationResult(XisfSignatureStatus.Untrusted, XisfSignatureFailure.UntrustedKey,
                 "The signature checks with a key the file carries, but no key or trust validator was given: who signed is not established.",
                 source, raw);
-        var collection = new X509Certificate2Collection();
-        collection.AddRange(all.ToArray());
-        bool trusted = options.TrustValidator(new XisfSignatureSigner(key, certificate, collection));
+        bool trusted = options.TrustValidator(new XisfSignatureSigner(key, certificate, all.AsReadOnly()));
         return trusted
             ? new XisfSignatureVerificationResult(XisfSignatureStatus.Valid, XisfSignatureFailure.None,
                 "The header and the signature match, and the trust validator accepted the key.", source, raw)

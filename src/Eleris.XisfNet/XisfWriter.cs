@@ -138,14 +138,14 @@ internal static class XisfWriter
             if (block.Image is not null) ResolveImage(block, options, cancellationToken);
             else if (block.Unknown is not null) SetStored(block, block.Unknown, block.Unknown.ReadStored(cancellationToken));
             Finish(block, options);
-            if (block.Source is not null && options.Checksum != XisfChecksumAlgorithm.None)
+            if (block.Source is not null && options.ChecksumAlgorithm != XisfChecksumAlgorithm.None)
             {
                 if (CanReuseChecksum(block, options) && block.Source.VerifyWhole(cancellationToken))
                 {
                     block.Checksum = block.Source.Info.Checksum;
                     continue;
                 }
-                using var hasher = new ChecksumHasher(options.Checksum);
+                using var hasher = new ChecksumHasher(options.ChecksumAlgorithm);
                 Stream(block, chunk => hasher.Append(chunk), cancellationToken);
                 block.Checksum = hasher.GetHexDigest();
             }
@@ -160,14 +160,14 @@ internal static class XisfWriter
             if (block.Image is not null) await ResolveImageAsync(block, options, cancellationToken).ConfigureAwait(false);
             else if (block.Unknown is not null) SetStored(block, block.Unknown, await block.Unknown.ReadStoredAsync(cancellationToken).ConfigureAwait(false));
             Finish(block, options);
-            if (block.Source is not null && options.Checksum != XisfChecksumAlgorithm.None)
+            if (block.Source is not null && options.ChecksumAlgorithm != XisfChecksumAlgorithm.None)
             {
                 if (CanReuseChecksum(block, options) && await block.Source.VerifyWholeAsync(cancellationToken).ConfigureAwait(false))
                 {
                     block.Checksum = block.Source.Info.Checksum;
                     continue;
                 }
-                using var hasher = new ChecksumHasher(options.Checksum);
+                using var hasher = new ChecksumHasher(options.ChecksumAlgorithm);
                 await StreamAsync(block, (buffer, n) => { hasher.Append(buffer.AsSpan(0, n)); return ValueTask.CompletedTask; }, cancellationToken)
                     .ConfigureAwait(false);
                 block.Checksum = hasher.GetHexDigest();
@@ -183,7 +183,7 @@ internal static class XisfWriter
     /// not verify checksums, the digest is computed again.
     /// </summary>
     private static bool CanReuseChecksum(Block block, XisfWriteOptions options) =>
-        block.Source!.IsDirect && block.Source.Info.ChecksumAlgorithm == options.Checksum && block.Source.Info.ByteOrder == XisfByteOrder.LittleEndian;
+        block.Source!.IsDirect && block.Source.Info.ChecksumAlgorithm == options.ChecksumAlgorithm && block.Source.Info.ByteOrder == XisfByteOrder.LittleEndian;
 
     /// <summary>Writes the blocks that are not inline at their positions, the output being at <paramref name="position"/>.</summary>
     private static void WriteAttached(Stream output, Plan plan, long position, CancellationToken cancellationToken)
@@ -578,7 +578,7 @@ internal static class XisfWriter
         if (block.Request is { IsActive: true } request && block.StoredCompression is null) Compress(block, request, options.MaxSubblockSize);
         if (block.Compression is not null) block.UncompressedSize = block.Compression.UncompressedSize;
         block.Size = block.Data.Length;
-        if (options.Checksum != XisfChecksumAlgorithm.None) block.Checksum = Checksums.Compute(options.Checksum, block.Data);
+        if (options.ChecksumAlgorithm != XisfChecksumAlgorithm.None) block.Checksum = Checksums.Compute(options.ChecksumAlgorithm, block.Data);
     }
 
     /// <summary>Compresses the bytes of a block, unless that does not make them smaller.</summary>
@@ -669,7 +669,7 @@ internal static class XisfWriter
         foreach (var block in plan.Blocks)
         {
             var e = block.Element;
-            if (block.Checksum is not null) e.SetAttributeValue("checksum", Checksums.Name(options.Checksum) + ":" + block.Checksum);
+            if (block.Checksum is not null) e.SetAttributeValue("checksum", Checksums.Name(options.ChecksumAlgorithm) + ":" + block.Checksum);
             if (block.StoredByteOrder == XisfByteOrder.BigEndian) e.SetAttributeValue("byteOrder", "big");
             (string Compression, string? Subblocks)? compression =
                 block.Compression is not null ? (block.Compression.Format(), block.Compression.FormatSubblocks()) : block.StoredCompression;

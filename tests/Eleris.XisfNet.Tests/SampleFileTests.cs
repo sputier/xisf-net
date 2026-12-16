@@ -94,7 +94,7 @@ public class SampleFileTests
         var copy = new XisfFile();
         copy.Images.Add(source.Images[1]);
         copy.Metadata.Set("XISF:Title", "rejection map");
-        copy.Save(folder.File("copy.xisf"), new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+        copy.Save(folder.File("copy.xisf"), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 
         using var reread = XisfFile.Open(folder.File("copy.xisf"));
         var image = Assert.Single(reread.Images);

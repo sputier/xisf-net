@@ -48,7 +48,7 @@ public class IoPerformanceTests
         byte[] pixels = Pixels(5000);
         string digest = Convert.ToHexStringLower(SHA1.HashData(pixels));
         using var file = XisfFile.Open(new MemoryStream(FileWithChecksum(pixels, "sha-1", digest.ToUpperInvariant())));
-        byte[] saved = Raw.Save(file, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1));
+        byte[] saved = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
         Assert.Equal("sha-1:" + digest, ChecksumOf(saved));
         Assert.Equal(pixels, ReadBytes(saved));
     }
@@ -68,11 +68,11 @@ public class IoPerformanceTests
         byte[] bytes = FileWithChecksum(pixels, "sha-1", digest);
 
         using (var file = XisfFile.Open(new MemoryStream(bytes)))
-            Assert.Throws<XisfChecksumException>(() => Raw.Save(file, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1)));
+            Assert.Throws<XisfChecksumException>(() => Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 }));
 
         // Without verification, the digest of the file is not trusted: the one written is that of the bytes written.
-        using var unverified = XisfFile.Open(new MemoryStream(bytes), new XisfReadOptions(VerifyChecksums: false));
-        byte[] saved = Raw.Save(unverified, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1));
+        using var unverified = XisfFile.Open(new MemoryStream(bytes), new XisfReadOptions { VerifyChecksums = false });
+        byte[] saved = Raw.Save(unverified, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
         Assert.Equal("sha-1:" + Convert.ToHexStringLower(SHA1.HashData(pixels)), ChecksumOf(saved));
         Assert.Equal(pixels, ReadBytes(saved));
     }
@@ -87,14 +87,14 @@ public class IoPerformanceTests
         for (int i = 0; i < big.Length; i += 2) (big[i], big[i + 1]) = (big[i + 1], big[i]);
         using (var file = XisfFile.Open(new MemoryStream(FileWithChecksum(big, "sha-1", Convert.ToHexStringLower(SHA1.HashData(big)), big: true))))
         {
-            byte[] saved = Raw.Save(file, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1));
+            byte[] saved = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
             Assert.Equal("sha-1:" + Convert.ToHexStringLower(SHA1.HashData(pixels)), ChecksumOf(saved));
         }
 
         // Another algorithm: computed, and the source is still verified while it is copied.
         using (var file = XisfFile.Open(new MemoryStream(FileWithChecksum(pixels, "sha-1", Convert.ToHexStringLower(SHA1.HashData(pixels))))))
         {
-            byte[] saved = Raw.Save(file, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+            byte[] saved = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
             Assert.Equal("sha-256:" + Convert.ToHexStringLower(SHA256.HashData(pixels)), ChecksumOf(saved));
         }
     }
@@ -108,7 +108,7 @@ public class IoPerformanceTests
         string source = folder.File("source.xisf"), target = folder.File("copy.xisf");
         await File.WriteAllBytesAsync(source, FileWithChecksum(pixels, "sha-256", digest));
         using (var file = await XisfFile.OpenAsync(source))
-            await file.SaveAsync(target, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+            await file.SaveAsync(target, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
         byte[] saved = await File.ReadAllBytesAsync(target);
         Assert.Equal("sha-256:" + digest, ChecksumOf(saved));
         Assert.Equal(pixels, ReadBytes(saved));
@@ -129,7 +129,7 @@ public class IoPerformanceTests
         stream.WriteByte((byte)(pixels[10] ^ 0xFF));
         pixels[10] ^= 0xFF;
         stream.Position = 0;
-        byte[] saved = Raw.Save(file, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1));
+        byte[] saved = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 });
         Assert.Equal("sha-1:" + Convert.ToHexStringLower(SHA1.HashData(pixels)), ChecksumOf(saved));
         Assert.Equal(pixels, ReadBytes(saved));
     }

@@ -120,7 +120,7 @@ var options = new XisfSignatureVerificationOptions
         using var chain = new X509Chain();
         chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
         chain.ChainPolicy.CustomTrustStore.Add(myRoot);
-        chain.ChainPolicy.ExtraStore.AddRange(signer.Certificates);
+        chain.ChainPolicy.ExtraStore.AddRange(signer.Certificates.ToArray());
         chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
         return chain.Build(signer.Certificate);
     },
@@ -192,7 +192,7 @@ for an XISF header.
 `KeyInfo` holds the certificate when one is given, the public key (`KeyValue`) otherwise. The key or certificate stays yours: the
 private key of a certificate is taken for each save and released after it.
 
-A signed file needs a checksum on every block outside the header: when `Checksum` is `None` (the default), the writer uses SHA-256 for
+A signed file needs a checksum on every block outside the header: when `ChecksumAlgorithm` is `None` (the default), the writer uses SHA-256 for
 a signed file; SHA-1 is refused. A block whose checksum the writer cannot compute (an unknown element pointing to an external file
 without a checksum, or with a SHA-1 one) makes the save fail with an `InvalidOperationException` rather than write a signature that does not protect it.
 
