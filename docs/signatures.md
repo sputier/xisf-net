@@ -40,6 +40,7 @@ same-document reference leaves them out).
 
 `XisfFile.Signature` is null for an unsigned file. For a signed one it describes the signature, without checking anything:
 
+<!-- example: sig-detect -->
 ```csharp
 using var file = XisfFile.Open("signed.xisf");
 if (file.Signature is { } signature)
@@ -52,6 +53,7 @@ if (file.Signature is { } signature)
     if (signature.StructureError is { } error) Console.WriteLine(error);   // not the structure of an XML signature
 }
 ```
+<!-- /example -->
 
 `Signature.GetElement()` returns a new copy of the `Signature` element. `HeaderDocument` holds the root element as read: an enveloped
 signature is in it, a detached one is not (it is outside the root element).
@@ -61,11 +63,13 @@ does not sign. Sign it again with `XisfWriteOptions.Signing`.
 
 ## Verification
 
+<!-- example: sig-verify -->
 ```csharp
 var result = file.VerifySignature(new XisfSignatureVerificationOptions { PublicKey = publisherKey });
 if (!result.IsValid)
     Console.WriteLine($"{result.Status} ({result.Failure}): {result.Message}");
 ```
+<!-- /example -->
 
 `VerifySignature` checks, in this order, and stops at the first problem:
 
@@ -111,6 +115,7 @@ public key in the file; checking the signature with that key proves the file is 
 The library builds no certificate chain, checks no validity date or revocation, and fetches nothing: `RetrievalMethod`, external
 references and the like are never followed.
 
+<!-- example: sig-trust -->
 ```csharp
 var options = new XisfSignatureVerificationOptions
 {
@@ -126,12 +131,14 @@ var options = new XisfSignatureVerificationOptions
     },
 };
 ```
+<!-- /example -->
 
 ### Refusing unsigned or invalid files
 
 `XisfReadOptions.RequireValidSignature` makes `Open` and `Read` fail with an `XisfSignatureException` (its `Result` says why) unless the
 signature is `Valid`, before any data block is read. Give the key or the trust validator in `SignatureVerification`:
 
+<!-- example: sig-require -->
 ```csharp
 var read = new XisfReadOptions
 {
@@ -140,6 +147,7 @@ var read = new XisfReadOptions
 };
 using var file = XisfFile.Open("signed.xisf", read);
 ```
+<!-- /example -->
 
 It needs `VerifyChecksums` (the default); setting it to false with `RequireValidSignature` throws an `ArgumentException`.
 
@@ -169,6 +177,7 @@ when `VerifySignature` returns; `result.GetSignerCertificate()` returns a new co
 
 ## Signing on save
 
+<!-- example: sig-sign -->
 ```csharp
 using var key = RSA.Create(3072);
 file.Save("signed.xisf", new XisfWriteOptions
@@ -176,6 +185,7 @@ file.Save("signed.xisf", new XisfWriteOptions
     Signing = new XisfSigningOptions(key),          // or new XisfSigningOptions(certificateWithPrivateKey)
 });
 ```
+<!-- /example -->
 
 The writer adds `id="XISFRootElement"` to the root element (`RootId` changes it) and writes a detached `Signature` after it, as the
 specification does: a single reference to the root element, without transforms, its digest and the signature with SHA-256

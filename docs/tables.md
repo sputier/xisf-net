@@ -4,6 +4,7 @@ A table property (sections 8.4.4.7, 11.2 and 11.3 of XISF 1.0) is a property who
 
 ## Create a table
 
+<!-- example: tables-create -->
 ```csharp
 var structure = new XisfTableStructure(
     new XisfTableField("number", XisfPropertyType.UInt8, header: "Messier Number"),
@@ -17,6 +18,7 @@ table.AddRow(2, "", 37.5, new double[0]);
 
 image.Properties.Set("MessierCatalog", table);
 ```
+<!-- /example -->
 
 A field has an identifier (a property identifier, unique in the structure), a type (any type except `Table`: tables cannot be nested), and optionally a header (a column title) and a format specifier (kept as text, as for properties). A structure has at least one field and cannot be changed once it is created.
 
@@ -24,6 +26,7 @@ Each cell must be a value of the type of its column. A number of another type is
 
 ## Read a table
 
+<!-- example: tables-read -->
 ```csharp
 XisfTable catalog = file.Images[0].Properties.GetValue<XisfTable>("MessierCatalog");
 for (int row = 0; row < catalog.RowCount; row++)
@@ -33,6 +36,7 @@ for (int row = 0; row < catalog.RowCount; row++)
     Console.WriteLine($"M{catalog[row, 0]} {name}: {distance} kly");
 }
 ```
+<!-- /example -->
 
 `table[row, column]` and `table[row, "field"]` get and set a cell; `GetValue<T>` converts numbers as `XisfProperty.GetValue<T>` does. `GetRow` gives a read-only view of a row; `InsertRow`, `RemoveRowAt` and `ClearRows` change the rows. `Structure` gives the fields, with `IndexOf` to find a column by its identifier. An empty table has zero rows.
 

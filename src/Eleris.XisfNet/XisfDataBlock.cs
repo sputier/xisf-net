@@ -131,7 +131,7 @@ public sealed class XisfDataBlock
     /// </summary>
     public ulong? BlockIndexId { get; }
 
-    /// <inheritdoc />
+    /// <summary>A text for display: the location, and the position and size of the block or its reference.</summary>
     public override string ToString() => Location switch
     {
         XisfBlockLocation.Attachment => $"attachment at {Position}, {Size} bytes",

@@ -4,6 +4,7 @@ A property of XISF is an identifier, a typed value, and an optional comment and 
 
 ## Read and set values
 
+<!-- example: props-read-set -->
 ```csharp
 XisfPropertyCollection properties = file.Images[0].Properties;
 
@@ -23,6 +24,7 @@ properties.Set("Observation:Object:Name", "M42")
 // An explicit type, with a format for display.
 properties.Set(new XisfProperty("Processing:Rejected", XisfPropertyType.UInt16, 120, comment: "pixels", format: "width:6"));
 ```
+<!-- /example -->
 
 `GetValue` throws a `KeyNotFoundException` when no property has the identifier, and an `InvalidCastException` when the value cannot be given in the type asked for. A floating point value is never converted to an integer. `Find` returns the `XisfProperty` itself, with its `Type`, `TypeName`, `Value`, `Comment`, `Format` and, when the value was in a data block, its `DataBlock`. A file may hold the same identifier twice: both are kept, and `GetValue`, `TryGetValue` and `Set` act on the first.
 
@@ -60,17 +62,19 @@ A property of a type that this version does not know (a type of a later version 
 
 The 128-bit types are optional in XISF 1.0 (sections 8.1 and 8.4.4); the library reads and writes them all. `Int128` and `UInt128` are the .NET types. .NET has no quadruple precision number: a `Float128` value is an `XisfFloat128`, which holds the 16 bytes of the IEEE 754 binary128 number exactly as stored, so a value read from a file is written back bit for bit. It does no arithmetic; it converts:
 
+<!-- example: props-float128 -->
 ```csharp
 XisfFloat128 quad = XisfFloat128.Parse("3.14159265358979323846264338327950288");   // rounded to nearest, ties to even
 double d = quad.ToDouble();          // rounded to the nearest double
 decimal m = quad.ToDecimal();        // rounded to 28 decimal places; OverflowException beyond the range of decimal
 XisfFloat128 exact = 0.1;            // every double converts exactly; (XisfFloat128)someLong too, (XisfFloat128)someInt128 rounded
-string text = quad.ToString();       // "3.141592653589793238462643383279503": the fewest digits that read back the same
+string text = quad.ToString();       // "3.1415926535897932384626433832795028": the fewest digits that read back the same
 UInt128 bits = quad.Bits;            // or GetBytes() / FromBytes(), little-endian
 
 properties.Set("Lab:Constant", quad).Set("Lab:Counter", (Int128)1 << 100);
 double value = properties.GetValue<double>("Lab:Constant");   // numbers convert when they fit, as for the other types
 ```
+<!-- /example -->
 
 Two `XisfFloat128` are equal when their bits are: a NaN equals the same NaN, and `+0` differs from `-0`. An `XisfComplex128` is a pair of them, real part first; it converts from `System.Numerics.Complex` exactly, and to it by rounding each part.
 
@@ -78,8 +82,10 @@ Two `XisfFloat128` are equal when their bits are: a NaN equals the same NaN, and
 
 The `Metadata` element describes the file. A save sets `XISF:CreationTime`, `XISF:CreatorApplication`, `XISF:CreatorModule`, `XISF:CreatorOS`, `XISF:BlockAlignmentSize` and `XISF:MaxInlineBlockSize` (see [Saving](files.md#saving)); set the others yourself:
 
+<!-- example: props-metadata -->
 ```csharp
 file.Metadata.Set("XISF:Title", "The Orion Nebula")
              .Set("XISF:Authors", "A. Astronomer")
              .Set("XISF:Copyright", "CC BY 4.0");
 ```
+<!-- /example -->

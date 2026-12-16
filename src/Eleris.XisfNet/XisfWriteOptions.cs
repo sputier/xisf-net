@@ -7,6 +7,9 @@ namespace Eleris.XisfNet;
 /// </summary>
 public sealed record XisfWriteOptions
 {
+    /// <summary>Options with the default values, the same as <see cref="Default"/>.</summary>
+    public XisfWriteOptions() { }
+
     /// <summary>
     /// The algorithm of the checksum written for every data block, or <see cref="XisfChecksumAlgorithm.None"/> (the default, as in
     /// PixInsight) for none.

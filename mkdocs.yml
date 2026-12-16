@@ -27,12 +27,74 @@ nav:
   - Guide:
     - Files: files.md
     - Images: images.md
+    - Large images: large-images.md
     - Properties: properties.md
     - Tables: tables.md
     - Compression: compression.md
     - Distributed units: distributed.md
     - Signatures: signatures.md
-  - Reliability and limits: reliability.md
-  - Compatibility: compatibility.md
-  - Performance: performance.md
-  - Standard coverage: standard-coverage.md
+    - Files you do not control: untrusted-files.md
+    - Compatibility: compatibility.md
+  - Reference:
+    - Reliability and limits: reliability.md
+    - Performance: performance.md
+    - Standard coverage: standard-coverage.md
+    - Comparison with other libraries: comparison.md
+  # BEGIN API NAVIGATION
+  - API reference:
+    - Overview: api/index.md
+    - Eleris.XisfNet:
+      - "XisfBlockLocation": api/Eleris.XisfNet.XisfBlockLocation.md
+      - "XisfBounds": api/Eleris.XisfNet.XisfBounds.md
+      - "XisfByteOrder": api/Eleris.XisfNet.XisfByteOrder.md
+      - "XisfChannelValues": api/Eleris.XisfNet.XisfChannelValues.md
+      - "XisfChecksumAlgorithm": api/Eleris.XisfNet.XisfChecksumAlgorithm.md
+      - "XisfChecksumException": api/Eleris.XisfNet.XisfChecksumException.md
+      - "XisfColorFilterArray": api/Eleris.XisfNet.XisfColorFilterArray.md
+      - "XisfColorSpace": api/Eleris.XisfNet.XisfColorSpace.md
+      - "XisfComplex128": api/Eleris.XisfNet.XisfComplex128.md
+      - "XisfComplex32": api/Eleris.XisfNet.XisfComplex32.md
+      - "XisfCompression": api/Eleris.XisfNet.XisfCompression.md
+      - "XisfCompressionCodec": api/Eleris.XisfNet.XisfCompressionCodec.md
+      - "XisfCompressionException": api/Eleris.XisfNet.XisfCompressionException.md
+      - "XisfDataBlock": api/Eleris.XisfNet.XisfDataBlock.md
+      - "XisfDisplayFunction": api/Eleris.XisfNet.XisfDisplayFunction.md
+      - "XisfException": api/Eleris.XisfNet.XisfException.md
+      - "XisfExternalBlockException": api/Eleris.XisfNet.XisfExternalBlockException.md
+      - "XisfFile": api/Eleris.XisfNet.XisfFile.md
+      - "XisfFileExistsException": api/Eleris.XisfNet.XisfFileExistsException.md
+      - "XisfFitsKeyword": api/Eleris.XisfNet.XisfFitsKeyword.md
+      - "XisfFloat128": api/Eleris.XisfNet.XisfFloat128.md
+      - "XisfGamma": api/Eleris.XisfNet.XisfGamma.md
+      - "XisfIccProfile": api/Eleris.XisfNet.XisfIccProfile.md
+      - "XisfImage": api/Eleris.XisfNet.XisfImage.md
+      - "XisfImageOrientation": api/Eleris.XisfNet.XisfImageOrientation.md
+      - "XisfLimitExceededException": api/Eleris.XisfNet.XisfLimitExceededException.md
+      - "XisfPixelStorage": api/Eleris.XisfNet.XisfPixelStorage.md
+      - "XisfProperty": api/Eleris.XisfNet.XisfProperty.md
+      - "XisfPropertyCollection": api/Eleris.XisfNet.XisfPropertyCollection.md
+      - "XisfPropertyType": api/Eleris.XisfNet.XisfPropertyType.md
+      - "XisfReadOptions": api/Eleris.XisfNet.XisfReadOptions.md
+      - "XisfResolution": api/Eleris.XisfNet.XisfResolution.md
+      - "XisfResolutionUnit": api/Eleris.XisfNet.XisfResolutionUnit.md
+      - "XisfRgbValues": api/Eleris.XisfNet.XisfRgbValues.md
+      - "XisfRgbWorkingSpace": api/Eleris.XisfNet.XisfRgbWorkingSpace.md
+      - "XisfSampleFormat": api/Eleris.XisfNet.XisfSampleFormat.md
+      - "XisfSaveMode": api/Eleris.XisfNet.XisfSaveMode.md
+      - "XisfSignature": api/Eleris.XisfNet.XisfSignature.md
+      - "XisfSignatureException": api/Eleris.XisfNet.XisfSignatureException.md
+      - "XisfSignatureFailure": api/Eleris.XisfNet.XisfSignatureFailure.md
+      - "XisfSignatureKeySource": api/Eleris.XisfNet.XisfSignatureKeySource.md
+      - "XisfSignaturePlacement": api/Eleris.XisfNet.XisfSignaturePlacement.md
+      - "XisfSignatureReference": api/Eleris.XisfNet.XisfSignatureReference.md
+      - "XisfSignatureSigner": api/Eleris.XisfNet.XisfSignatureSigner.md
+      - "XisfSignatureStatus": api/Eleris.XisfNet.XisfSignatureStatus.md
+      - "XisfSignatureVerificationOptions": api/Eleris.XisfNet.XisfSignatureVerificationOptions.md
+      - "XisfSignatureVerificationResult": api/Eleris.XisfNet.XisfSignatureVerificationResult.md
+      - "XisfSigningOptions": api/Eleris.XisfNet.XisfSigningOptions.md
+      - "XisfTable": api/Eleris.XisfNet.XisfTable.md
+      - "XisfTableField": api/Eleris.XisfNet.XisfTableField.md
+      - "XisfTableStructure": api/Eleris.XisfNet.XisfTableStructure.md
+      - "XisfThumbnail": api/Eleris.XisfNet.XisfThumbnail.md
+      - "XisfWriteOptions": api/Eleris.XisfNet.XisfWriteOptions.md
+  # END API NAVIGATION

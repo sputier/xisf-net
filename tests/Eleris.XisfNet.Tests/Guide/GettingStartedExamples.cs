@@ -1,21 +1,10 @@
 using Eleris.XisfNet.Fuzzing;
-using System.Runtime.CompilerServices;
 
 namespace Eleris.XisfNet.Tests;
 
-/// <summary>
-/// The examples of docs/getting-started.md. Each example of the guide is marked by <c>&lt;!-- example: name --&gt;</c>; the lines between
-/// the markers <c>// example: name</c> and <c>// /example</c> of this file are the same code, compiled and run here. The test fails when the
-/// two differ, so a change to the guide that is not made here (or the reverse) is caught. Two things are replaced in the guide before the
-/// comparison, because a test cannot print to the console or use the user's files: <c>Console.WriteLine(</c> becomes <c>output.Add(</c>, and
-/// the names of the files become <c>path</c>.
-/// </summary>
-public class GuideExampleTests
+/// <summary>The examples of docs/getting-started.md (see <see cref="Guide"/>).</summary>
+public class GettingStartedExamples
 {
-    private static readonly string ThisFile = SourcePath();
-
-    private static string SourcePath([CallerFilePath] string path = "") => path;
-
     [Fact]
     public void The_read_example_runs_as_written_in_the_guide()
     {
@@ -37,7 +26,7 @@ public class GuideExampleTests
 
         var output = new List<string>();
 
-        // example: read
+        // example: start-read
         using var file = XisfFile.Open(path);
 
         foreach (XisfImage image in file.Images)
@@ -53,7 +42,7 @@ public class GuideExampleTests
         output.Add($"First pixel: R {rgb[0]}, G {rgb[1]}, B {rgb[2]}");
         // /example
 
-        AssertSameAsGuide("read");
+        Guide.Check("start-read", ("\"masterLight.xisf\"", "path"));
         Assert.Equal(
         [
             "integration: 4 x 3, 3 channel(s), Float32, Rgb",
@@ -73,7 +62,7 @@ public class GuideExampleTests
         using var folder = new TempFolder();
         string path = folder.File("m42.xisf");
 
-        // example: write
+        // example: start-write
         // 640 x 480 pixels, three channels in planar order: all the red samples, then the green ones, then the blue ones.
         var pixels = new ushort[640 * 480 * 3];
         for (int i = 0; i < pixels.Length; i++)
@@ -91,7 +80,7 @@ public class GuideExampleTests
         file.Save(path, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
         // /example
 
-        AssertSameAsGuide("write");
+        Guide.Check("start-write", ("\"m42.xisf\"", "path"));
         using var read = XisfFile.Open(path);
         var back = Assert.Single(read.Images);
         Assert.Equal(pixels, back.ReadPixels<ushort>());
@@ -101,39 +90,5 @@ public class GuideExampleTests
         Assert.Equal(300.0, back.Properties.GetValue<double>("Instrument:ExposureTime"));
         Assert.Equal("'M42'", Assert.Single(back.FitsKeywords).Value);
         Assert.Contains("sha-256:", Raw.HeaderOf(File.ReadAllBytes(path)));
-    }
-
-    private static void AssertSameAsGuide(string name)
-    {
-        string root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile)!, "..", ".."));
-        string guide = Path.Combine(root, "docs", "getting-started.md");
-        Assert.True(File.Exists(guide), $"{guide} is not there: the test reads the guide from the source tree.");
-
-        string[] guideLines = Between(File.ReadAllLines(guide), $"<!-- example: {name} -->", "<!-- /example -->");
-        Assert.Equal("```csharp", guideLines[0]);
-        Assert.Equal("```", guideLines[^1]);
-        var fromGuide = Normalize(guideLines[1..^1]
-            .Where(line => !line.StartsWith("using Eleris.XisfNet;", StringComparison.Ordinal))
-            .Select(line => line.Replace("Console.WriteLine(", "output.Add(").Replace("\"masterLight.xisf\"", "path").Replace("\"m42.xisf\"", "path")));
-        var fromTest = Normalize(Between(File.ReadAllLines(ThisFile), $"// example: {name}", "// /example"));
-        Assert.Equal(fromGuide, fromTest);
-    }
-
-    /// <summary>The lines strictly between the line that is <paramref name="open"/> and the next one that is <paramref name="close"/>, indentation of the first line removed from all.</summary>
-    private static string[] Between(string[] lines, string open, string close)
-    {
-        int start = Array.FindIndex(lines, l => l.Trim() == open);
-        Assert.True(start >= 0, $"No line '{open}'.");
-        int end = Array.FindIndex(lines, start + 1, l => l.Trim() == close);
-        Assert.True(end > start, $"No line '{close}' after '{open}'.");
-        return lines[(start + 1)..end];
-    }
-
-    /// <summary>Without the blank lines, the indentation common to all the lines, and the spaces at the end of lines.</summary>
-    private static string[] Normalize(IEnumerable<string> lines)
-    {
-        string[] kept = [.. lines.Select(l => l.TrimEnd()).Where(l => l.Length > 0)];
-        int indent = kept.Length == 0 ? 0 : kept.Min(l => l.Length - l.TrimStart().Length);
-        return [.. kept.Select(l => l[indent..])];
     }
 }

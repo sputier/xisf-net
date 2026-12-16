@@ -43,8 +43,10 @@ XISFNET_PYTHON=.venv/bin/python dotnet test tests/Eleris.XisfNet.Tests -c Releas
 * **No wall-clock bounds.** A test never asserts that something takes less than a number of seconds: it fails on a busy machine.
   Compare two pieces of work of the same run with `Timing.AssertScales` (four times the size must not cost sixteen times as much) or
   `Timing.AssertNoMoreThan`; both take the best of several runs. Anything slower belongs to `benchmarks/`.
-* **The guide runs.** The examples of `docs/getting-started.md` are between `<!-- example: name -->` markers, and `GuideExampleTests` holds
-  the same code, compiled and run; it fails when the two differ. Change both together.
+* **The guide runs.** Every C# example of `docs/` is between `<!-- example: name -->` markers, and a test of
+  `tests/Eleris.XisfNet.Tests/Guide` holds the same code between `// example: name` and `// /example`, compiled and run; it fails when
+  the two differ (`Guide.Check`), and `GuideCoverageTests` fails when an example has no test. Change both together. `tools/check_docs.py`
+  refuses a C# block outside the markers.
 * **No test code in the library.** A reference implementation or a counter that only tests use lives in the test project.
 
 ### Fuzzing
@@ -69,9 +71,11 @@ implementation are written by `python_seeds.py`. See [Reliability and limits](do
   overflow or out-of-memory error. A mistake of the calling code throws an `ArgumentException` (an argument refused) or an
   `InvalidOperationException` (a call the object cannot serve as it is). The rule and the table of exceptions are in
   [Reliability and limits](docs/reliability.md#errors); each public method lists its exceptions in its XML documentation.
-* **Documentation.** Public members have XML documentation. Update the guide in `docs/` when the behaviour changes. The documentation
-  is checked by the continuous integration (`pip install -r docs/requirements.txt`, then `python tools/check_docs.py` and
-  `mkdocs build --strict`).
+* **Documentation.** Public members have XML documentation, with every parameter and type parameter. Update the guide in `docs/` when
+  the behaviour changes. The API reference (`docs/api`) is generated from the XML documentation: run
+  `dotnet run -c Release --project tools/DocGen` after changing a public member, and commit the result. The documentation is checked by
+  the continuous integration (`dotnet run -c Release --project tools/DocGen -- --check`, then `pip install -r docs/requirements.txt`,
+  `python tools/check_docs.py` and `mkdocs build --strict`).
 * **Compatibility.** A minor version only adds to the API: once a version is published, package validation compares the package with it.
   Say in the pull request when a change of behaviour is intended.
 * **Changelog.** Add a line to the "Unreleased" section of [CHANGELOG.md](CHANGELOG.md).

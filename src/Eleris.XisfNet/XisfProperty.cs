@@ -104,6 +104,7 @@ public sealed partial class XisfProperty
     /// number type when it fits (a <c>UInt32</c> can be read as an <see cref="int"/> or a <see cref="double"/>; a floating point value is
     /// never converted to an integer).
     /// </summary>
+    /// <typeparam name="T">The type asked for.</typeparam>
     /// <exception cref="InvalidCastException">The value cannot be given as a <typeparamref name="T"/>.</exception>
     public T GetValue<T>()
     {
@@ -130,6 +131,7 @@ public sealed partial class XisfProperty
     public override string ToString() => $"{Id} ({TypeName}) = {Value}";
 
     /// <summary>Whether an identifier follows the rules of XISF: tokens separated by colons, each <c>[_a-zA-Z][_a-zA-Z0-9]*</c>.</summary>
+    /// <param name="id">The identifier; null is not valid.</param>
     public static bool IsValidId(string id) => id is not null && IdPattern().IsMatch(id);
 
     [GeneratedRegex(@"^[_a-zA-Z][_a-zA-Z0-9]*(:[_a-zA-Z][_a-zA-Z0-9]*)*\z", RegexOptions.CultureInvariant)]

@@ -8,6 +8,7 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 
 | Section of the specification | Status |
 | --- | --- |
+| 7 Conformance: unavailable objects, unknown elements and attributes | Supported |
 | 7.1 Baseline encoder | Supported, and beyond |
 | 7.2 Baseline decoder | Supported, and beyond |
 | 8.1 Fundamental scalar types | Supported, the optional 128-bit types included |
@@ -40,6 +41,12 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 | 11.11 Resolution | Supported; verified on files saved by PixInsight |
 | 11.12 Thumbnail | Supported; verified on files saved by PixInsight |
 | 11.13 Reference | Supported on read; a save writes the references expanded |
+| XML Schema of revision 1 | Not used: headers are checked by the rules of the specification, not validated against the schema |
+
+## Conformance (section 7)
+
+- An object that the library cannot decode is unavailable, and the rest of the unit stays readable: a block compressed with an unknown codec, a block of a distributed unit that cannot be reached, a checksum that does not match. The error comes when its data is asked for (an `XisfException` that says why).
+- Elements, attributes and properties that the library does not recognize are ignored, as section 7 requires, and kept: a save writes them back as they were (see [Files](files.md#the-structure-of-a-file)). Revision 1 says that core elements shall not contain elements that the specification does not define: the library never creates such elements, but it writes back those of a file it read.
 
 ## Scalars, text and properties (sections 8.1 to 8.4, 11.1)
 
@@ -48,7 +55,7 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 - Booleans are written `true` and `false`; `1`, `0` and any case of the words are read (section 8.3.4 does not say whether the words are case-sensitive).
 - Leading and trailing white space of a value is ignored (section 8.3.5).
 - Every type of section 8.4.4 is supported with its alternate names (`Byte`, `Short`, `UShort`, `Int`, `UInt`, `Float`, `Double`, `Complex`, `ByteArray`, `IVector`, `UIVector`, `Vector`, `ByteMatrix`, `IMatrix`, `UIMatrix`, `Matrix`, `Quad`), the optional 128-bit ones included (`Int128`, `UInt128`, `Float128`, `Complex128` and their vectors and matrices). `Float128` is held as its 16 bytes (`XisfFloat128`), since .NET has no binary128 number: values are written back bit for bit, text is read with correct rounding (ties to even; beyond 800 significant digits, the further digits count only by whether they are zeros) and written with the fewest digits that read back the same when rounded to nearest (at most 36).
-- Strings are written as the text of the element, never in a `value` attribute (section 11.1.6); a string that XML 1.0 cannot hold is written in a data block in UTF-8. A `value` attribute, written by some programs, is read.
+- Strings are written as the text of the element, never in a `value` attribute (section 11.1.6); a string that XML 1.0 cannot hold (a control character) is written in a data block in UTF-8. A `value` attribute, written by some programs, is read. A string with half of a surrogate pair, which UTF-8 cannot encode, makes a save throw an `InvalidOperationException`. A string with the character U+0000, which section 8.4.4.3 excludes from XISF strings, is not refused: it is written in a data block and read back.
 - Time points are written in ISO 8601 extended format, with their fraction of second and their offset (`Z` for UTC). A time point without a zone is read as UTC (section 8.4.4.4).
 - Empty vectors and matrices are written as inline blocks with an empty content (revision 1).
 - The identifiers reserved by sections 11.4 and 11.5.3, `AstrometricSolution` (11.5.3.7) included, get the type of the specification when the program creates them; see [Properties](properties.md#read-and-set-values).
@@ -64,6 +71,11 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 - The specification does not say where a table may be besides an image and the root: a `Table` in the `Metadata` element is ignored on read, and a save refuses a table property in the metadata.
 - A table with a field of a type that the library does not know is kept as an unknown element and written back.
 
+## Metadata (section 11.4)
+
+- A save writes the two properties that section 11.4 makes mandatory, `XISF:CreationTime` (a `TimePoint`) and `XISF:CreatorApplication`, and also `XISF:CreatorModule`, `XISF:CreatorOS`, `XISF:BlockAlignmentSize` and `XISF:MaxInlineBlockSize`, and `XISF:CompressionCodecs` and `XISF:CompressionLevel` when blocks are compressed. The other properties of the `Metadata` collection are written as they are. `XISF:ChecksumAlgorithms` and `XISF:OutputHints` are not written by the library.
+- The optional metadata properties of section 11.4 get their types when the program creates them (`XISF:BlockAlignmentSize` is a `UInt16`, `XISF:OriginalCreationTime` a `TimePoint`...). A file whose `XISF:CreationTime` is a `String`, as some versions of PixInsight write, is read as it is.
+
 ## Images (sections 8.5, 11.5)
 
 - Any number of dimensions and channels, the sample formats `UInt8`, `UInt16`, `UInt32`, `UInt64`, `Float32`, `Float64`, `Complex32` and `Complex64`, both pixel storage models, the color spaces `Gray`, `RGB` and `CIELab`.
@@ -71,24 +83,29 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 - `id` (`[_a-zA-Z][_a-zA-Z0-9]*`, unique among the images of the unit), `uuid` (canonical text), `imageType` (the 15 values of section 11.5.2) and `offset` (at least 0) are checked when a file is saved; a value read from a file that breaks these rules is kept, and must be corrected before the file is saved.
 - The pixels of an image, and those of a thumbnail, are never written inline (section 11.5): a block small enough to be in the header is embedded.
 - `orientation` is read and written; the library does not rotate pixels.
+- The library transforms no image geometrically, so the rule of section 11.5.3.7 (remove the `AstrometricSolution` properties after a geometric transformation) is left to the program that does.
 - The empty image cannot be created (section 8.5.1).
+- An image without `RGBWorkingSpace` or `DisplayFunction` has a null `RgbWorkingSpace` or `DisplayFunction`: the library does not put in the defaults of section 8.5 (sRGB, and the identity function), which apply to how the image is shown.
+- `uuid` is kept as written; the library does not generate UUIDs (section 11.5.2 asks for version 4 UUIDs).
 
 ## Structure (sections 9, 10)
 
 - A monolithic file is written as section 9.2 says: `XISF0100`, the header length, a zero reserved field, the header from byte 16, then the attached blocks at multiples of `XISF:BlockAlignmentSize`, the gaps filled with zeros.
 - The header starts with `<?xml version="1.0" encoding="UTF-8"?>` and an initial comment that names the format and the library; the root element is `xisf`, version `1.0`, with the XISF namespace and the schema location of section 9.5.
 - A header file (`.xish`) holds the XML header alone (section 9.3). Data that starts with `XISF0100` is a monolithic file, whatever its name. Attached blocks are refused in a header file (section 10.1), and external blocks in a monolithic file (section 10.2).
-- A data blocks file (`.xisb`) is written and read as section 9.4 says; a free element is one whose position is 0. Ids are random 64-bit numbers, written after the location as `0x` and 16 hexadecimal digits; decimal, hexadecimal, octal and binary ids are read (section 10.3); an id without prefix is decimal.
+- A data blocks file (`.xisb`) is written and read as section 9.4 says; a free element is one whose position is 0. Ids are random 64-bit numbers from the cryptographic generator of .NET (section 9.4 recommends xoshiro256\*\*; any good generator gives ids that do not collide), written after the location as `0x` and 16 hexadecimal digits; decimal, hexadecimal, octal and binary ids are read (section 10.3); an id without prefix is decimal.
 - `path(...)` locations are written relative to the header, with `@header_dir/`. Absolute paths and relative paths without `@header_dir` are read within the directories allowed (see [Distributed units](distributed.md#paths-allowed)). A URL or path extends to the last closing parenthesis.
 - Checksums are written with the primary names (`sha-1`, `sha-256`...), the digest in lowercase hexadecimal; the alternate names and any case are read. A digest is computed on the stored bytes: decoded from base64 or hexadecimal, before decompression (section 10.6.2). A block whose checksum fails is never decompressed.
 - Compressed sub-blocks that do not get smaller are stored uncompressed (revision 2); a block that compression does not make smaller is written without `compression`. Every compressed sub-block must decompress to exactly its announced size.
 - For an embedded block, `compression` and `subblocks` are on the `Data` element (section 10.6). The specification does not say where the `checksum` and `byteOrder` of an embedded block go: the library writes them on the element of the block, and reads them from either.
 - The `path(...)` and `url(...)` locations inside elements that the library does not interpret are not read: they are copied as they are, even into a monolithic file.
+- Blocks are written `inline:base64`, `embedded` (base64), attached, or in a data blocks file; `inline:hex` is read (any case) and never written.
+- White space between the children of the root element is ignored (revision 1). Elements of other namespaces at the root, which revision 1 allows as extensions, are kept as unknown elements.
 - A signed file gets a checksum on every block outside the header (sections 9.5 and 10.5).
 
 ## Optional elements (sections 11.6 to 11.13)
 
-- `FITSKeyword`: names are written without padding and in upper case, and the value of `COMMENT` and `HISTORY` keywords empty, their text in the comment (section 11.6). Values are kept as written.
+- `FITSKeyword`: names are written without padding and in upper case, and the value of `COMMENT` and `HISTORY` keywords empty, their text in the comment (section 11.6). Values are kept as written: the library does not check them against the rules of FITS (such as indexes without leading zeros).
 - `ICCProfile`: written without `byteOrder`, its embedded profile flag set (section 11.7).
 - `RGBWorkingSpace`: the luminance coefficients are derived from the chromaticities and the D50 reference white on save (section 8.5.4.1). `XisfRgbWorkingSpace.Srgb` holds the values of the example of section 11.8. The gamma `sRGB` is read in any case.
 - `DisplayFunction`: four values per parameter, in the order red (or gray), green, blue, lightness.

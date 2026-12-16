@@ -322,6 +322,7 @@ public sealed partial class XisfImage
     /// Replaces the samples, keeping the geometry. The sample format becomes the one of <typeparamref name="T"/>; the
     /// <see cref="PixelStorage"/> becomes <paramref name="layout"/>.
     /// </summary>
+    /// <typeparam name="T">The type of the samples, which gives the sample format (see <see cref="XisfSampleFormat"/>).</typeparam>
     /// <param name="samples">The samples, <see cref="SampleCount"/> of them, copied into the image.</param>
     /// <param name="layout">The order of <paramref name="samples"/>.</param>
     public void SetPixels<T>(ReadOnlySpan<T> samples, XisfPixelStorage layout = XisfPixelStorage.Planar) where T : unmanaged
@@ -1071,7 +1072,7 @@ public sealed partial class XisfImage
         _stored = null;
     }
 
-    /// <inheritdoc />
+    /// <summary>A text for display: the geometry, the sample format, the color space and the identifier.</summary>
     public override string ToString() =>
         $"{string.Join(" x ", _dimensions)} x {ChannelCount} channel(s), {SampleFormat}, {SampleFormats.ColorSpaceName(_colorSpace)}" + (Id is null ? "" : $", '{Id}'");
 }

@@ -29,6 +29,7 @@ public sealed class XisfPropertyCollection : IReadOnlyList<XisfProperty>
     public bool Contains(string id) => _items.Exists(p => p.Id == id);
 
     /// <summary>The value of the first property with an identifier, as a <typeparamref name="T"/> (see <see cref="XisfProperty.GetValue{T}"/>).</summary>
+    /// <typeparam name="T">The type asked for.</typeparam>
     /// <param name="id">The identifier.</param>
     /// <exception cref="KeyNotFoundException">No property has the identifier.</exception>
     /// <exception cref="InvalidCastException">The value cannot be given as a <typeparamref name="T"/>.</exception>
@@ -36,6 +37,7 @@ public sealed class XisfPropertyCollection : IReadOnlyList<XisfProperty>
         (Find(id) ?? throw new KeyNotFoundException($"There is no property '{id}'.")).GetValue<T>();
 
     /// <summary>The value of the first property with an identifier, as a <typeparamref name="T"/>, if there is one and it can be converted.</summary>
+    /// <typeparam name="T">The type asked for.</typeparam>
     /// <param name="id">The identifier.</param>
     /// <param name="value">The value, or the default of <typeparamref name="T"/>.</param>
     public bool TryGetValue<T>(string id, out T value)
@@ -61,6 +63,7 @@ public sealed class XisfPropertyCollection : IReadOnlyList<XisfProperty>
     /// the first property with the identifier is replaced in place, or a new one is added at the end. Returns the collection, so calls
     /// can be chained.
     /// </summary>
+    /// <typeparam name="T">The .NET type of the value, which gives the type of the property.</typeparam>
     /// <param name="id">The identifier.</param>
     /// <param name="value">The value.</param>
     /// <param name="comment">An optional comment.</param>
@@ -91,7 +94,7 @@ public sealed class XisfPropertyCollection : IReadOnlyList<XisfProperty>
     /// <summary>Removes every property.</summary>
     public void Clear() => _items.Clear();
 
-    /// <inheritdoc />
+    /// <summary>Enumerates the properties, in order.</summary>
     public IEnumerator<XisfProperty> GetEnumerator() => _items.GetEnumerator();
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
