@@ -230,6 +230,81 @@ public class ConformanceTests
         Assert.Equal(("COMMENT", "", "a comment"), keywords[2]);
     }
 
+    [Theory]
+    [InlineData("'M42 ''Orion'''", "'M42 ''Orion'''")]
+    [InlineData("  '  padded  '  ", "'  padded  '")]
+    [InlineData("''", "''")]
+    [InlineData("T", "T")]
+    [InlineData("F", "F")]
+    [InlineData("-42", "-42")]
+    [InlineData("300.", "300.")]
+    [InlineData(".5", ".5")]
+    [InlineData("-1.5E+03", "-1.5E+03")]
+    [InlineData("2.0D-5", "2.0D-5")]
+    [InlineData("1.5e-05", "1.5e-05")]
+    [InlineData("(1.5, -2)", "(1.5, -2)")]
+    [InlineData("'Nébuleuse'", "'Nébuleuse'")]
+    [InlineData("", "")]
+    public void Fits_values_are_written_without_padding(string value, string written)
+    {
+        // Section 11.6: values comply with FITS 4.0 and "encoders should not pad keyword values".
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.FitsKeywords.Add(new XisfFitsKeyword("KEY", value));
+        var keyword = ImageElement(Seeds.Save(WithImage(image))).Element(XName.Get("FITSKeyword", Raw.Ns))!;
+        Assert.Equal(written, (string?)keyword.Attribute("value"));
+    }
+
+    [Theory]
+    [InlineData("KEY", "M42", "not a FITS value")]
+    [InlineData("KEY", "'open", "not a FITS value")]
+    [InlineData("KEY", "'a'b'", "not a FITS value")]
+    [InlineData("KEY", "'tab\there'", "not a FITS value")]
+    [InlineData("KEY", "true", "not a FITS value")]
+    [InlineData("KEY", "NaN", "not a FITS value")]
+    [InlineData("KEY", "1.5.2", "not a FITS value")]
+    [InlineData("KEY", "(1, 2", "not a FITS value")]
+    [InlineData("TOOLONGNAME", "1", "at most 8 characters")]
+    [InlineData("DATE OBS", "1", "at most 8 characters")]
+    [InlineData("KEY.1", "1", "at most 8 characters")]
+    [InlineData("NAXIS01", "1", "leading zero")]
+    [InlineData("CTYPE01A", "'RA'", "leading zero")]
+    [InlineData("PC1_01", "1", "leading zero")]
+    public void Fits_keywords_outside_the_rules_of_FITS_are_refused_at_save(string name, string value, string message)
+    {
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.FitsKeywords.Add(new XisfFitsKeyword(name, value));
+        var error = Assert.Throws<InvalidOperationException>(() => Seeds.Save(WithImage(image)));
+        Assert.Contains(message, error.Message);
+        Assert.Contains("11.6", error.Message);
+    }
+
+    [Theory]
+    [InlineData("NAXIS1")]
+    [InlineData("NAXIS10")]
+    [InlineData("PC1_2")]
+    [InlineData("FILTER01")]
+    [InlineData("CCD-TEMP")]
+    [InlineData("X_BAYER")]
+    public void Fits_names_of_the_rules_are_written(string name)
+    {
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.FitsKeywords.Add(new XisfFitsKeyword(name, "1"));
+        Assert.Equal(name, (string?)ImageElement(Seeds.Save(WithImage(image))).Element(XName.Get("FITSKeyword", Raw.Ns))!.Attribute("name"));
+    }
+
+    [Fact]
+    public void A_blank_keyword_is_commentary_and_a_keyword_read_outside_the_rules_is_kept_until_a_save()
+    {
+        var image = XisfImage.Create<byte>([1], 1, 1);
+        image.FitsKeywords.Add(new XisfFitsKeyword("", "text", "more"));
+        var blank = ImageElement(Seeds.Save(WithImage(image))).Element(XName.Get("FITSKeyword", Raw.Ns))!;
+        Assert.Equal(("", "", "text more"), ((string)blank.Attribute("name")!, (string)blank.Attribute("value")!, (string)blank.Attribute("comment")!));
+
+        using var read = Raw.Read(Raw.File("<Image geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"embedded\"><FITSKeyword name=\"OBJECT\" value=\"M42\" comment=\"\"/><Data encoding=\"hex\">01</Data></Image>"));
+        Assert.Equal("M42", read.Images[0].FitsKeywords[0].Value);
+        Assert.Throws<InvalidOperationException>(() => Seeds.Save(read));
+    }
+
     [Fact]
     public void A_thumbnail_is_rgb_or_gray_with_at_most_one_alpha_channel()
     {

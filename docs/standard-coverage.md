@@ -106,7 +106,7 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 
 ## Optional elements (sections 11.6 to 11.13)
 
-- `FITSKeyword`: names are written without padding and in upper case, and the value of `COMMENT` and `HISTORY` keywords empty, their text in the comment (section 11.6). Values are kept as written: the library does not check them against the rules of FITS (such as indexes without leading zeros).
+- `FITSKeyword`: names are written without padding and in upper case, values without padding, and the value of `COMMENT`, `HISTORY` and blank keywords empty, their text in the comment (section 11.6). A save refuses a name or a value outside the rules of FITS 4.0 (at most 8 characters among `A`-`Z`, `0`-`9`, `-`, `_`; no leading zero in the index of an indexed keyword of the standard; a string, logical, integer, real or complex value); a lowercase exponent and characters beyond ASCII in a string are accepted.
 - `ICCProfile`: written without `byteOrder`, its embedded profile flag set (section 11.7).
 - `RGBWorkingSpace`: the luminance coefficients are derived from the chromaticities and the D50 reference white on save (section 8.5.4.1). `XisfRgbWorkingSpace.Srgb` holds the values of the example of section 11.8. The gamma `sRGB` is read in any case.
 - `DisplayFunction`: four values per parameter, in the order red (or gray), green, blue, lightness.

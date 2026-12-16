@@ -160,7 +160,7 @@ An optional element that this version cannot interpret is not interpreted: it st
 
 ## FITS keywords
 
-`FitsKeywords` holds the `FITSKeyword` elements of the image, in order. The value and the comment are kept as text, exactly as written: a string value keeps its single quotes, a number its digits. `UnquotedValue` gives the text of a string value. A save writes the names as section 11.6 wants them, without padding and in upper case, and the value of a `COMMENT` or `HISTORY` keyword empty: its text goes to the comment.
+`FitsKeywords` holds the `FITSKeyword` elements of the image, in order. The value and the comment are kept as text, exactly as written: a string value keeps its single quotes, a number its digits. `UnquotedValue` gives the text of a string value. A save writes the keywords as section 11.6 wants them: names without padding and in upper case, values without padding, and the value of a `COMMENT` or `HISTORY` keyword (or of a keyword with a blank name) empty, its text going to the comment. Section 11.6 also makes keywords follow the FITS 4.0 standard, so a save throws an `InvalidOperationException` for a name of more than 8 characters or with a character other than `A`-`Z`, `0`-`9`, `-` and `_`, for an index with a leading zero on an indexed keyword of the standard (`NAXIS01`), and for a value that is not a FITS value: a string in single quotes (a quote inside doubled), `T` or `F`, an integer, a real number or a complex number `(re, im)`. Two leniencies keep the files of other programs writable: the exponent of a real may be written `e`, and a string may hold characters beyond ASCII. Keywords read from a file are kept as written until the save.
 
 <!-- example: images-fits -->
 ```csharp

@@ -426,7 +426,7 @@ internal static partial class XisfWriter
 
         foreach (var keyword in image.FitsKeywords)
         {
-            var (name, value, comment) = FitsKeywordAttributes(keyword);
+            var (name, value, comment) = FitsKeywordRules.Attributes(keyword);
             e.Add(new XElement(XisfNames.Ns + "FITSKeyword", new XAttribute("name", name), new XAttribute("value", value), new XAttribute("comment", comment)));
         }
         foreach (var property in image.Properties)
@@ -486,21 +486,6 @@ internal static partial class XisfWriter
     }
 
     private static string Shorten(string text) => XisfException.Bounded(XisfText.Shorten(text));
-
-    /// <summary>
-    /// The attributes of a FITS keyword as section 11.6 wants them: the name without padding and in upper case, and the value of
-    /// <c>COMMENT</c> and <c>HISTORY</c> keywords empty, their text in the comment.
-    /// </summary>
-    internal static (string Name, string Value, string Comment) FitsKeywordAttributes(XisfFitsKeyword keyword)
-    {
-        string name = keyword.Name.Trim().ToUpperInvariant();
-        if (name is "COMMENT" or "HISTORY" && keyword.Value.Length > 0)
-        {
-            string text = keyword.Value.Trim();
-            return (name, "", keyword.Comment.Length == 0 ? text : text + " " + keyword.Comment);
-        }
-        return (name, keyword.Value, keyword.Comment);
-    }
 
     /// <summary>
     /// Copies an element that the library does not interpret. Its attached blocks, and those of its descendants, are written again at

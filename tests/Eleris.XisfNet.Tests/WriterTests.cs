@@ -222,7 +222,7 @@ public class WriterTests
     public void Text_that_XML_cannot_hold_in_an_attribute_is_refused_with_a_clear_message()
     {
         var file = Sample();
-        file.Images[0].FitsKeywords.Add(new XisfFitsKeyword("BAD", "'\u0001'"));
+        file.Images[0].FitsKeywords.Add(new XisfFitsKeyword("BAD", "'x'", "\u0001"));
         var e = Assert.Throws<InvalidOperationException>(() => Seeds.Save(file));
         Assert.Contains("XML 1.0", e.Message);
     }
