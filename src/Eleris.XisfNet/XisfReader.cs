@@ -218,6 +218,12 @@ internal static class XisfReader
         {
             throw new XisfException($"The XML header is not valid XML: {e.Message}", e);
         }
+        catch (ArgumentOutOfRangeException e)
+        {
+            // The XML reader of .NET throws it when an invalid byte sequence in the XML declaration switches it to another encoding
+            // (a BCL fault found by the fuzzer, seed 2, input 17943): the header is damaged, whatever the cause.
+            throw new XisfException($"The XML header is not valid XML: the reader of .NET failed on it ({e.GetType().Name}).", e);
+        }
     }
 
     private static Parsed Parse(byte[] header, long offset, bool headerFile, ByteSource source, BlockResources resources, XisfReadOptions options)

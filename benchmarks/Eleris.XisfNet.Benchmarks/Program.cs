@@ -109,7 +109,7 @@ static void Quick(DataSize size, string filter, DataKind? only)
             var data = BenchmarkData.Get(kind, size);
             int level = BlockCodecs.NativeLevel(BlockCodecs.Find(codec)!, null);
             var (stored, compression) = BlockCompression.Compress(data, codec, level, true, BenchmarkData.ItemSize(kind))!.Value;
-            Console.WriteLine($"| block {codec} {kind} | write {Speed(data.Length, () => BlockCompression.Compress(data, codec, level, true, BenchmarkData.ItemSize(kind)))} | read {Speed(data.Length, () => compression.Decompress(stored, "quick"))} | | |");
+            Console.WriteLine($"| block {codec} {kind} | write {Speed(data.Length, () => BlockCompression.Compress(data, codec, level, true, BenchmarkData.ItemSize(kind)))} | read {Speed(data.Length, () => compression.Decompress(stored, "quick", Eleris.XisfNet.XisfReadOptions.Default))} | | |");
         }
     }
 

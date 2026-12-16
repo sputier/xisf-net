@@ -66,5 +66,5 @@ public class BlockBenchmarks
     public int Compress() => BlockCompression.Compress(_input, Codec, Level, shuffle: true, BenchmarkData.ItemSize(Kind))!.Value.Data.Length;
 
     [Benchmark]
-    public int Decompress() => _compression.Decompress(_stored, "benchmark").Length;
+    public int Decompress() => _compression.Decompress(_stored, "benchmark", Eleris.XisfNet.XisfReadOptions.Default).Length;
 }

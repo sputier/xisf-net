@@ -10,6 +10,15 @@ namespace Eleris.XisfNet.Tests;
 public class FuzzRegressionTests
 {
     [Fact]
+    public void An_invalid_byte_in_the_xml_declaration_is_an_XisfException()
+    {
+        // Found with the untrusted limits (issue #40): the XML reader of .NET threw an ArgumentOutOfRangeException from its encoding switch.
+        byte[] header = [.. "<?xml version=\"1.0"u8, 0xA2, .. " encoding="u8, 0x83, .. "UTF-8\"?>"u8];
+        Assert.Throws<XisfException>(() => XisfFile.Read(new MemoryStream(header)));
+        Assert.Throws<XisfException>(() => XisfFile.Open(new MemoryStream(header)));
+    }
+
+    [Fact]
     public void A_message_that_quotes_a_huge_value_is_shortened_in_the_middle()
     {
         string format = "A" + new string('x', 100_000) + "Z";

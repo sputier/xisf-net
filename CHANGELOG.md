@@ -84,3 +84,4 @@
   before each multiplication, as for thumbnails. The `Image` and `Thumbnail` attributes shared by both elements are parsed by one
   piece of code, and the values quoted in their messages are shortened. The libzstd interoperability tests are reported as skipped,
   not passed, when Node.js is missing.
+- `XisfReadOptions.Untrusted`, a ready-made set of limits for files you do not control, and `MaxDecompressionRatio`, an optional cap (off by default, 1000 in `Untrusted`) on how many times its stored size a compressed block of more than 16 MiB may decompress to. The defaults are unchanged. An invalid byte in the XML declaration of a header is now an `XisfException` (#40).

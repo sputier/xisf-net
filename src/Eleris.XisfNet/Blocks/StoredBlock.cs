@@ -303,7 +303,7 @@ internal sealed class StoredBlock
 
     private void CheckFeasible()
     {
-        if (Compression is { } compression && StoredSize >= 0) compression.CheckFeasible(StoredSize, Context);
+        if (Compression is { } compression && StoredSize >= 0) compression.CheckFeasible(StoredSize, Context, _options);
     }
 
     private void EnsureReadable()
@@ -412,7 +412,7 @@ internal sealed class StoredBlock
         return stored;
     }
 
-    private byte[] Finish(byte[] stored) => Compression is null ? stored : Compression.Decompress(stored, Context);
+    private byte[] Finish(byte[] stored) => Compression is null ? stored : Compression.Decompress(stored, Context, _options);
 
     private void Verify(string actual)
     {

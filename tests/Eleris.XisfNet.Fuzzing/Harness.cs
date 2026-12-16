@@ -85,7 +85,8 @@ public readonly record struct Variant(bool Async, bool FromPath, bool ForwardOnl
         WithResolver: random.Next(3) == 0,
         AllowOtherDirectory: random.Next(5) == 0,
         Distributed: random.Next(4) == 0,
-        DefaultLimits: random.Next(10) == 0,
+        // Non-short-circuit: the random sequence must not change with the environment variable.
+        DefaultLimits: random.Next(10) == 0 | Harness.UntrustedRun,
         // A damaged block with a checksum is refused before it is decoded: without the check, the decoders see the damage.
         NoChecksums: random.Next(2) == 0);
 }
@@ -122,6 +123,18 @@ public sealed class Harness : IDisposable
     /// is read about twenty times. Exceeding it means an allocation that no limit governs.
     /// </summary>
     public const long DefaultLimitsBudget = 48L << 30;
+
+    /// <summary>
+    /// Whether the inputs read with "the default limits" are read with <see cref="XisfReadOptions.Untrusted"/> instead, and all of them:
+    /// <c>XISFNET_FUZZ_UNTRUSTED=1</c>. This measures what the ready-made set allows a file to take.
+    /// </summary>
+    public static bool UntrustedRun { get; } = Environment.GetEnvironmentVariable("XISFNET_FUZZ_UNTRUSTED") == "1";
+
+    /// <summary>
+    /// The budget of an input read with the untrusted set: about twenty reads of the three blocks of 256 MiB that one read may hold, a
+    /// block read at a time and each result also copied.
+    /// </summary>
+    public const long UntrustedBudget = 2L << 30;
 
     public const string CanaryName = "fuzz-canary.xisb";
 
@@ -250,8 +263,9 @@ public sealed class Harness : IDisposable
         long allocated = GC.GetTotalAllocatedBytes(precise: false) - before;
         Statistics.Max("allocated bytes", allocated, $"{input}, {variant}");
         Statistics.Max("milliseconds", clock.ElapsedMilliseconds, $"{input}, {variant}");
-        if (allocated > (variant.DefaultLimits ? DefaultLimitsBudget : AllocationBudget))
-            run.Report(FindingKind.Memory, "allocations", $"{allocated / (1 << 20)} MiB allocated for an input of {input.TotalSize} bytes ({variant}); the budget is {(variant.DefaultLimits ? DefaultLimitsBudget : AllocationBudget) >> 20} MiB.");
+        long budget = variant.DefaultLimits ? (UntrustedRun ? UntrustedBudget : DefaultLimitsBudget) : AllocationBudget;
+        if (allocated > budget)
+            run.Report(FindingKind.Memory, "allocations", $"{allocated / (1 << 20)} MiB allocated for an input of {input.TotalSize} bytes ({variant}); the budget is {budget >> 20} MiB.");
         return run.Findings;
     }
 
@@ -269,7 +283,7 @@ public sealed class Harness : IDisposable
             get
             {
                 // The default limits too: what may escape does not depend on them, only the memory that a file may take.
-                var options = variant.DefaultLimits ? XisfReadOptions.Default : TightOptions;
+                var options = variant.DefaultLimits ? (UntrustedRun ? XisfReadOptions.Untrusted : XisfReadOptions.Default) : TightOptions;
                 if (variant.NoChecksums) options = options with { VerifyChecksums = false };
                 if (variant.WithResolver) options = options with { UrlResolver = Resolve };
                 if (variant.AllowOtherDirectory) options = options with { AllowedBlockDirectories = [harness.Allowed] };
