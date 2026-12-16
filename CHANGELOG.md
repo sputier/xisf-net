@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Checked against 43 files saved by PixInsight: `Resolution`, `DisplayFunction`, `Thumbnail`, `ICCProfile`, properties and keywords are read without any change to the library, saved and read again with the same values; `docs/compatibility.md` lists what was seen. `ColorFilterArray` and `RGBWorkingSpace` are in none of them and remain unverified.
+
 - `ReadRows`, `CopyRows` and their asynchronous versions no longer decode the whole compressed block on every call (#47). A block divided into sub-blocks and not byte-shuffled is decoded one sub-block at a time, so only those that cover the rows are read; any other compressed block is decoded whole, and the file keeps that one decoded unit (at most `MaxBlockSize` bytes, freed with the file) once it is asked for twice in a row. Reading a 140 MB zlib image in bands went from 5.7 s to 0.5 s and from 4.4 GB allocated to 0.4 GB. Read limits and checksum verification are unchanged. The `--peak` benchmarks gain `open-bands` and `open-bands-async`.
 
 - Repository set up: library project (`Eleris.XisfNet`, net10.0, no dependency), tests, documentation site, CI and release workflows.

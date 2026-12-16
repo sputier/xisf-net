@@ -64,3 +64,18 @@ What the Python package does not read or write cannot be compared with it:
 ## PixInsight
 
 A file written by PixInsight 1.9.3 (three `Float32` RGB images of 4144 x 2822 with a header of 1.2 MB) is read by tests of the library when it is on the machine. The file is large and not part of the repository, so these tests are skipped when it is absent, and in the continuous integration.
+
+### 43 files saved by PixInsight
+
+The library was run on 43 files saved by PixInsight (versions 1.8.9 to 1.9.6, on Windows, macOS and Linux; 49 MB to 1.3 GB, 60 images in all, none compressed, `Float32` and `UInt8` samples). Every file was opened with `XisfFile.Open`, all the properties, keywords and optional elements were read, every pixel was read by rows, and the file was saved again, read again and also read with the Python package. These files belong to third parties and are not part of the repository; the tests in `PixInsightFormTests` reproduce the forms of `Resolution`, `DisplayFunction`, `Thumbnail` and `ICCProfile` and of a `String` creation time with synthetic data; the other lines of the table were checked by running the 43 files.
+
+| Element | Seen in the files | Result |
+| --- | --- | --- |
+| `Resolution` | 22 files: `horizontal`, `vertical` and `unit="inch"`, always 72 | Read as it is, saved back identically |
+| `DisplayFunction` | 21 files: `m`, `s`, `h`, `l` and `r`, four values each (red, green, blue, lightness; lightness midtones always 0.5), up to 19 significant digits, no `name` | Read to the last digit, saved back identically |
+| `Thumbnail` | 22 files, one per image: `UInt8`, two dimensions, 400 pixels wide, `Gray` or `RGB`, no `pixelStorage`, no `bounds`, attached block | Decoded; its bytes are those of the block; saved back identically |
+| `ICCProfile` | 4 files: no attribute but the location, inline in base64 (3 files) or attached (1 file) | The bytes are those of the block. PixInsight leaves the embedded profile flag clear; a save sets it, as section 11.7 requires, and changes nothing else |
+| Properties and `FITSKeyword` | All files, 11 property types: `String`, `Float64`, `F64Vector`, `F64Matrix`, `Boolean`, `TimePoint`, `UInt16`, `UInt32`, `Int32`, `Float32`, `UI32Vector` | Read; saved back with the same values |
+| `Metadata` | `XISF:CreationTime` is a `String` (an ISO 8601 date) in most files and a `TimePoint` in the others; `XISF:BlockAlignmentSize` and `XISF:MaxInlineBlockSize` are `UInt16` | Read as they are; a save writes its own values for the properties that describe the file |
+
+No element was left in `UnknownElements`, no exception or warning was raised, and the pixels read from a saved copy are those of the original (also read by the Python package, bit for bit). `ColorFilterArray` and `RGBWorkingSpace` are in none of the files: their forms are still written from the specification only, and remain unverified against PixInsight.
