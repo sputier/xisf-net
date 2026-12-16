@@ -103,14 +103,12 @@ public sealed record XisfColorFilterArray
     {
         long expected = (long)width * height;
         if (pattern.Length != expected)
-            return $"The pattern '{Shorten(pattern)}' has {pattern.Length} filters, but a width of {width} and a height of {height} need {expected}.";
+            return $"The pattern '{XisfText.Shorten(pattern)}' has {pattern.Length} filters, but a width of {width} and a height of {height} need {expected}.";
         foreach (char c in pattern)
             if (!Filters.Contains(c, StringComparison.Ordinal))
-                return $"The pattern '{Shorten(pattern)}' holds '{c}', which is not a filter: use R, G, B, W, C, M, Y or 0.";
+                return $"The pattern '{XisfText.Shorten(pattern)}' holds '{c}', which is not a filter: use R, G, B, W, C, M, Y or 0.";
         return null;
     }
-
-    private static string Shorten(string text) => text.Length <= 64 ? text : text[..64] + "...";
 }
 
 /// <summary>Four values, one for each of the red, green and blue channels of an image and one for its luminance (CIE L*).</summary>

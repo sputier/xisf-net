@@ -103,6 +103,16 @@ public class HardeningTests
     }
 
     [Fact]
+    public void A_geometry_whose_sample_count_overflows_is_refused_at_the_highest_pixel_limit()
+    {
+        // 2^26 x 2^30 x 256 samples is 2^64, which wraps to 0 in a 64-bit product: checked after the multiplication, it passed the limit,
+        // and an image of 0 bytes with huge dimensions was accepted. The product is now checked before each multiplication.
+        byte[] bytes = Raw.File("<Image geometry=\"67108864:1073741824:256:1\" sampleFormat=\"UInt8\" location=\"inline:hex\"></Image>");
+        var e = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions(MaxPixelCount: long.MaxValue / 64)));
+        Assert.Equal("MaxPixelCount", e.LimitName);
+    }
+
+    [Fact]
     public void The_dimensions_of_an_image_cannot_be_changed_through_a_cast()
     {
         var image = XisfImage.Create<byte>(new byte[4], 2, 2);

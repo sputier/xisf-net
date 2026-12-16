@@ -10,7 +10,7 @@ namespace Eleris.XisfNet;
 /// <summary>Reads the structure of a monolithic file: the preamble, the XML header, and the elements it describes.</summary>
 internal static class XisfReader
 {
-    private static readonly HashSet<string> ImageAttributes =
+    private static readonly HashSet<string> KnownImageAttributes =
     [
         "geometry", "sampleFormat", "bounds", "colorSpace", "pixelStorage", "imageType", "offset", "orientation", "id", "uuid",
         "location", "byteOrder", "checksum", "compression", "subblocks",
@@ -303,18 +303,8 @@ internal static class XisfReader
 
         string geometry = (string?)element.Attribute("geometry") ?? throw new XisfException($"{context}: the geometry attribute is missing.");
         string[] parts = geometry.Split(':');
-        if (parts.Length < 2) throw new XisfException($"{context}: the geometry '{geometry}' is not dimension:...:channel-count.");
-        var numbers = new int[parts.Length];
-        long samples = 1;
-        for (int i = 0; i < parts.Length; i++)
-        {
-            if (!int.TryParse(parts[i].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out numbers[i]) || numbers[i] < 1)
-                throw new XisfException($"{context}: the geometry '{geometry}' has a size that is not a positive integer: '{parts[i]}'.");
-            samples *= numbers[i];
-            if (samples > options.MaxPixelCount)
-                throw new XisfLimitExceededException($"{context}: the geometry '{geometry}' has more samples than MaxPixelCount ({options.MaxPixelCount}).",
-                    nameof(options.MaxPixelCount));
-        }
+        if (parts.Length < 2) throw new XisfException($"{context}: the geometry '{XisfText.Shorten(geometry)}' is not dimension:...:channel-count.");
+        int[] numbers = ImageAttributes.ParseSizes(parts, geometry, context, options.MaxPixelCount, out long samples);
         int channels = numbers[^1];
         int[] dimensions = numbers[..^1];
 
@@ -322,17 +312,7 @@ internal static class XisfReader
         if (!SampleFormats.TryParse(formatText, out var format))
             throw new XisfException($"{context}: the sample format '{formatText}' is not a format of XISF 1.0.");
 
-        var storage = XisfPixelStorage.Planar;
-        string? storageText = (string?)element.Attribute("pixelStorage");
-        if (storageText is not null)
-        {
-            storage = storageText.Trim().ToLowerInvariant() switch
-            {
-                "planar" => XisfPixelStorage.Planar,
-                "normal" => XisfPixelStorage.Normal,
-                _ => throw new XisfException($"{context}: the pixel storage '{storageText}' is neither 'Planar' nor 'Normal'."),
-            };
-        }
+        var storage = ImageAttributes.ParsePixelStorage((string?)element.Attribute("pixelStorage"), context);
 
         var block = StoredBlock.Parse(element, context, source, options, budget, resources)
             ?? throw new XisfException($"{context}: the image has no location attribute: where its pixels are is not said.");
@@ -341,34 +321,20 @@ internal static class XisfReader
         // The size of an uncompressed block in another file is known when the block is resolved: it is checked then.
         block.ExpectedDataSize = bytes;
         if (block.DataSize >= 0 && block.DataSize != bytes)
-            throw new XisfException($"{context}: the geometry '{geometry}' of {format} samples needs {bytes} bytes, but the data block holds {block.DataSize}.");
+            throw new XisfException($"{context}: the geometry '{XisfText.Shorten(geometry)}' of {format} samples needs {bytes} bytes, but the data block holds {block.DataSize}.");
 
         var image = XisfImage.FromFile(dimensions, channels, format, storage, block);
         image.Id = id;
 
-        string? space = (string?)element.Attribute("colorSpace");
-        if (space is not null)
-        {
-            if (!SampleFormats.TryParseColorSpace(space, out var colorSpace))
-                throw new XisfException($"{context}: the color space '{space}' is not Gray, RGB or CIELab.");
-            if (channels < SampleFormats.NominalChannels(colorSpace))
-                throw new XisfException($"{context}: the color space {space} needs at least {SampleFormats.NominalChannels(colorSpace)} channels, but the geometry has {channels}.");
+        if (ImageAttributes.ParseColorSpace((string?)element.Attribute("colorSpace"), channels, context) is { } colorSpace)
             image.SetColorSpaceUnchecked(colorSpace);
-        }
-
-        string? bounds = (string?)element.Attribute("bounds");
-        if (bounds is not null)
-        {
-            string[] b = bounds.Split(':');
-            if (b.Length != 2 || !TryParseDouble(b[0], out double low) || !TryParseDouble(b[1], out double high))
-                throw new XisfException($"{context}: the bounds '{bounds}' are not lower:upper.");
+        if (ImageAttributes.ParseBounds((string?)element.Attribute("bounds"), context, finite: false) is (double low, double high))
             image.Bounds = new XisfBounds(low, high);
-        }
 
         string? offset = (string?)element.Attribute("offset");
         if (offset is not null)
         {
-            if (!TryParseDouble(offset, out double value)) throw new XisfException($"{context}: the offset '{offset}' is not a number.");
+            if (!XisfText.TryParse(offset, out double value)) throw new XisfException($"{context}: the offset '{XisfText.Shorten(offset)}' is not a number.");
             image.Offset = value;
         }
 
@@ -376,14 +342,14 @@ internal static class XisfReader
         if (orientation is not null)
         {
             if (!SampleFormats.TryParseOrientation(orientation, out var o))
-                throw new XisfException($"{context}: the orientation '{orientation}' is not one of 0, flip, 90, 90;flip, -90, -90;flip, 180, 180;flip.");
+                throw new XisfException($"{context}: the orientation '{XisfText.Shorten(orientation)}' is not one of 0, flip, 90, 90;flip, -90, -90;flip, 180, 180;flip.");
             image.Orientation = o;
         }
 
         image.ImageType = (string?)element.Attribute("imageType");
         image.Uuid = (string?)element.Attribute("uuid");
         foreach (var attribute in element.Attributes())
-            if (!attribute.IsNamespaceDeclaration && !(attribute.Name.NamespaceName == "" && ImageAttributes.Contains(attribute.Name.LocalName)))
+            if (!attribute.IsNamespaceDeclaration && !(attribute.Name.NamespaceName == "" && KnownImageAttributes.Contains(attribute.Name.LocalName)))
                 image.UnknownAttributes.Add(new XAttribute(attribute));
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -421,9 +387,6 @@ internal static class XisfReader
         }
         return image;
     }
-
-    private static bool TryParseDouble(string text, out double value) =>
-        double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
 
     /// <summary>
     /// Records the attached blocks of an element that the library does not interpret, and of its descendants, so that they can be written

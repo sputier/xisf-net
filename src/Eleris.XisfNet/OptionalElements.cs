@@ -100,8 +100,6 @@ internal static class OptionalElements
     }
 
     /// <summary>An attribute value for a message: a hostile header can hold values of megabytes.</summary>
-    private static string Short(string text) => text.Length <= 64 ? text : text[..64] + "...";
-
     private static string Required(XElement element, string attribute, string context) =>
         (string?)element.Attribute(attribute) ?? throw new XisfException($"{context}: the {attribute} attribute is missing.");
 
@@ -111,7 +109,7 @@ internal static class OptionalElements
     private static double Number(XElement element, string attribute, string context)
     {
         string text = Required(element, attribute, context);
-        if (!TryNumber(text, out double value)) throw new XisfException($"{context}: {attribute} '{Short(text)}' is not a finite number.");
+        if (!TryNumber(text, out double value)) throw new XisfException($"{context}: {attribute} '{XisfText.Shorten(text)}' is not a finite number.");
         return value;
     }
 
@@ -119,7 +117,7 @@ internal static class OptionalElements
     {
         string text = Required(element, attribute, context);
         if (!int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int value) || value < 1)
-            throw new XisfException($"{context}: {attribute} '{Short(text)}' is not a positive integer.");
+            throw new XisfException($"{context}: {attribute} '{XisfText.Shorten(text)}' is not a positive integer.");
         return value;
     }
 
@@ -129,10 +127,10 @@ internal static class OptionalElements
         string text = Required(element, attribute, context);
         string[] parts = text.Split(':');
         var values = new double[count];
-        if (parts.Length != count) throw new XisfException($"{context}: {attribute} '{Short(text)}' must hold {count} numbers separated by colons.");
+        if (parts.Length != count) throw new XisfException($"{context}: {attribute} '{XisfText.Shorten(text)}' must hold {count} numbers separated by colons.");
         for (int i = 0; i < count; i++)
             if (!TryNumber(parts[i], out values[i]))
-                throw new XisfException($"{context}: {attribute} '{Short(text)}' holds '{Short(parts[i])}', which is not a finite number.");
+                throw new XisfException($"{context}: {attribute} '{XisfText.Shorten(text)}' holds '{XisfText.Shorten(parts[i])}', which is not a finite number.");
         return values;
     }
 
@@ -158,7 +156,7 @@ internal static class OptionalElements
             {
                 "inch" => XisfResolutionUnit.Inch,
                 "cm" => XisfResolutionUnit.Centimeter,
-                _ => throw new XisfException($"{context}: the unit '{Short(unitText)}' is neither 'inch' nor 'cm'."),
+                _ => throw new XisfException($"{context}: the unit '{XisfText.Shorten(unitText)}' is neither 'inch' nor 'cm'."),
             };
         }
         return new XisfResolution(horizontal, vertical, unit);
@@ -200,7 +198,7 @@ internal static class OptionalElements
         XisfGamma gamma;
         if (string.Equals(gammaText.Trim(), "sRGB", StringComparison.OrdinalIgnoreCase)) gamma = XisfGamma.Srgb;
         else if (TryNumber(gammaText, out double exponent) && exponent > 0) gamma = XisfGamma.FromExponent(exponent);
-        else throw new XisfException($"{context}: the gamma '{Short(gammaText)}' is neither 'sRGB' nor a number greater than 0.");
+        else throw new XisfException($"{context}: the gamma '{XisfText.Shorten(gammaText)}' is neither 'sRGB' nor a number greater than 0.");
         return new XisfRgbWorkingSpace(x, y, luminance, gamma, (string?)e.Attribute("name"));
     }
 
@@ -233,54 +231,22 @@ internal static class OptionalElements
     {
         string geometry = Required(e, "geometry", context);
         string[] parts = geometry.Split(':');
-        if (parts.Length != 3) throw new XisfException($"{context}: the geometry '{Short(geometry)}' is not width:height:channel-count: a thumbnail has two dimensions.");
-        var numbers = new int[3];
-        long samples = 1;
-        for (int i = 0; i < 3; i++)
-        {
-            if (!int.TryParse(parts[i].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out numbers[i]) || numbers[i] < 1)
-                throw new XisfException($"{context}: the geometry '{Short(geometry)}' has a size that is not a positive integer: '{Short(parts[i])}'.");
-            if (numbers[i] > options.MaxPixelCount / samples)
-                throw new XisfLimitExceededException($"{context}: the geometry '{Short(geometry)}' has more samples than MaxPixelCount ({options.MaxPixelCount}).",
-                    nameof(options.MaxPixelCount));
-            samples *= numbers[i];
-        }
-        int width = numbers[0], height = numbers[1], channels = numbers[2];
+        if (parts.Length != 3) throw new XisfException($"{context}: the geometry '{XisfText.Shorten(geometry)}' is not width:height:channel-count: a thumbnail has two dimensions.");
+        int[] sizes = ImageAttributes.ParseSizes(parts, geometry, context, options.MaxPixelCount, out long samples);
+        int width = sizes[0], height = sizes[1], channels = sizes[2];
 
         string formatText = Required(e, "sampleFormat", context);
         if (!SampleFormats.TryParse(formatText, out var format) || format is not (XisfSampleFormat.UInt8 or XisfSampleFormat.UInt16))
-            throw new XisfException($"{context}: the sample format '{Short(formatText)}' is not UInt8 or UInt16, the formats of a thumbnail.");
+            throw new XisfException($"{context}: the sample format '{XisfText.Shorten(formatText)}' is not UInt8 or UInt16, the formats of a thumbnail.");
 
-        var space = XisfColorSpace.Gray;
-        string? spaceText = (string?)e.Attribute("colorSpace");
-        if (spaceText is not null)
-        {
-            if (!SampleFormats.TryParseColorSpace(spaceText, out space))
-                throw new XisfException($"{context}: the color space '{Short(spaceText)}' is not Gray, RGB or CIELab.");
-            if (channels < SampleFormats.NominalChannels(space))
-                throw new XisfException($"{context}: the color space {Short(spaceText)} needs at least {SampleFormats.NominalChannels(space)} channels, but the geometry has {channels}.");
-        }
-
-        var storage = XisfPixelStorage.Planar;
-        string? storageText = (string?)e.Attribute("pixelStorage");
-        if (storageText is not null)
-        {
-            storage = storageText.Trim().ToLowerInvariant() switch
-            {
-                "planar" => XisfPixelStorage.Planar,
-                "normal" => XisfPixelStorage.Normal,
-                _ => throw new XisfException($"{context}: the pixel storage '{Short(storageText)}' is neither 'Planar' nor 'Normal'."),
-            };
-        }
+        var space = ImageAttributes.ParseColorSpace((string?)e.Attribute("colorSpace"), channels, context) ?? XisfColorSpace.Gray;
+        var storage = ImageAttributes.ParsePixelStorage((string?)e.Attribute("pixelStorage"), context);
 
         XisfBounds? bounds = null;
-        string? boundsText = (string?)e.Attribute("bounds");
-        if (boundsText is not null)
+        if (ImageAttributes.ParseBounds((string?)e.Attribute("bounds"), context, finite: true) is (double low, double high))
         {
-            string[] b = boundsText.Split(':');
-            if (b.Length != 2 || !TryNumber(b[0], out double low) || !TryNumber(b[1], out double high))
-                throw new XisfException($"{context}: the bounds '{Short(boundsText)}' are not lower:upper.");
-            if (low >= high) throw new XisfException($"{context}: the lower bound {b[0].Trim()} must be below the upper bound {b[1].Trim()}.");
+            if (low >= high)
+                throw new XisfException($"{context}: the lower bound {XisfText.Format(low)} must be below the upper bound {XisfText.Format(high)}.");
             bounds = new XisfBounds(low, high);
         }
 
@@ -292,12 +258,12 @@ internal static class OptionalElements
             throw new XisfLimitExceededException($"{context}: the thumbnail holds {expected} bytes, more than an array can hold.", nameof(options.MaxBlockSize));
         block.CheckSizeForMemory(expected);
         if (block.DataSize != expected)
-            throw new XisfException($"{context}: the geometry '{Short(geometry)}' of {format} samples needs {expected} bytes, but the data block holds {block.DataSize}.");
+            throw new XisfException($"{context}: the geometry '{XisfText.Shorten(geometry)}' of {format} samples needs {expected} bytes, but the data block holds {block.DataSize}.");
 
         blocks.Add(new PendingBlock(block, bytes =>
         {
             if (bytes.Length != expected)
-                throw new XisfException($"{context}: the geometry '{Short(geometry)}' of {format} samples needs {expected} bytes, but the data block holds {bytes.Length}.");
+                throw new XisfException($"{context}: the geometry '{XisfText.Shorten(geometry)}' of {format} samples needs {expected} bytes, but the data block holds {bytes.Length}.");
             if (Endian.MustSwap(block.Info.ByteOrder)) Endian.SwapInPlace(bytes, size);
             image.Thumbnail = XisfThumbnail.FromBytes(bytes, width, height, channels, format, space, storage, bounds);
         }));
@@ -312,14 +278,14 @@ internal static class OptionalElements
         if (image.ColorFilterArray is { } cfa)
         {
             var e = new XElement(XisfNames.Ns + "ColorFilterArray",
-                new XAttribute("pattern", cfa.Pattern), new XAttribute("width", Int(cfa.Width)), new XAttribute("height", Int(cfa.Height)));
+                new XAttribute("pattern", cfa.Pattern), new XAttribute("width", XisfText.Format(cfa.Width)), new XAttribute("height", XisfText.Format(cfa.Height)));
             if (cfa.Name is not null) e.SetAttributeValue("name", cfa.Name);
             imageElement.Add(e);
         }
         if (image.Resolution is { } resolution)
         {
             imageElement.Add(new XElement(XisfNames.Ns + "Resolution",
-                new XAttribute("horizontal", Number(resolution.Horizontal)), new XAttribute("vertical", Number(resolution.Vertical)),
+                new XAttribute("horizontal", XisfText.Format(resolution.Horizontal)), new XAttribute("vertical", XisfText.Format(resolution.Vertical)),
                 new XAttribute("unit", resolution.Unit == XisfResolutionUnit.Inch ? "inch" : "cm")));
         }
         if (image.DisplayFunction is { } display)
@@ -351,7 +317,7 @@ internal static class OptionalElements
         if (image.Thumbnail is { } thumbnail)
         {
             var e = new XElement(XisfNames.Ns + "Thumbnail",
-                new XAttribute("geometry", $"{Int(thumbnail.Width)}:{Int(thumbnail.Height)}:{Int(thumbnail.ChannelCount)}"),
+                new XAttribute("geometry", $"{XisfText.Format(thumbnail.Width)}:{XisfText.Format(thumbnail.Height)}:{XisfText.Format(thumbnail.ChannelCount)}"),
                 new XAttribute("sampleFormat", thumbnail.SampleFormat.ToString()),
                 new XAttribute("colorSpace", SampleFormats.ColorSpaceName(thumbnail.ColorSpace)));
             if (thumbnail.PixelStorage == XisfPixelStorage.Normal) e.SetAttributeValue("pixelStorage", "Normal");
@@ -382,12 +348,8 @@ internal static class OptionalElements
         return copy;
     }
 
-    private static string Int(int value) => value.ToString(CultureInfo.InvariantCulture);
-
-    private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
-
     private static string Channels(XisfChannelValues v) =>
-        string.Join(':', new[] { v.Red, v.Green, v.Blue, v.Luminance }.Select(Number));
+        string.Join(':', new[] { v.Red, v.Green, v.Blue, v.Luminance }.Select(XisfText.Format));
 
-    private static string Triple(XisfRgbValues v) => string.Join(':', new[] { v.Red, v.Green, v.Blue }.Select(Number));
+    private static string Triple(XisfRgbValues v) => string.Join(':', new[] { v.Red, v.Green, v.Blue }.Select(XisfText.Format));
 }
