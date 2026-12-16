@@ -12,6 +12,9 @@ namespace Eleris.XisfNet;
 /// </summary>
 public sealed record XisfReadOptions
 {
+    /// <summary>Options with the default values, the same as <see cref="Default"/>.</summary>
+    public XisfReadOptions() { }
+
     /// <summary>
     /// The largest XML header, in bytes. The default is 4 MiB; the header of a PixInsight file with a long processing history is about
     /// 1 MiB.

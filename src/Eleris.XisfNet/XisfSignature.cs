@@ -221,6 +221,9 @@ public sealed class XisfSignatureSigner
 /// </summary>
 public sealed record XisfSignatureVerificationOptions
 {
+    /// <summary>Options with the default values, the same as <see cref="Default"/>.</summary>
+    public XisfSignatureVerificationOptions() { }
+
     /// <summary>The default options: no key, no trust validator, SHA-1 refused.</summary>
     public static XisfSignatureVerificationOptions Default { get; } = new();
 
@@ -303,7 +306,7 @@ public sealed class XisfSignatureVerificationResult
     /// </summary>
     public X509Certificate2? GetSignerCertificate() => _signerCertificate is null ? null : X509CertificateLoader.LoadCertificate(_signerCertificate);
 
-    /// <inheritdoc/>
+    /// <summary>A text for display: the status and the message.</summary>
     public override string ToString() => $"{Status}: {Message}";
 }
 

@@ -220,7 +220,7 @@ public readonly record struct XisfGamma
     /// <summary>Whether the function is sRGB.</summary>
     public bool IsSrgb => Exponent is null;
 
-    /// <inheritdoc />
+    /// <summary>The gamma as written in the <c>gamma</c> attribute: the exponent, or <c>sRGB</c>.</summary>
     public override string ToString() => Exponent is { } e ? e.ToString("R", CultureInfo.InvariantCulture) : "sRGB";
 }
 
@@ -363,7 +363,7 @@ public sealed class XisfIccProfile
     /// <summary>A copy of the bytes of the profile.</summary>
     public byte[] ToArray() => (byte[])_data.Clone();
 
-    /// <inheritdoc />
+    /// <summary>A text for display: the size of the profile.</summary>
     public override string ToString() => $"ICC profile, {_data.Length} bytes";
 }
 
@@ -476,6 +476,6 @@ public sealed class XisfThumbnail
     /// <summary>The bytes of the samples in the byte order of the machine, not copied.</summary>
     internal byte[] SampleBytes => _samples;
 
-    /// <inheritdoc />
+    /// <summary>A text for display: the geometry, the sample format and the color space.</summary>
     public override string ToString() => $"{Width} x {Height} x {ChannelCount} channel(s), {SampleFormat}, {SampleFormats.ColorSpaceName(ColorSpace)}";
 }

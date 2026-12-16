@@ -10,4 +10,7 @@
     <Project Path="tests/Eleris.XisfNet.Fuzzing/Eleris.XisfNet.Fuzzing.csproj" />
     <Project Path="tests/Eleris.XisfNet.Tests/Eleris.XisfNet.Tests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/DocGen/DocGen.csproj" />
+  </Folder>
 </Solution>

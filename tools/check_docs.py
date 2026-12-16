@@ -150,7 +150,8 @@ def check_structure(page: Page, error) -> None:
             previous_level = level
             slug = slugify(text)
             page.ids.add(slug)
-            if slug in seen_ids:
+            # The generated API pages link to members through <a id> anchors: a member named like a section (Properties) is fine there.
+            if slug in seen_ids and not page.rel.startswith("docs/api/"):
                 error(page, line, f"duplicate heading id '{slug}' (first at line {seen_ids[slug]})")
             seen_ids.setdefault(slug, line)
 

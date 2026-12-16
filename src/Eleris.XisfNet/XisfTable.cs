@@ -100,7 +100,7 @@ public sealed class XisfTableStructure : IReadOnlyList<XisfTableField>
     /// <param name="id">The identifier, compared exactly.</param>
     public int IndexOf(string id) => _indexes.GetValueOrDefault(id, -1);
 
-    /// <inheritdoc />
+    /// <summary>Enumerates the fields, in the order of the columns.</summary>
     public IEnumerator<XisfTableField> GetEnumerator() => ((IEnumerable<XisfTableField>)_fields).GetEnumerator();
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -172,6 +172,7 @@ public sealed class XisfTable
     /// The cell at a row and a column as a <typeparamref name="T"/>: the value itself, or a number converted to another number type when
     /// it fits (see <see cref="XisfProperty.GetValue{T}"/>).
     /// </summary>
+    /// <typeparam name="T">The type asked for.</typeparam>
     /// <param name="row">The zero-based index of the row.</param>
     /// <param name="column">The zero-based index of the column.</param>
     /// <exception cref="InvalidCastException">The value cannot be given as a <typeparamref name="T"/>.</exception>
@@ -179,6 +180,7 @@ public sealed class XisfTable
         XisfProperty.ConvertValue<T>(this[row, column], $"the cell ({row}, {column})", Structure[column].TypeName);
 
     /// <summary>The cell at a row, in the column of a field, as a <typeparamref name="T"/> (see <see cref="GetValue{T}(int, int)"/>).</summary>
+    /// <typeparam name="T">The type asked for.</typeparam>
     /// <param name="row">The zero-based index of the row.</param>
     /// <param name="field">The identifier of the field of the column.</param>
     public T GetValue<T>(int row, string field) => GetValue<T>(row, Column(field));
