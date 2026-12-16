@@ -37,7 +37,8 @@ dotnet run -c Release --project benchmarks/Eleris.XisfNet.Benchmarks.IO -- --pea
 
 The peak mode prints a Markdown table: the time of one run (including the first-call compilation, so slower than BenchmarkDotNet's), the
 managed bytes allocated, and the highest working set seen during the operation (sampled every millisecond) minus the working set before
-it. The compressed saves are measured only there: they take seconds, the time of the codec.
+it. The compressed saves are measured only there: they take seconds, the time of the codec. `open-bands` reads a whole channel 256 rows
+at a time, the case of the cost of a compressed block read by rows (#47).
 
 Results (Markdown, CSV, HTML) are written to `BenchmarkDotNet.Artifacts/` in the directory you run from; it is not committed.
 

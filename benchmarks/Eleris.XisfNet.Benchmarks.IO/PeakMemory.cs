@@ -11,7 +11,7 @@ public static class PeakMemory
     /// <summary>The operations, by name: <c>name:set:codec:checksum</c> for the synthetic files, <c>name</c> for the real one.</summary>
     public static readonly string[] Operations =
     [
-        "open-pixels", "read", "read-async", "open-channel", "open-rows", "save", "save-async", "save-distributed", "copy",
+        "open-pixels", "read", "read-async", "open-channel", "open-rows", "open-bands", "open-bands-async", "save", "save-async", "save-distributed", "copy",
     ];
 
     public static readonly string[] RealOperations = ["real-open", "real-open-pixels", "real-read", "real-copy"];
@@ -137,6 +137,35 @@ public static class PeakMemory
                 {
                     using var f = XisfFile.Open(path);
                     return u16 ? f.Images[0].ReadRows<ushort>(channel, 1000, 256) : f.Images[0].ReadRows<float>(channel, 1000, 256);
+                };
+            case "open-bands":
+                // The whole channel, band by band: 256 rows at a time, the way a viewer or a stacker reads a large image.
+                return () =>
+                {
+                    using var f = XisfFile.Open(path);
+                    var image = f.Images[0];
+                    long total = 0;
+                    for (long row = 0; row < image.RowCount; row += 256)
+                    {
+                        int rows = (int)Math.Min(256, image.RowCount - row);
+                        total += u16 ? image.ReadRows<ushort>(channel, row, rows).Length : image.ReadRows<float>(channel, row, rows).Length;
+                    }
+                    return total;
+                };
+            case "open-bands-async":
+                return () =>
+                {
+                    using var f = XisfFile.Open(path);
+                    var image = f.Images[0];
+                    long total = 0;
+                    for (long row = 0; row < image.RowCount; row += 256)
+                    {
+                        int rows = (int)Math.Min(256, image.RowCount - row);
+                        total += u16
+                            ? image.ReadRowsAsync<ushort>(channel, row, rows).GetAwaiter().GetResult().Length
+                            : image.ReadRowsAsync<float>(channel, row, rows).GetAwaiter().GetResult().Length;
+                    }
+                    return total;
                 };
             case "copy":
                 return () =>

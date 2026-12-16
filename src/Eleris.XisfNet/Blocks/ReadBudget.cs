@@ -8,6 +8,9 @@ internal sealed class ReadBudget(long limit)
 {
     private long _used;
 
+    /// <summary>The decoded unit kept between two reads of rows; at most one for the file.</summary>
+    public DecodedUnitCache DecodedUnits { get; } = new();
+
     /// <summary>Takes bytes from the budget, or throws an <see cref="XisfLimitExceededException"/> when they are not there.</summary>
     public void Charge(long bytes, string context)
     {

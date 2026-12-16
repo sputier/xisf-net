@@ -398,8 +398,9 @@ public sealed partial class XisfImage
     /// <summary>
     /// Reads rows of one channel: the way to read an image whose channel is too large for an array (more than 2 147 483 591 samples), or
     /// to read a large image band by band. From a file opened with <see cref="XisfFile.Open(string, XisfReadOptions?, CancellationToken)"/>, only the bytes
-    /// of the rows are read when the block is attached and not compressed; a compressed block is decompressed whole first, within
-    /// <see cref="XisfReadOptions.MaxBlockSize"/>. A block that has a checksum is read through once, in chunks, the first time, so that the
+    /// of the rows are read when the block is attached and not compressed; a compressed block is decoded one unit at a time, within
+    /// <see cref="XisfReadOptions.MaxBlockSize"/>: a sub-block when it has several and is not byte-shuffled, else the whole block. The file keeps
+    /// the last decoded unit once it is asked for twice in a row, so that reading band by band decodes each unit a bounded number of times. A block that has a checksum is read through once, in chunks, the first time, so that the
     /// checksum is verified; the rows that follow are read directly.
     /// </summary>
     /// <typeparam name="T">The .NET type of the <see cref="SampleFormat"/>.</typeparam>
@@ -425,7 +426,7 @@ public sealed partial class XisfImage
         Stored.VerifyWhole(cancellationToken);
         bool swap = Endian.MustSwap(DataByteOrder);
         int componentSize = SampleFormats.ComponentSize(SampleFormat);
-        using var cursor = Stored.OpenCursor(range.StartByte, range.ByteCount, cancellationToken);
+        using var cursor = Stored.OpenCursor(range.StartByte, range.ByteCount, cancellationToken, keepUnits: true);
         if (range.Layout == XisfPixelStorage.Planar)
         {
             // The rows of a plane follow each other in the block: they are read straight into the destination.
@@ -486,7 +487,7 @@ public sealed partial class XisfImage
         await Stored.VerifyWholeAsync(cancellationToken).ConfigureAwait(false);
         bool swap = Endian.MustSwap(DataByteOrder);
         int componentSize = SampleFormats.ComponentSize(SampleFormat);
-        using var cursor = Stored.OpenCursor(range.StartByte, range.ByteCount, cancellationToken);
+        using var cursor = Stored.OpenCursor(range.StartByte, range.ByteCount, cancellationToken, keepUnits: true);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(StoredBlock.ChunkSize);
         try
         {

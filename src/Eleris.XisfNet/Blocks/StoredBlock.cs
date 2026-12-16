@@ -61,48 +61,74 @@ internal sealed class StoredBlock
     /// <summary>
     /// Whether the block is attached uncompressed, or in an external resource resolved: its bytes can be read in chunks, or in part.
     /// </summary>
-    public bool IsDirect =>
-        _encoded is null && Source is not null && Compression is null && (Info.Location == XisfBlockLocation.Attachment || IsExternal);
+    public bool IsDirect => IsStreamable && Compression is null;
+
+    /// <summary>Whether the stored bytes are in a file or resource, not in memory: they can be read in chunks, or in part.</summary>
+    private bool IsStreamable => _encoded is null && Source is not null && (Info.Location == XisfBlockLocation.Attachment || IsExternal);
+
+    /// <summary>
+    /// Whether the data can be read in part: not compressed, or compressed in sub-blocks that are decoded one at a time
+    /// (<see cref="BlockCompression.DecodesByUnit"/>).
+    /// </summary>
+    private bool ReadsByUnit => Compression is null || Compression.DecodesByUnit;
 
     /// <summary>Whether reading only a part of the block would skip the verification of its checksum.</summary>
     public bool MustReadWhole => Info.ChecksumAlgorithm != XisfChecksumAlgorithm.None && _options.VerifyChecksums && !_verified;
 
     /// <summary>
-    /// Verifies the checksum of an attached uncompressed block by reading it through, in chunks, once: the reads of a part of the block
+    /// Verifies the checksum of a block in a file, not compressed or compressed in sub-blocks, by reading its stored bytes through, in chunks, once: the reads of a part of the block
     /// that follow need not verify it. Does nothing when there is nothing to verify, or when the block is read whole anyway.
     /// </summary>
     /// <returns>Whether the block was read through and its checksum verified by this call: its digest then describes the bytes as they
     /// are now.</returns>
     public bool VerifyWhole(CancellationToken cancellationToken)
     {
-        if (!IsDirect || !MustReadWhole) return false;
-        using var cursor = OpenCursor(0, StoredSize, cancellationToken);
+        if (!IsStreamable || !ReadsByUnit || !MustReadWhole) return false;
+        using var hasher = new ChecksumHasher(Info.ChecksumAlgorithm);
         byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(ChunkSize);
         try
         {
-            while (cursor.Read(buffer.AsSpan(0, ChunkSize)) > 0) { }
+            long size = StoredSize;
+            for (long done = 0; done < size;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int n = (int)Math.Min(ChunkSize, size - done);
+                Source!.ReadExactly(Position + done, buffer.AsSpan(0, n));
+                hasher.Append(buffer.AsSpan(0, n));
+                done += n;
+            }
         }
         finally
         {
             System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
         }
+        Verify(hasher.GetHexDigest());
         return true;
     }
 
     /// <summary>The asynchronous version of <see cref="VerifyWhole"/>.</summary>
     public async Task<bool> VerifyWholeAsync(CancellationToken cancellationToken)
     {
-        if (!IsDirect || !MustReadWhole) return false;
-        using var cursor = OpenCursor(0, StoredSize, cancellationToken);
+        if (!IsStreamable || !ReadsByUnit || !MustReadWhole) return false;
+        using var hasher = new ChecksumHasher(Info.ChecksumAlgorithm);
         byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(ChunkSize);
         try
         {
-            while (await cursor.ReadAsync(buffer.AsMemory(0, ChunkSize)).ConfigureAwait(false) > 0) { }
+            long size = StoredSize;
+            for (long done = 0; done < size;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int n = (int)Math.Min(ChunkSize, size - done);
+                await Source!.ReadExactlyAsync(Position + done, buffer.AsMemory(0, n), cancellationToken).ConfigureAwait(false);
+                hasher.Append(buffer.AsSpan(0, n));
+                done += n;
+            }
         }
         finally
         {
             System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
         }
+        Verify(hasher.GetHexDigest());
         return true;
     }
 
@@ -306,6 +332,19 @@ internal sealed class StoredBlock
         if (Compression is { } compression && StoredSize >= 0) compression.CheckFeasible(StoredSize, Context, _options);
     }
 
+    private volatile bool _feasible;
+
+    /// <summary>
+    /// <see cref="CheckFeasible"/> once per block, for the reads of units: it walks every sub-block, so doing it for each unit read would
+    /// cost the square of the number of sub-blocks, which a header can make a million. The sizes do not change once the block is resolved.
+    /// </summary>
+    private void CheckFeasibleOnce()
+    {
+        if (_feasible) return;
+        CheckFeasible();
+        _feasible = true;
+    }
+
     private void EnsureReadable()
     {
         if (Compression is { IsAvailable: false } c) c.ThrowUnavailable(Context);
@@ -425,14 +464,94 @@ internal sealed class StoredBlock
 
     /// <summary>
     /// Opens a cursor on the bytes of the data from <paramref name="start"/>, <paramref name="count"/> of them. An attached uncompressed
-    /// block is read in chunks; the others are read whole at the first read. The checksum is verified when the whole block is read.
+    /// block is read in chunks, and a block compressed in sub-blocks one sub-block at a time; the others are read whole at the first
+    /// read. The checksum is verified when the whole block is read. With <paramref name="keepUnits"/>, a decoded unit that is asked for
+    /// twice in a row is kept for the next read (<see cref="DecodedUnitCache"/>).
     /// </summary>
-    public BlockCursor OpenCursor(long start, long count, CancellationToken cancellationToken)
+    public BlockCursor OpenCursor(long start, long count, CancellationToken cancellationToken, bool keepUnits = false)
     {
         EnsureReadable();
         Resolve(cancellationToken);
         if (start < 0 || count < 0 || start > DataSize || count > DataSize - start) throw new ArgumentOutOfRangeException(nameof(count));
-        return new BlockCursor(this, start, count, cancellationToken);
+        return new BlockCursor(this, start, count, keepUnits, cancellationToken);
+    }
+
+    /// <summary>
+    /// The decoded unit of a compressed block that holds the byte <paramref name="offset"/> of its data: a sub-block when the block
+    /// is divided into sub-blocks that can be decoded alone, else the whole block. Memory is bounded by the unit, which is never larger
+    /// than <see cref="XisfReadOptions.MaxBlockSize"/>.
+    /// </summary>
+    private (byte[] Data, long Start) GetUnit(long offset, bool keep, CancellationToken cancellationToken)
+    {
+        var compression = Compression!;
+        if (compression.DecodesByUnit) CheckFeasibleOnce();   // the sizes of the sub-blocks are sound before they are added up
+        int unit = compression.UnitAt(offset);
+        var (start, _) = compression.UnitData(unit);
+        var cache = keep ? _budget?.DecodedUnits : null;
+        if (cache?.TryGet(this, unit) is { } hit) return (hit, start);
+        cache?.Evict();
+        byte[] data;
+        if (!compression.DecodesByUnit)
+        {
+            data = ReadAll(cancellationToken);
+        }
+        else
+        {
+            CheckFeasibleOnce();
+            VerifyWhole(cancellationToken);
+            var (storedStart, storedLength) = compression.UnitStored(unit);
+            if (_encoded is not null)
+            {
+                Verified(_encoded);
+                data = compression.DecompressUnit(unit, _encoded.AsSpan((int)storedStart, (int)storedLength));
+            }
+            else
+            {
+                CheckSizeForMemory(storedLength);
+                byte[] stored = GC.AllocateUninitializedArray<byte>((int)storedLength);
+                Source!.ReadExactly(Position + storedStart, stored);
+                data = compression.DecompressUnit(unit, stored);
+            }
+        }
+        cache?.Offer(this, unit, data);
+        return (data, start);
+    }
+
+    /// <summary>The asynchronous version of <see cref="GetUnit"/>; the file is read asynchronously.</summary>
+    private async ValueTask<(byte[] Data, long Start)> GetUnitAsync(long offset, bool keep, CancellationToken cancellationToken)
+    {
+        var compression = Compression!;
+        if (compression.DecodesByUnit) CheckFeasibleOnce();   // the sizes of the sub-blocks are sound before they are added up
+        int unit = compression.UnitAt(offset);
+        var (start, _) = compression.UnitData(unit);
+        var cache = keep ? _budget?.DecodedUnits : null;
+        if (cache?.TryGet(this, unit) is { } hit) return (hit, start);
+        cache?.Evict();
+        byte[] data;
+        if (!compression.DecodesByUnit)
+        {
+            data = await ReadAllAsync(cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            CheckFeasibleOnce();
+            await VerifyWholeAsync(cancellationToken).ConfigureAwait(false);
+            var (storedStart, storedLength) = compression.UnitStored(unit);
+            if (_encoded is not null)
+            {
+                Verified(_encoded);
+                data = compression.DecompressUnit(unit, _encoded.AsSpan((int)storedStart, (int)storedLength));
+            }
+            else
+            {
+                CheckSizeForMemory(storedLength);
+                byte[] stored = GC.AllocateUninitializedArray<byte>((int)storedLength);
+                await Source!.ReadExactlyAsync(Position + storedStart, stored, cancellationToken).ConfigureAwait(false);
+                data = compression.DecompressUnit(unit, stored);
+            }
+        }
+        cache?.Offer(this, unit, data);
+        return (data, start);
     }
 
     /// <summary>Reads, in order, the bytes of a range of the data of a block.</summary>
@@ -441,16 +560,19 @@ internal sealed class StoredBlock
         private readonly StoredBlock _block;
         private readonly long _start;
         private readonly long _count;
+        private readonly bool _keepUnits;
         private readonly CancellationToken _cancellationToken;
         private readonly ChecksumHasher? _hasher;
         private byte[]? _data;
+        private long _dataStart;
         private long _done;
 
-        public BlockCursor(StoredBlock block, long start, long count, CancellationToken cancellationToken)
+        public BlockCursor(StoredBlock block, long start, long count, bool keepUnits, CancellationToken cancellationToken)
         {
             _block = block;
             _start = start;
             _count = count;
+            _keepUnits = keepUnits;
             _cancellationToken = cancellationToken;
             if (block.IsDirect && block.MustReadWhole && start == 0 && count == block.StoredSize)
                 _hasher = new ChecksumHasher(block.Info.ChecksumAlgorithm);
@@ -458,6 +580,9 @@ internal sealed class StoredBlock
 
         /// <summary>The number of bytes not read yet.</summary>
         public long Remaining => _count - _done;
+
+        /// <summary>Whether the data read from is the held array, from <see cref="_dataStart"/>, and the next byte is in it.</summary>
+        private bool InData(long position) => _data is not null && position >= _dataStart && position - _dataStart < _data.Length;
 
         /// <summary>Fills the buffer, or what remains of the range; returns the number of bytes, 0 at the end.</summary>
         public int Read(Span<byte> buffer)
@@ -471,11 +596,29 @@ internal sealed class StoredBlock
             }
             else
             {
-                _data ??= _block.ReadAll(_cancellationToken);
-                _data.AsSpan((int)(_start + _done), n).CopyTo(buffer);
+                for (int copied = 0; copied < n;)
+                {
+                    long position = _start + _done + copied;
+                    if (!InData(position))
+                    {
+                        _cancellationToken.ThrowIfCancellationRequested();
+                        if (_block.Compression is null) (_data, _dataStart) = (_block.ReadAll(_cancellationToken), 0);
+                        else (_data, _dataStart) = _block.GetUnit(position, _keepUnits, _cancellationToken);
+                    }
+                    copied += CopyFromData(position, buffer[copied..n]);
+                }
             }
             Advance(buffer[..n]);
             return n;
+        }
+
+        /// <summary>Copies the bytes of the held array that follow <paramref name="position"/>, as many as the destination takes.</summary>
+        private int CopyFromData(long position, Span<byte> destination)
+        {
+            var source = _data.AsSpan((int)(position - _dataStart));
+            int take = Math.Min(source.Length, destination.Length);
+            source[..take].CopyTo(destination);
+            return take;
         }
 
         /// <summary>Fills the whole buffer, which must not be longer than what remains of the range.</summary>
@@ -497,8 +640,17 @@ internal sealed class StoredBlock
             }
             else
             {
-                _data ??= await _block.ReadAllAsync(_cancellationToken).ConfigureAwait(false);
-                _data.AsSpan((int)(_start + _done), n).CopyTo(buffer.Span);
+                for (int copied = 0; copied < n;)
+                {
+                    long position = _start + _done + copied;
+                    if (!InData(position))
+                    {
+                        _cancellationToken.ThrowIfCancellationRequested();
+                        if (_block.Compression is null) (_data, _dataStart) = (await _block.ReadAllAsync(_cancellationToken).ConfigureAwait(false), 0);
+                        else (_data, _dataStart) = await _block.GetUnitAsync(position, _keepUnits, _cancellationToken).ConfigureAwait(false);
+                    }
+                    copied += CopyFromData(position, buffer.Span[copied..n]);
+                }
             }
             Advance(buffer.Span[..n]);
             return n;

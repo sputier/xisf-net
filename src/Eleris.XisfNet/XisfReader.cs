@@ -239,6 +239,7 @@ internal static class XisfReader
 
         var budget = new ReadBudget(options.MaxTotalDecodedBytes);
         var file = new XisfFile();
+        file.SetBudget(budget);
         file.SetHeader(header.Length,
             document.Nodes().OfType<XComment>().Select(c => c.Value).ToList(),
             root.Attributes().Where(a => a.IsNamespaceDeclaration)
