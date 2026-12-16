@@ -13,7 +13,7 @@ public enum XisfCompressionCodec
     Lz4,
 
     /// <summary>LZ4 high compression (<c>lz4hc</c>): the same format as <see cref="Lz4"/>, read as fast, but slower to write and smaller.</summary>
-    Lz4HC,
+    Lz4Hc,
 
     /// <summary>Zstandard. The best compromise between speed and size for most data.</summary>
     Zstd,
@@ -55,7 +55,7 @@ public sealed record XisfCompression(XisfCompressionCodec Codec, int? Level = nu
     public static XisfCompression Lz4 { get; } = new(XisfCompressionCodec.Lz4, Shuffle: true);
 
     /// <summary>LZ4 high compression at its default level, with byte shuffling.</summary>
-    public static XisfCompression Lz4HC { get; } = new(XisfCompressionCodec.Lz4HC, Shuffle: true);
+    public static XisfCompression Lz4Hc { get; } = new(XisfCompressionCodec.Lz4Hc, Shuffle: true);
 
     /// <summary>Zstandard at its default level, with byte shuffling.</summary>
     public static XisfCompression Zstd { get; } = new(XisfCompressionCodec.Zstd, Shuffle: true);
@@ -65,12 +65,27 @@ public sealed record XisfCompression(XisfCompressionCodec Codec, int? Level = nu
     {
         XisfCompressionCodec.Zlib => "zlib",
         XisfCompressionCodec.Lz4 => "lz4",
-        XisfCompressionCodec.Lz4HC => "lz4hc",
+        XisfCompressionCodec.Lz4Hc => "lz4hc",
         XisfCompressionCodec.Zstd => "zstd",
         _ => null,
     };
 
     internal bool IsActive => Codec != XisfCompressionCodec.None;
+
+    /// <summary>The compression of a block read from a file, for <see cref="XisfDataBlock.Compression"/>; null for a codec unknown to XISF 1.0.</summary>
+    internal static XisfCompression? FromStored(Blocks.BlockCompression? stored)
+    {
+        if (stored is null || stored.UncompressedSize < 0) return null;
+        XisfCompressionCodec? codec = stored.Codec switch
+        {
+            "zlib" => XisfCompressionCodec.Zlib,
+            "lz4" => XisfCompressionCodec.Lz4,
+            "lz4hc" => XisfCompressionCodec.Lz4Hc,
+            "zstd" => XisfCompressionCodec.Zstd,
+            _ => null,
+        };
+        return codec is { } c ? new XisfCompression(c, Shuffle: stored.Shuffled) : null;
+    }
 
     internal static void Validate(XisfCompression? compression, string parameterName)
     {

@@ -99,14 +99,14 @@ public readonly record struct Variant(bool Async, bool FromPath, bool ForwardOnl
 public sealed class Harness : IDisposable
 {
     /// <summary>The limits the inputs are read with: small, so that an input that ignores them is noticed.</summary>
-    public static XisfReadOptions TightOptions { get; } = new(
-        MaxHeaderSize: 1 << 20,
-        MaxBlockSize: 4 << 20,
-        MaxPixelCount: 1 << 20,
-        MaxInputBytes: 8 << 20,
-        MaxTotalDecodedBytes: 16 << 20,
-        MaxXmlDepth: 64)
+    public static XisfReadOptions TightOptions { get; } = new()
     {
+        MaxHeaderSize = 1 << 20,
+        MaxBlockSize = 4 << 20,
+        MaxPixelCount = 1 << 20,
+        MaxInputBytes = 8 << 20,
+        MaxTotalDecodedBytes = 16 << 20,
+        MaxXmlDepth = 64,
         MaxBlockIndexElements = 1024,
         MaxExternalResources = 8,
         MaxReferenceExpansion = 1 << 20,
@@ -406,9 +406,6 @@ public sealed class Harness : IDisposable
         {
             if (e is XisfException) return true;
             if (e is OperationCanceledException) return variant.Cancelled;
-            // An unknown codec is documented to throw NotSupportedException when the block is read: the file is not damaged.
-            if (e is NotSupportedException && e.GetType() == typeof(NotSupportedException) && e.Message.Contains("compression codec", StringComparison.Ordinal))
-                return true;
             return false;
         }
 
@@ -700,7 +697,16 @@ public sealed class Harness : IDisposable
         /// The options of the second reading: the defaults, with no limit on the header, which a save makes longer when it writes the
         /// References expanded.
         /// </summary>
-        private static XisfReadOptions Reread { get; } = new(MaxHeaderSize: int.MaxValue);
+        private static XisfReadOptions Reread { get; } = new()
+        {
+            MaxHeaderSize = int.MaxValue,
+            MaxXmlDepth = 256,
+            MaxReferenceExpansion = long.MaxValue,
+            MaxTableCells = long.MaxValue,
+            MaxBlockIndexElements = int.MaxValue,
+            MaxExternalResources = 256,
+            MaxDecompressionRatio = 0,
+        };
 
         private void SaveAndCompare(XisfFile file, List<ImageRead> reads)
         {
@@ -708,7 +714,7 @@ public sealed class Harness : IDisposable
             bool saved = false;
             Guard("Save", () =>
             {
-                file.Save(output, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize: 256), Token);
+                file.Save(output, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize = 256 }, Token);
                 saved = true;
             });
             if (!saved) return;
@@ -830,7 +836,7 @@ public sealed class Harness : IDisposable
             bool saved = false;
             Guard("SaveDistributed", () =>
             {
-                file.SaveDistributed(header, new XisfWriteOptions(MaxInlineBlockSize: 0), XisfSaveMode.Overwrite, Token);
+                file.SaveDistributed(header, new XisfWriteOptions { MaxInlineBlockSize = 0 }, XisfSaveMode.Overwrite, Token);
                 saved = true;
             });
             string[] names = Directory.GetFiles(harness.SaveDirectory).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray()!;

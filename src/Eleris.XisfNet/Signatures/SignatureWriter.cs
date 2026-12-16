@@ -16,28 +16,62 @@ internal static class SignatureWriter
     private static readonly XNamespace Ds = DsigNamespace;
     private static readonly XNamespace Ds11 = Dsig11Namespace;
 
-    /// <summary>Checks a signing key before anything is written.</summary>
-    public static void Validate(XisfSigningOptions signing)
+    /// <summary>
+    /// Checks a signing key before anything is written. The errors are <see cref="ArgumentException"/>s that name
+    /// <paramref name="parameterName"/>, the parameter of the public method that received the options.
+    /// </summary>
+    public static void Validate(XisfSigningOptions signing, string parameterName)
+    {
+        try
+        {
+            ValidateCore(signing, parameterName);
+        }
+        catch (Exception e) when (e is CryptographicException or ObjectDisposedException)
+        {
+            // A key that cannot be used (disposed, or refused by the platform) is a mistake of the options, as the other checks.
+            throw new ArgumentException($"The signing key cannot be used: {e.Message}", parameterName, e);
+        }
+    }
+
+    private static void ValidateCore(XisfSigningOptions signing, string parameterName)
     {
         var hash = signing.HashAlgorithm;
         if (hash != HashAlgorithmName.SHA256 && hash != HashAlgorithmName.SHA384 && hash != HashAlgorithmName.SHA512)
-            throw new ArgumentException("The hash algorithm of a signature must be SHA-256, SHA-384 or SHA-512.", nameof(signing));
+            throw new ArgumentException("The hash algorithm of a signature must be SHA-256, SHA-384 or SHA-512.", parameterName);
         if (string.IsNullOrEmpty(signing.RootId) || !IsNcName(signing.RootId))
-            throw new ArgumentException("The root id of a signature must be an XML name without a colon.", nameof(signing));
-        var key = signing.AcquireKey(out bool owned);
+            throw new ArgumentException("The root id of a signature must be an XML name without a colon.", parameterName);
+        AsymmetricAlgorithm key;
+        bool owned;
+        try
+        {
+            key = signing.AcquireKey(out owned);
+        }
+        catch (ArgumentException e)
+        {
+            throw new ArgumentException(e.Message, parameterName, e);
+        }
         try
         {
             switch (key)
             {
                 case RSA rsa when rsa.KeySize < 2048:
-                    throw new ArgumentException("An RSA signing key must have at least 2048 bits.", nameof(signing));
-                case RSA:
+                    throw new ArgumentException("An RSA signing key must have at least 2048 bits.", parameterName);
+                case RSA usable:
+                    // Exporting the public part fails now, rather than at the signing, for a key that cannot be used (disposed).
+                    _ = usable.ExportParameters(false);
                     break;
                 case ECDsa ecdsa:
-                    _ = CurveUri(ecdsa.ExportParameters(false).Curve);
+                    try
+                    {
+                        _ = CurveUri(ecdsa.ExportParameters(false).Curve);
+                    }
+                    catch (ArgumentException e)
+                    {
+                        throw new ArgumentException(e.Message, parameterName, e);
+                    }
                     break;
                 default:
-                    throw new ArgumentException("The signing key must be an RSA or ECDSA key.", nameof(signing));
+                    throw new ArgumentException("The signing key must be an RSA or ECDSA key.", parameterName);
             }
         }
         finally

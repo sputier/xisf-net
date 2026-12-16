@@ -138,14 +138,14 @@ internal static class XisfWriter
             if (block.Image is not null) ResolveImage(block, options, cancellationToken);
             else if (block.Unknown is not null) SetStored(block, block.Unknown, block.Unknown.ReadStored(cancellationToken));
             Finish(block, options);
-            if (block.Source is not null && options.Checksum != XisfChecksumAlgorithm.None)
+            if (block.Source is not null && options.ChecksumAlgorithm != XisfChecksumAlgorithm.None)
             {
                 if (CanReuseChecksum(block, options) && block.Source.VerifyWhole(cancellationToken))
                 {
                     block.Checksum = block.Source.Info.Checksum;
                     continue;
                 }
-                using var hasher = new ChecksumHasher(options.Checksum);
+                using var hasher = new ChecksumHasher(options.ChecksumAlgorithm);
                 Stream(block, chunk => hasher.Append(chunk), cancellationToken);
                 block.Checksum = hasher.GetHexDigest();
             }
@@ -160,14 +160,14 @@ internal static class XisfWriter
             if (block.Image is not null) await ResolveImageAsync(block, options, cancellationToken).ConfigureAwait(false);
             else if (block.Unknown is not null) SetStored(block, block.Unknown, await block.Unknown.ReadStoredAsync(cancellationToken).ConfigureAwait(false));
             Finish(block, options);
-            if (block.Source is not null && options.Checksum != XisfChecksumAlgorithm.None)
+            if (block.Source is not null && options.ChecksumAlgorithm != XisfChecksumAlgorithm.None)
             {
                 if (CanReuseChecksum(block, options) && await block.Source.VerifyWholeAsync(cancellationToken).ConfigureAwait(false))
                 {
                     block.Checksum = block.Source.Info.Checksum;
                     continue;
                 }
-                using var hasher = new ChecksumHasher(options.Checksum);
+                using var hasher = new ChecksumHasher(options.ChecksumAlgorithm);
                 await StreamAsync(block, (buffer, n) => { hasher.Append(buffer.AsSpan(0, n)); return ValueTask.CompletedTask; }, cancellationToken)
                     .ConfigureAwait(false);
                 block.Checksum = hasher.GetHexDigest();
@@ -183,7 +183,7 @@ internal static class XisfWriter
     /// not verify checksums, the digest is computed again.
     /// </summary>
     private static bool CanReuseChecksum(Block block, XisfWriteOptions options) =>
-        block.Source!.IsDirect && block.Source.Info.ChecksumAlgorithm == options.Checksum && block.Source.Info.ByteOrder == XisfByteOrder.LittleEndian;
+        block.Source!.IsDirect && block.Source.Info.ChecksumAlgorithm == options.ChecksumAlgorithm && block.Source.Info.ByteOrder == XisfByteOrder.LittleEndian;
 
     /// <summary>Writes the blocks that are not inline at their positions, the output being at <paramref name="position"/>.</summary>
     private static void WriteAttached(Stream output, Plan plan, long position, CancellationToken cancellationToken)
@@ -298,7 +298,6 @@ internal static class XisfWriter
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var image in file.Images)
         {
-            if (image is null) throw new InvalidOperationException("XisfFile.Images holds a null image.");
             if (image.Id is { } imageId && !ids.Add(imageId))
                 throw new InvalidOperationException($"Two images have the id '{Shorten(imageId)}': it must be unique in the unit (section 11.5.2).");
             var request = image.Compression ?? options.Compression;
@@ -420,13 +419,6 @@ internal static class XisfWriter
         return e;
     }
 
-    /// <summary>The values of the <c>imageType</c> attribute (section 11.5.2).</summary>
-    internal static readonly IReadOnlySet<string> ImageTypes = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "Bias", "Dark", "Flat", "Light", "MasterBias", "MasterDark", "MasterFlat", "MasterLight", "DefectMap",
-        "RejectionMapHigh", "RejectionMapLow", "BinaryRejectionMapHigh", "BinaryRejectionMapLow", "SlopeMap", "WeightMap",
-    };
-
     /// <summary>
     /// Refuses the attributes of an image that a conforming encoder cannot write (section 11.5): a reader keeps them as they were read, so a
     /// file that breaks these rules can be read, but not written back before they are corrected.
@@ -435,12 +427,12 @@ internal static class XisfWriter
     {
         if (image.Id is { } id && !XisfImage.IsValidId(id))
             throw new InvalidOperationException($"The image id '{Shorten(id)}' is not valid: XISF requires [_a-zA-Z][_a-zA-Z0-9]* (section 11.5.2).");
-        if (image.Uuid is { } uuid && !Guid.TryParseExact(uuid, "D", out _))
+        if (image.Uuid is { } uuid && !XisfImage.IsValidUuid(uuid))
             throw new InvalidOperationException($"The image uuid '{Shorten(uuid)}' is not a UUID in its canonical text form (section 11.5.2).");
-        if (image.ImageType is { } type && !ImageTypes.Contains(type))
+        if (image.ImageType is { } type && !XisfImage.IsValidImageType(type))
             throw new InvalidOperationException(
-                $"The image type '{Shorten(type)}' is not one of XISF 1.0 (section 11.5.2): {string.Join(", ", ImageTypes)}.");
-        if (!(image.Offset >= 0 && double.IsFinite(image.Offset)))
+                $"The image type '{Shorten(type)}' is not one of XISF 1.0 (section 11.5.2): {string.Join(", ", XisfImage.ImageTypes)}.");
+        if (!XisfImage.IsValidOffset(image.Offset))
             throw new InvalidOperationException($"The image offset {image.Offset.ToString(CultureInfo.InvariantCulture)} must be a finite number of at least 0 (section 11.5.2).");
     }
 
@@ -540,7 +532,7 @@ internal static class XisfWriter
     {
         block.Data = stored;
         block.StoredByteOrder = source.Info.ByteOrder;
-        if (source.Info.Compression is { } compression) block.StoredCompression = (compression, source.Info.Subblocks);
+        if (source.Info.CompressionAttribute is { } compression) block.StoredCompression = (compression, source.Info.SubblocksAttribute);
         block.UncompressedSize = Math.Max(0, source.Compression?.UncompressedSize ?? 0);
     }
 
@@ -578,7 +570,7 @@ internal static class XisfWriter
         if (block.Request is { IsActive: true } request && block.StoredCompression is null) Compress(block, request, options.MaxSubblockSize);
         if (block.Compression is not null) block.UncompressedSize = block.Compression.UncompressedSize;
         block.Size = block.Data.Length;
-        if (options.Checksum != XisfChecksumAlgorithm.None) block.Checksum = Checksums.Compute(options.Checksum, block.Data);
+        if (options.ChecksumAlgorithm != XisfChecksumAlgorithm.None) block.Checksum = Checksums.Compute(options.ChecksumAlgorithm, block.Data);
     }
 
     /// <summary>Compresses the bytes of a block, unless that does not make them smaller.</summary>
@@ -669,7 +661,7 @@ internal static class XisfWriter
         foreach (var block in plan.Blocks)
         {
             var e = block.Element;
-            if (block.Checksum is not null) e.SetAttributeValue("checksum", Checksums.Name(options.Checksum) + ":" + block.Checksum);
+            if (block.Checksum is not null) e.SetAttributeValue("checksum", Checksums.Name(options.ChecksumAlgorithm) + ":" + block.Checksum);
             if (block.StoredByteOrder == XisfByteOrder.BigEndian) e.SetAttributeValue("byteOrder", "big");
             (string Compression, string? Subblocks)? compression =
                 block.Compression is not null ? (block.Compression.Format(), block.Compression.FormatSubblocks()) : block.StoredCompression;
@@ -724,7 +716,7 @@ internal static class XisfWriter
         }
         catch (ArgumentException e)
         {
-            throw new ArgumentException($"A name, value or comment of the file holds a character that XML 1.0 cannot hold: {e.Message}", e);
+            throw new InvalidOperationException(XisfException.Bounded($"A name, value or comment of the file holds a character that XML 1.0 cannot hold: {e.Message}"), e);
         }
         if (stream.Length > uint.MaxValue) throw new InvalidOperationException("The XML header is larger than 4 GB.");
         return stream.ToArray();

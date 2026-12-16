@@ -4,12 +4,19 @@ namespace Eleris.XisfNet;
 /// A FITS header keyword kept with an image (a <c>FITSKeyword</c> element). The value and the comment are kept as text, exactly as
 /// written: a string value keeps its single quotes (<c>'M42'</c>), a number keeps its digits.
 /// </summary>
+/// <remarks>
+/// The value and the comment are never null: an empty text means none, as in a FITS header, and the <c>value</c> and <c>comment</c>
+/// attributes are always written. The optional texts of the other types (<see cref="XisfProperty.Comment"/>,
+/// <see cref="XisfProperty.Format"/>, <see cref="XisfTableField.Header"/>, <see cref="XisfTableField.Format"/>) are null when absent,
+/// since their attributes are then not written.
+/// </remarks>
 public sealed record XisfFitsKeyword
 {
     /// <summary>Creates a keyword.</summary>
     /// <param name="name">The name of the keyword, such as <c>EXPTIME</c>.</param>
     /// <param name="value">The value as FITS writes it: <c>'text'</c> with quotes for a string, digits for a number, empty for none.</param>
     /// <param name="comment">The comment, or empty.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/>, <paramref name="value"/> or <paramref name="comment"/> is null.</exception>
     public XisfFitsKeyword(string name, string value = "", string comment = "")
     {
         ArgumentNullException.ThrowIfNull(name);

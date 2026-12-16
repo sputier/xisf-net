@@ -20,7 +20,7 @@ using (var file = XisfFile.Open("masterLight.xisf"))
 {
     XisfImage image = file.Images[0];
     Console.WriteLine($"{image.Width} x {image.Height} x {image.ChannelCount}, {image.SampleFormat}");
-    Console.WriteLine(image.Properties.Get<string>("Observation:Object:Name"));
+    Console.WriteLine(image.Properties.GetValue<string>("Observation:Object:Name"));
     float[] red = image.ReadChannel<float>(0);
 }
 
@@ -30,7 +30,7 @@ rgb.ColorSpace = XisfColorSpace.Rgb;
 rgb.FitsKeywords.Add(new XisfFitsKeyword("OBJECT", "'M42'"));
 var output = new XisfFile();
 output.Images.Add(rgb);
-output.Save("m42.xisf", new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+output.Save("m42.xisf", new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 ```
 
 ## Documentation
@@ -59,10 +59,12 @@ dotnet build -c Release
 dotnet test -c Release
 ```
 
-## Reading files you do not control
+## Safe by default
 
-The default limits suit files you trust. For an upload or a download, read with the ready-made set of limits, which bounds the memory and the
-time a file can take and refuses a block that decompresses to more than 1000 times its size (above 16 MiB):
+The default limits read the largest masters of PixInsight (blocks of more than a gigabyte) and still cap what a few bytes can make a read
+allocate: a compressed block above 16 MiB may not decompress to more than 1000 times its size, and the header is bounded (4 MiB, 32 levels,
+4 Mi characters added by references). A limit exceeded throws an `XisfLimitExceededException` that names it and says how to raise it. For
+an upload or a download, the ready-made `Untrusted` set also bounds the sizes of blocks and images:
 
 ```csharp
 using var file = XisfFile.Open(path, XisfReadOptions.Untrusted);

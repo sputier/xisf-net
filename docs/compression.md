@@ -7,18 +7,18 @@ XISF data blocks can be compressed, with the codecs `zlib`, `lz4`, `lz4hc` and `
 Set `Compression` in the `XisfWriteOptions` of the save: it applies to the pixels of every image and to the blocks of the properties (vectors, matrices, long strings).
 
 ```csharp
-file.Save("m42.xisf", new XisfWriteOptions(Compression: XisfCompression.Zstd));          // zstd, byte shuffling, default level
-file.Save("m42.xisf", new XisfWriteOptions(Compression: new XisfCompression(XisfCompressionCodec.Zlib, Level: 90)));
+file.Save("m42.xisf", new XisfWriteOptions { Compression = XisfCompression.Zstd });          // zstd, byte shuffling, default level
+file.Save("m42.xisf", new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zlib, Level: 90) });
 ```
 
-A single image can differ from the file with `XisfImage.Compression`: `image.Compression = XisfCompression.None` stores this image uncompressed whatever the file does, and a codec set on an image applies even when the options of the file have none. The setting is a choice for writing; an image that was read does not carry the compression of the file it came from (its `DataBlock.Compression` tells how it was stored). Blocks of unknown elements (an ICC profile, a thumbnail...) are copied as they were read.
+A single image can differ from the file with `XisfImage.Compression`: `image.Compression = XisfCompression.None` stores this image uncompressed whatever the file does, and a codec set on an image applies even when the options of the file have none. The setting is a choice for writing; an image that was read does not carry the compression of the file it came from (its `DataBlock.Compression` tells how it was stored, with the same type: `image.Compression = image.DataBlock?.Compression` writes it the same way, at the default level of the codec, since a file does not record the level). Blocks of unknown elements (an ICC profile, a thumbnail...) are copied as they were read.
 
 `XisfCompression` has three parts:
 
 | Part | Meaning |
 | --- | --- |
-| `Codec` | `Zlib`, `Lz4`, `Lz4HC`, `Zstd`, or `None` |
-| `Shuffle` | Byte shuffling before compressing (`+sh`). The ready-made `XisfCompression.Lz4`, `Lz4HC` and `Zstd` turn it on, `XisfCompression.Zlib` does not |
+| `Codec` | `Zlib`, `Lz4`, `Lz4Hc`, `Zstd`, or `None` |
+| `Shuffle` | Byte shuffling before compressing (`+sh`). The ready-made `XisfCompression.Lz4`, `Lz4Hc` and `Zstd` turn it on, `XisfCompression.Zlib` does not |
 | `Level` | 1 to 100, or `null` for the default level of the codec |
 
 A block that does not get smaller is written uncompressed, with no `compression` attribute, so asking for compression never makes a file larger (apart from the time spent trying). Shuffling has no effect on data of 1-byte items, and then the plain codec is written.
@@ -28,7 +28,7 @@ A block that does not get smaller is written uncompressed, with no `compression`
 | Codec | Speed to write | Size | Use it for |
 | --- | --- | --- | --- |
 | `Lz4` | fastest | largest | Files written often, for which time matters more than disk space |
-| `Lz4HC` | slow at high levels | between LZ4 and zstd | Files read by software that supports LZ4 only; reading is as fast as `Lz4` |
+| `Lz4Hc` | slow at high levels | between LZ4 and zstd | Files read by software that supports LZ4 only; reading is as fast as `Lz4` |
 | `Zstd` | fast to medium | small | The best general choice |
 | `Zlib` | slow | small | Maximum compatibility: every XISF reader supports it |
 
@@ -41,7 +41,7 @@ The level is on the codec-independent scale of XISF (1 for the fastest, 100 for 
 | Codec | Range of the codec | Default (no level) | Level 1 | Level 50 | Level 100 |
 | --- | --- | --- | --- | --- | --- |
 | `Zlib` | 1 to 9 | 6 | 1 | 5 | 9 |
-| `Lz4HC` | 1 to 12 | 9 | 1 | 6 | 12 |
+| `Lz4Hc` | 1 to 12 | 9 | 1 | 6 | 12 |
 | `Zstd` | 1 to 9 | 3 | 1 | 5 | 9 |
 | `Lz4` | none | none | the level is ignored | | |
 
@@ -59,7 +59,7 @@ All the codecs of XISF 1.0 are read, with or without `+sh`, in one piece or in s
 - Sub-blocks may have any layout. A sub-block whose compressed and uncompressed sizes are equal is stored uncompressed (revision 2 of the specification, section 10.6.1); so is a block without `subblocks` attribute whose stored size equals its uncompressed size, which is one sub-block. Older writers could compress a sub-block to that very size, so for `zlib` and `zstd`, whose data can be recognized, the data is decoded first and copied if it does not decode; an `lz4` sub-block of equal sizes is always copied.
 - The shuffling is undone once the sub-blocks are joined.
 - The `compression` and `subblocks` attributes of an embedded block are on its `Data` child element (section 10.6), where the writer puts them; on the element of the block, they are read too.
-- The `compression` attribute names the codec of the whole block. A codec that XISF 1.0 does not define makes the data of its block unavailable (`NotSupportedException` when the pixels are read), not the file: the rest is read, and a save copies the block as it was stored.
+- The `compression` attribute names the codec of the whole block. A codec that XISF 1.0 does not define makes the data of its block unavailable (`XisfCompressionException` when the pixels are read), not the file: the rest is read, and a save copies the block as it was stored.
 
 ### Untrusted files
 

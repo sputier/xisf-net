@@ -16,8 +16,8 @@ public class ReferenceTests
             Image("<Property id=\"Observation:Object:Name\" type=\"String\" uid=\"object\">M42</Property>")
             + Image("<Reference ref=\"object\"/>"));
         using var file = Raw.Read(bytes);
-        Assert.Equal("M42", file.Images[0].Properties.Get<string>("Observation:Object:Name"));
-        Assert.Equal("M42", file.Images[1].Properties.Get<string>("Observation:Object:Name"));
+        Assert.Equal("M42", file.Images[0].Properties.GetValue<string>("Observation:Object:Name"));
+        Assert.Equal("M42", file.Images[1].Properties.GetValue<string>("Observation:Object:Name"));
         Assert.Empty(file.Images[1].UnknownElements);
     }
 
@@ -31,7 +31,7 @@ public class ReferenceTests
         using var file = Raw.Read(bytes);
         Assert.Equal(2, file.Properties.Count);
         Assert.Equal("OBJECT", Assert.Single(file.Images[1].FitsKeywords).Name);
-        Assert.Equal(7u, file.Images[1].Properties.Get<uint>("Shared"));
+        Assert.Equal(7u, file.Images[1].Properties.GetValue<uint>("Shared"));
         Assert.Empty(file.UnknownElements);
     }
 
@@ -124,8 +124,8 @@ public class ReferenceTests
         Assert.DoesNotContain("Reference", header);
         Assert.DoesNotContain("uid=", header);
         using var back = Raw.RoundTrip(file);
-        Assert.Equal("M42", back.Images[0].Properties.Get<string>("Obj"));
-        Assert.Equal("M42", back.Images[1].Properties.Get<string>("Obj"));
+        Assert.Equal("M42", back.Images[0].Properties.GetValue<string>("Obj"));
+        Assert.Equal("M42", back.Images[1].Properties.GetValue<string>("Obj"));
     }
 
     [Fact]
@@ -145,10 +145,10 @@ public class ReferenceTests
             Image("<Property id=\"V\" type=\"UI8Vector\" length=\"4\" location=\"attachment:2048:4\" uid=\"v\"/>")
             + Image("<Reference ref=\"v\"/>"), (2048, data));
         using var file = Raw.Read(bytes);
-        Assert.Equal(data, file.Images[0].Properties.Get<byte[]>("V"));
-        Assert.Equal(data, file.Images[1].Properties.Get<byte[]>("V"));
+        Assert.Equal(data, file.Images[0].Properties.GetValue<byte[]>("V"));
+        Assert.Equal(data, file.Images[1].Properties.GetValue<byte[]>("V"));
         using var back = Raw.RoundTrip(file);
-        Assert.Equal(data, back.Images[1].Properties.Get<byte[]>("V"));
+        Assert.Equal(data, back.Images[1].Properties.GetValue<byte[]>("V"));
     }
 
     [Fact]
@@ -164,9 +164,9 @@ public class ReferenceTests
     public async Task References_are_resolved_by_every_way_of_opening()
     {
         byte[] bytes = Raw.File(Image("<Property id=\"P\" type=\"String\" uid=\"p\">x</Property>") + Image("<Reference ref=\"p\"/>"));
-        using (var opened = XisfFile.Open(new MemoryStream(bytes))) Assert.Equal("x", opened.Images[1].Properties.Get<string>("P"));
-        using (var openedAsync = await XisfFile.OpenAsync(new MemoryStream(bytes))) Assert.Equal("x", openedAsync.Images[1].Properties.Get<string>("P"));
-        using (var readAsync = await XisfFile.ReadAsync(new ForwardOnlyStream(new MemoryStream(bytes)))) Assert.Equal("x", readAsync.Images[1].Properties.Get<string>("P"));
+        using (var opened = XisfFile.Open(new MemoryStream(bytes))) Assert.Equal("x", opened.Images[1].Properties.GetValue<string>("P"));
+        using (var openedAsync = await XisfFile.OpenAsync(new MemoryStream(bytes))) Assert.Equal("x", openedAsync.Images[1].Properties.GetValue<string>("P"));
+        using (var readAsync = await XisfFile.ReadAsync(new ForwardOnlyStream(new MemoryStream(bytes)))) Assert.Equal("x", readAsync.Images[1].Properties.GetValue<string>("P"));
     }
 
     [Fact]

@@ -78,7 +78,7 @@ public class PixelPathTests
 
             // Saved from the file, in the other order: the pixels are converted on the way.
             image.PixelStorage = storage == XisfPixelStorage.Planar ? XisfPixelStorage.Normal : XisfPixelStorage.Planar;
-            var saved = Raw.Save(file, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+            var saved = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
             using var again = Raw.Read(saved);
             Same(model.Planar, again.Images[0].ReadPixels<T>());
             Same(model.Normal, again.Images[0].ReadPixels<T>(XisfPixelStorage.Normal));

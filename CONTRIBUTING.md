@@ -53,7 +53,10 @@ implementation are written by `python_seeds.py`. See [Reliability and limits](do
 
 * **Tests.** A change is finished when automated tests for it pass. A bug fix comes with a test that fails without it. For a
   codec or a parser, compare with a simple reference implementation, byte for byte or bit for bit.
-* **Hostile input.** A damaged or forged file must fail with an `XisfException`, never with an index, overflow or out-of-memory error.
+* **Hostile input.** A damaged or forged file must fail with an `XisfException` (or a subclass) and nothing else, never with an index,
+  overflow or out-of-memory error. A mistake of the calling code throws an `ArgumentException` (an argument refused) or an
+  `InvalidOperationException` (a call the object cannot serve as it is). The rule and the table of exceptions are in
+  [Reliability and limits](docs/reliability.md#errors); each public method lists its exceptions in its XML documentation.
 * **Documentation.** Public members have XML documentation. Update the guide in `docs/` when the behaviour changes. The documentation
   is checked by the continuous integration (`pip install -r docs/requirements.txt`, then `python tools/check_docs.py` and
   `mkdocs build --strict`).

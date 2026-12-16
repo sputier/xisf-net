@@ -23,8 +23,8 @@ public sealed class XisfFile : IDisposable
     /// <summary>Creates an empty file.</summary>
     public XisfFile() { }
 
-    /// <summary>The images, in the order of the file.</summary>
-    public IList<XisfImage> Images { get; } = new List<XisfImage>();
+    /// <summary>The images, in the order of the file. Adding or setting a null image throws an <see cref="ArgumentNullException"/>.</summary>
+    public IList<XisfImage> Images { get; } = new NonNullList<XisfImage>();
 
     /// <summary>The standalone properties: the <c>Property</c> elements that are children of the root element.</summary>
     public XisfPropertyCollection Properties { get; } = new();
@@ -38,9 +38,9 @@ public sealed class XisfFile : IDisposable
     /// <summary>
     /// The children of the root element that this version of the library does not interpret. A <c>Reference</c> is not one of them: it is
     /// replaced by a copy of the element it points to (see the documentation of the files). They are written back as they were, with their
-    /// data blocks.
+    /// data blocks. Adding or setting a null element throws an <see cref="ArgumentNullException"/>.
     /// </summary>
-    public IList<XElement> UnknownElements { get; } = new List<XElement>();
+    public IList<XElement> UnknownElements { get; } = new NonNullList<XElement>();
 
     /// <summary>The version of XISF of the file: always <c>1.0</c>, the only one there is.</summary>
     public string Version => XisfNames.Version;
@@ -108,12 +108,15 @@ public sealed class XisfFile : IDisposable
     /// </para>
     /// </summary>
     /// <param name="options">The key, the trust validator and the algorithms accepted, or null for the defaults.</param>
-    /// <returns>The outcome; <see cref="XisfSignatureStatus.NotSigned"/> when the header has no signature.</returns>
+    /// <returns>The outcome; <see cref="XisfSignatureStatus.NotSigned"/> when the header has no signature. A signature that does not
+    /// verify is an outcome, not an exception.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="XisfSignatureVerificationOptions.MinKeySize"/> is below 1024.</exception>
     public XisfSignatureVerificationResult VerifySignature(XisfSignatureVerificationOptions? options = null)
     {
+        var o = XisfSignatureVerificationOptions.Validate(options, nameof(options));
         if (Signature is null || _signedHeader is null)
             return new XisfSignatureVerificationResult(XisfSignatureStatus.NotSigned, XisfSignatureFailure.NotSigned, "The XML header has no signature.");
-        return SignatureVerifier.Verify(_signedHeader, Signature.Model, _checksumsVerified, options ?? XisfSignatureVerificationOptions.Default);
+        return SignatureVerifier.Verify(_signedHeader, Signature.Model, _checksumsVerified, o);
     }
 
     /// <summary>The data blocks of the unknown elements, by element.</summary>
@@ -142,9 +145,15 @@ public sealed class XisfFile : IDisposable
     /// <param name="path">The path of the file.</param>
     /// <param name="options">The limits and checks of the reading, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the reading of the header and of the values of the properties.</param>
-    /// <exception cref="XisfException">The file is not a valid XISF file (monolithic, or the header of a distributed unit), or exceeds a
-    /// limit of the options.</exception>
-    /// <exception cref="IOException">The file cannot be read.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentException">A limit of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or the options contradict each other.</exception>
+    /// <exception cref="XisfException">The data is not a valid XISF file (monolithic, or the header of a distributed unit). The subclasses
+    /// say more: <see cref="XisfLimitExceededException"/> for a limit of <paramref name="options"/> exceeded, <see cref="XisfChecksumException"/>
+    /// and <see cref="XisfCompressionException"/> for a damaged block, <see cref="XisfExternalBlockException"/> for a block of a distributed
+    /// unit that cannot be reached, <see cref="XisfSignatureException"/> for a signature refused by <see cref="XisfReadOptions.RequireValidSignature"/>.</exception>
+    /// <exception cref="IOException">The file cannot be found or read (<see cref="FileNotFoundException"/>...).</exception>
+    /// <exception cref="UnauthorizedAccessException">The file cannot be opened for reading.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public static XisfFile Open(string path, XisfReadOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -161,6 +170,15 @@ public sealed class XisfFile : IDisposable
     /// <param name="stream">A readable, seekable stream.</param>
     /// <param name="options">The limits and checks of the reading, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the reading of the header and of the values of the properties.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="stream"/> cannot read or cannot seek (use <c>Read</c>).</exception>
+    /// <exception cref="ArgumentException">A limit of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or the options contradict each other.</exception>
+    /// <exception cref="XisfException">The data is not a valid XISF file (monolithic, or the header of a distributed unit). The subclasses
+    /// say more: <see cref="XisfLimitExceededException"/> for a limit of <paramref name="options"/> exceeded, <see cref="XisfChecksumException"/>
+    /// and <see cref="XisfCompressionException"/> for a damaged block, <see cref="XisfExternalBlockException"/> for a block of a distributed
+    /// unit that cannot be reached, <see cref="XisfSignatureException"/> for a signature refused by <see cref="XisfReadOptions.RequireValidSignature"/>.</exception>
+    /// <exception cref="IOException">The stream fails.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public static XisfFile Open(Stream stream, XisfReadOptions? options = null, CancellationToken cancellationToken = default)
     {
         var o = XisfReadOptions.Validate(options);
@@ -172,6 +190,15 @@ public sealed class XisfFile : IDisposable
     /// <param name="path">The path of the file.</param>
     /// <param name="options">The limits and checks of the reading, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the reading.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentException">A limit of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or the options contradict each other.</exception>
+    /// <exception cref="XisfException">The data is not a valid XISF file (monolithic, or the header of a distributed unit). The subclasses
+    /// say more: <see cref="XisfLimitExceededException"/> for a limit of <paramref name="options"/> exceeded, <see cref="XisfChecksumException"/>
+    /// and <see cref="XisfCompressionException"/> for a damaged block, <see cref="XisfExternalBlockException"/> for a block of a distributed
+    /// unit that cannot be reached, <see cref="XisfSignatureException"/> for a signature refused by <see cref="XisfReadOptions.RequireValidSignature"/>.</exception>
+    /// <exception cref="IOException">The file cannot be found or read (<see cref="FileNotFoundException"/>...).</exception>
+    /// <exception cref="UnauthorizedAccessException">The file cannot be opened for reading.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public static async Task<XisfFile> OpenAsync(string path, XisfReadOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -184,6 +211,15 @@ public sealed class XisfFile : IDisposable
     /// <param name="stream">A readable, seekable stream.</param>
     /// <param name="options">The limits and checks of the reading, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the reading.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="stream"/> cannot read or cannot seek (use <c>Read</c>).</exception>
+    /// <exception cref="ArgumentException">A limit of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or the options contradict each other.</exception>
+    /// <exception cref="XisfException">The data is not a valid XISF file (monolithic, or the header of a distributed unit). The subclasses
+    /// say more: <see cref="XisfLimitExceededException"/> for a limit of <paramref name="options"/> exceeded, <see cref="XisfChecksumException"/>
+    /// and <see cref="XisfCompressionException"/> for a damaged block, <see cref="XisfExternalBlockException"/> for a block of a distributed
+    /// unit that cannot be reached, <see cref="XisfSignatureException"/> for a signature refused by <see cref="XisfReadOptions.RequireValidSignature"/>.</exception>
+    /// <exception cref="IOException">The stream fails.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public static async Task<XisfFile> OpenAsync(Stream stream, XisfReadOptions? options = null, CancellationToken cancellationToken = default)
     {
         var o = XisfReadOptions.Validate(options);
@@ -198,6 +234,15 @@ public sealed class XisfFile : IDisposable
     /// <param name="path">The path of the file.</param>
     /// <param name="options">The limits and checks of the reading, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the reading.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentException">A limit of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or the options contradict each other.</exception>
+    /// <exception cref="XisfException">The data is not a valid XISF file (monolithic, or the header of a distributed unit). The subclasses
+    /// say more: <see cref="XisfLimitExceededException"/> for a limit of <paramref name="options"/> exceeded, <see cref="XisfChecksumException"/>
+    /// and <see cref="XisfCompressionException"/> for a damaged block, <see cref="XisfExternalBlockException"/> for a block of a distributed
+    /// unit that cannot be reached, <see cref="XisfSignatureException"/> for a signature refused by <see cref="XisfReadOptions.RequireValidSignature"/>.</exception>
+    /// <exception cref="IOException">The file cannot be found or read (<see cref="FileNotFoundException"/>...).</exception>
+    /// <exception cref="UnauthorizedAccessException">The file cannot be opened for reading.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public static XisfFile Read(string path, XisfReadOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -216,6 +261,15 @@ public sealed class XisfFile : IDisposable
     /// <param name="stream">A readable stream.</param>
     /// <param name="options">The limits and checks of the reading, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the reading.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="stream"/> cannot read.</exception>
+    /// <exception cref="ArgumentException">A limit of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or the options contradict each other.</exception>
+    /// <exception cref="XisfException">The data is not a valid XISF file (monolithic, or the header of a distributed unit). The subclasses
+    /// say more: <see cref="XisfLimitExceededException"/> for a limit of <paramref name="options"/> exceeded, <see cref="XisfChecksumException"/>
+    /// and <see cref="XisfCompressionException"/> for a damaged block, <see cref="XisfExternalBlockException"/> for a block of a distributed
+    /// unit that cannot be reached, <see cref="XisfSignatureException"/> for a signature refused by <see cref="XisfReadOptions.RequireValidSignature"/>.</exception>
+    /// <exception cref="IOException">The stream fails.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public static XisfFile Read(Stream stream, XisfReadOptions? options = null, CancellationToken cancellationToken = default)
     {
         var o = XisfReadOptions.Validate(options);
@@ -229,6 +283,15 @@ public sealed class XisfFile : IDisposable
     /// <param name="path">The path of the file.</param>
     /// <param name="options">The limits and checks of the reading, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the reading.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentException">A limit of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or the options contradict each other.</exception>
+    /// <exception cref="XisfException">The data is not a valid XISF file (monolithic, or the header of a distributed unit). The subclasses
+    /// say more: <see cref="XisfLimitExceededException"/> for a limit of <paramref name="options"/> exceeded, <see cref="XisfChecksumException"/>
+    /// and <see cref="XisfCompressionException"/> for a damaged block, <see cref="XisfExternalBlockException"/> for a block of a distributed
+    /// unit that cannot be reached, <see cref="XisfSignatureException"/> for a signature refused by <see cref="XisfReadOptions.RequireValidSignature"/>.</exception>
+    /// <exception cref="IOException">The file cannot be found or read (<see cref="FileNotFoundException"/>...).</exception>
+    /// <exception cref="UnauthorizedAccessException">The file cannot be opened for reading.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public static async Task<XisfFile> ReadAsync(string path, XisfReadOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -243,6 +306,15 @@ public sealed class XisfFile : IDisposable
     /// <param name="stream">A readable stream.</param>
     /// <param name="options">The limits and checks of the reading, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the reading.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="stream"/> cannot read.</exception>
+    /// <exception cref="ArgumentException">A limit of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or the options contradict each other.</exception>
+    /// <exception cref="XisfException">The data is not a valid XISF file (monolithic, or the header of a distributed unit). The subclasses
+    /// say more: <see cref="XisfLimitExceededException"/> for a limit of <paramref name="options"/> exceeded, <see cref="XisfChecksumException"/>
+    /// and <see cref="XisfCompressionException"/> for a damaged block, <see cref="XisfExternalBlockException"/> for a block of a distributed
+    /// unit that cannot be reached, <see cref="XisfSignatureException"/> for a signature refused by <see cref="XisfReadOptions.RequireValidSignature"/>.</exception>
+    /// <exception cref="IOException">The stream fails.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public static async Task<XisfFile> ReadAsync(Stream stream, XisfReadOptions? options = null, CancellationToken cancellationToken = default)
     {
         var o = XisfReadOptions.Validate(options);
@@ -364,9 +436,16 @@ public sealed class XisfFile : IDisposable
     /// <param name="stream">A writable stream.</param>
     /// <param name="options">The checksums, alignment and inline size of the blocks, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the writing; the stream may then hold the beginning of the file.</param>
-    /// <exception cref="InvalidOperationException">An image or element cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
-    /// <c>ImageType</c> or <c>Offset</c> outside the specification, two images with the same id, or an RGB working space whose primaries
-    /// define none. Values read from a file are kept as read; correct them before saving.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="stream"/> cannot write.</exception>
+    /// <exception cref="ArgumentException">A value of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or its <see cref="XisfWriteOptions.Signing"/> cannot sign.</exception>
+    /// <exception cref="InvalidOperationException">The file cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
+    /// <c>ImageType</c> or <c>Offset</c> read from a file outside the specification, two images with the same id, a table in the metadata,
+    /// an RGB working space whose primaries define none, or a text that XML 1.0 cannot hold. Values read from a file are kept as read;
+    /// correct them before saving.</exception>
+    /// <exception cref="XisfException">The pixels of an image opened with <c>Open</c> cannot be read to be written (see <see cref="XisfImage.ReadPixels{T}"/>).</exception>
+    /// <exception cref="IOException">The stream fails.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public void Save(Stream stream, XisfWriteOptions? options = null, CancellationToken cancellationToken = default)
     {
         CheckWritable(stream);
@@ -377,9 +456,16 @@ public sealed class XisfFile : IDisposable
     /// <param name="stream">A writable stream.</param>
     /// <param name="options">The checksums, alignment and inline size of the blocks, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the writing.</param>
-    /// <exception cref="InvalidOperationException">An image or element cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
-    /// <c>ImageType</c> or <c>Offset</c> outside the specification, two images with the same id, or an RGB working space whose primaries
-    /// define none. Values read from a file are kept as read; correct them before saving.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="stream"/> cannot write.</exception>
+    /// <exception cref="ArgumentException">A value of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or its <see cref="XisfWriteOptions.Signing"/> cannot sign.</exception>
+    /// <exception cref="InvalidOperationException">The file cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
+    /// <c>ImageType</c> or <c>Offset</c> read from a file outside the specification, two images with the same id, a table in the metadata,
+    /// an RGB working space whose primaries define none, or a text that XML 1.0 cannot hold. Values read from a file are kept as read;
+    /// correct them before saving.</exception>
+    /// <exception cref="XisfException">The pixels of an image opened with <c>Open</c> cannot be read to be written (see <see cref="XisfImage.ReadPixels{T}"/>).</exception>
+    /// <exception cref="IOException">The stream fails.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public Task SaveAsync(Stream stream, XisfWriteOptions? options = null, CancellationToken cancellationToken = default)
     {
         CheckWritable(stream);
@@ -395,9 +481,18 @@ public sealed class XisfFile : IDisposable
     /// <param name="options">The checksums, alignment and inline size of the blocks, or null for the defaults.</param>
     /// <param name="mode">Whether an existing file is replaced (the default) or the save fails with <see cref="XisfFileExistsException"/>.</param>
     /// <param name="cancellationToken">Stops the writing.</param>
-    /// <exception cref="InvalidOperationException">An image or element cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
-    /// <c>ImageType</c> or <c>Offset</c> outside the specification, two images with the same id, or an RGB working space whose primaries
-    /// define none. Values read from a file are kept as read; correct them before saving.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="mode"/> is not a defined value.</exception>
+    /// <exception cref="ArgumentException">A value of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or its <see cref="XisfWriteOptions.Signing"/> cannot sign.</exception>
+    /// <exception cref="InvalidOperationException">The file cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
+    /// <c>ImageType</c> or <c>Offset</c> read from a file outside the specification, two images with the same id, a table in the metadata,
+    /// an RGB working space whose primaries define none, or a text that XML 1.0 cannot hold. Values read from a file are kept as read;
+    /// correct them before saving.</exception>
+    /// <exception cref="XisfException">The pixels of an image opened with <c>Open</c> cannot be read to be written (see <see cref="XisfImage.ReadPixels{T}"/>).</exception>
+    /// <exception cref="XisfFileExistsException"><paramref name="mode"/> is <see cref="XisfSaveMode.CreateNew"/> and something exists at the path.</exception>
+    /// <exception cref="IOException">The file cannot be written; the target is left as it was.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file cannot be written; the target is left as it was.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public void Save(string path, XisfWriteOptions? options = null, XisfSaveMode mode = XisfSaveMode.Overwrite, CancellationToken cancellationToken = default)
     {
         var o = XisfWriteOptions.Validate(options);
@@ -430,9 +525,18 @@ public sealed class XisfFile : IDisposable
     /// <param name="options">The checksums, alignment and inline size of the blocks, or null for the defaults.</param>
     /// <param name="mode">Whether an existing file is replaced (the default) or the save fails with <see cref="XisfFileExistsException"/>.</param>
     /// <param name="cancellationToken">Stops the writing.</param>
-    /// <exception cref="InvalidOperationException">An image or element cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
-    /// <c>ImageType</c> or <c>Offset</c> outside the specification, two images with the same id, or an RGB working space whose primaries
-    /// define none. Values read from a file are kept as read; correct them before saving.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="mode"/> is not a defined value.</exception>
+    /// <exception cref="ArgumentException">A value of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or its <see cref="XisfWriteOptions.Signing"/> cannot sign.</exception>
+    /// <exception cref="InvalidOperationException">The file cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
+    /// <c>ImageType</c> or <c>Offset</c> read from a file outside the specification, two images with the same id, a table in the metadata,
+    /// an RGB working space whose primaries define none, or a text that XML 1.0 cannot hold. Values read from a file are kept as read;
+    /// correct them before saving.</exception>
+    /// <exception cref="XisfException">The pixels of an image opened with <c>Open</c> cannot be read to be written (see <see cref="XisfImage.ReadPixels{T}"/>).</exception>
+    /// <exception cref="XisfFileExistsException"><paramref name="mode"/> is <see cref="XisfSaveMode.CreateNew"/> and something exists at the path.</exception>
+    /// <exception cref="IOException">The file cannot be written; the target is left as it was.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file cannot be written; the target is left as it was.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public async Task SaveAsync(string path, XisfWriteOptions? options = null, XisfSaveMode mode = XisfSaveMode.Overwrite,
         CancellationToken cancellationToken = default)
     {
@@ -478,10 +582,20 @@ public sealed class XisfFile : IDisposable
     /// <param name="mode">Whether existing files are replaced (the default) or the save fails with <see cref="XisfFileExistsException"/>
     /// when either file exists.</param>
     /// <param name="cancellationToken">Stops the writing.</param>
-    /// <exception cref="ArgumentException">The header path ends with <c>.xisb</c>: it would be the data blocks file.</exception>
-    /// <exception cref="InvalidOperationException">An image or element cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
-    /// <c>ImageType</c> or <c>Offset</c> outside the specification, two images with the same id, or an RGB working space whose primaries
-    /// define none. Values read from a file are kept as read; correct them before saving.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="headerPath"/> is null.</exception>
+    /// <exception cref="ArgumentException">The header path ends with <c>.xisb</c>, the extension of the data blocks file, or the name of
+    /// the data blocks file cannot be written in a <c>path(...)</c> location.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="mode"/> is not a defined value.</exception>
+    /// <exception cref="ArgumentException">A value of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or its <see cref="XisfWriteOptions.Signing"/> cannot sign.</exception>
+    /// <exception cref="InvalidOperationException">The file cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
+    /// <c>ImageType</c> or <c>Offset</c> read from a file outside the specification, two images with the same id, a table in the metadata,
+    /// an RGB working space whose primaries define none, or a text that XML 1.0 cannot hold. Values read from a file are kept as read;
+    /// correct them before saving.</exception>
+    /// <exception cref="XisfException">The pixels of an image opened with <c>Open</c> cannot be read to be written (see <see cref="XisfImage.ReadPixels{T}"/>).</exception>
+    /// <exception cref="XisfFileExistsException"><paramref name="mode"/> is <see cref="XisfSaveMode.CreateNew"/> and either file exists.</exception>
+    /// <exception cref="IOException">The file cannot be written; the target is left as it was.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file cannot be written; the target is left as it was.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public void SaveDistributed(string headerPath, XisfWriteOptions? options = null, XisfSaveMode mode = XisfSaveMode.Overwrite,
         CancellationToken cancellationToken = default)
     {
@@ -518,9 +632,20 @@ public sealed class XisfFile : IDisposable
     /// <param name="options">The checksums, alignment and inline size of the blocks, or null for the defaults.</param>
     /// <param name="mode">Whether existing files are replaced (the default) or the save fails with <see cref="XisfFileExistsException"/>.</param>
     /// <param name="cancellationToken">Stops the writing.</param>
-    /// <exception cref="InvalidOperationException">An image or element cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
-    /// <c>ImageType</c> or <c>Offset</c> outside the specification, two images with the same id, or an RGB working space whose primaries
-    /// define none. Values read from a file are kept as read; correct them before saving.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="headerPath"/> is null.</exception>
+    /// <exception cref="ArgumentException">The header path ends with <c>.xisb</c>, the extension of the data blocks file, or the name of
+    /// the data blocks file cannot be written in a <c>path(...)</c> location.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="mode"/> is not a defined value.</exception>
+    /// <exception cref="ArgumentException">A value of <paramref name="options"/> is out of its range (an <see cref="ArgumentOutOfRangeException"/>), or its <see cref="XisfWriteOptions.Signing"/> cannot sign.</exception>
+    /// <exception cref="InvalidOperationException">The file cannot be written as XISF 1.0 requires: an image <c>Id</c>, <c>Uuid</c>,
+    /// <c>ImageType</c> or <c>Offset</c> read from a file outside the specification, two images with the same id, a table in the metadata,
+    /// an RGB working space whose primaries define none, or a text that XML 1.0 cannot hold. Values read from a file are kept as read;
+    /// correct them before saving.</exception>
+    /// <exception cref="XisfException">The pixels of an image opened with <c>Open</c> cannot be read to be written (see <see cref="XisfImage.ReadPixels{T}"/>).</exception>
+    /// <exception cref="XisfFileExistsException"><paramref name="mode"/> is <see cref="XisfSaveMode.CreateNew"/> and either file exists.</exception>
+    /// <exception cref="IOException">The file cannot be written; the target is left as it was.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file cannot be written; the target is left as it was.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public async Task SaveDistributedAsync(string headerPath, XisfWriteOptions? options = null, XisfSaveMode mode = XisfSaveMode.Overwrite,
         CancellationToken cancellationToken = default)
     {

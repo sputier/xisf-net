@@ -44,7 +44,7 @@ After `Dispose`, the images of a file opened with `Open` cannot read their pixel
 using var file = XisfFile.Open("masterLight.xisf");
 Console.WriteLine($"XISF {file.Version}, header of {file.HeaderSize} bytes, {file.Images.Count} images");
 Console.WriteLine(file.HeaderComments[0]);                                   // Created with PixInsight software...
-Console.WriteLine(file.Metadata.Get<string>("XISF:CreatorApplication"));    // PixInsight 1.9.3
+Console.WriteLine(file.Metadata.GetValue<string>("XISF:CreatorApplication"));    // PixInsight 1.9.3
 ```
 
 Elements and attributes that the library does not know never make it fail: they are kept, in `UnknownElements` of the file and of each image, and written back. An attached block of an unknown element is copied to its new place; one whose location cannot be read is dropped when the file is saved, with the whole unknown element that holds it: what would be left of the element could be read as something else. For the same reason, when an unknown optional element of an image (a `Thumbnail`, an `ICCProfile`...) is left out, the unknown elements of its kind that follow it are left out too.
@@ -73,7 +73,7 @@ Section 11.13 uses `Reference` elements in images, to point to elements defined 
 
 ## Data blocks
 
-Every block of the file is described by an `XisfDataBlock` (the `DataBlock` of an image or a property): its `Location`, `Position` and `Size`, its `Encoding`, `ByteOrder`, `ChecksumAlgorithm` and `Checksum`, its `Compression`. All the locations of XISF 1.0 are read:
+Every block of the file is described by an `XisfDataBlock` (the `DataBlock` of an image or a property): its `Location`, `Position` and `Size`, its `Encoding`, `ByteOrder`, `ChecksumAlgorithm` and `Checksum` (the digest), its `Compression` (an `XisfCompression`, null when the block is not compressed or its codec is not one of XISF 1.0), and the `compression` and `subblocks` attributes as written in `CompressionAttribute` and `SubblocksAttribute`. All the locations of XISF 1.0 are read:
 
 | Location | Where the bytes are |
 | --- | --- |
@@ -82,19 +82,21 @@ Every block of the file is described by an `XisfDataBlock` (the `DataBlock` of a
 | `attachment:position:size` | After the header, at a position from the start of the file |
 | `path(...)`, `url(...)` | Another file or resource of a distributed unit, read safely: see [Distributed units](distributed.md) |
 
-Big-endian blocks (`byteOrder="big"`) are converted to the order of the machine. Checksums (`sha-1`, `sha-256`, `sha-512`, `sha3-256`, `sha3-512`, with or without the hyphen of SHA-1 and SHA-2) are verified when a block is read; a mismatch throws an `XisfChecksumException` that gives the expected and the actual digests. SHA-3 is computed by the system when it can, by the library otherwise (macOS, older systems). Blocks compressed with any codec of XISF 1.0 (`zlib`, `lz4`, `lz4hc`, `zstd` and their `+sh` byte shuffling variants) are decompressed, with their sub-blocks (see [Compression](compression.md)). A codec that XISF does not define throws a `NotSupportedException` when the data is asked for. Such a block makes its image unavailable, not the file: the rest is read, and a save copies the block as it is stored, with its compression. The `compression` and `subblocks` attributes of an embedded block are on its `Data` element (section 10.6); on the parent element, they are read too. The specification does not say where the `checksum` and `byteOrder` of an embedded block go: they are read from the parent element, else from the `Data` element. The alternate names of sample formats (`Byte`, `UShort`, `UInt`, `Float`, `Double`) are read.
+Big-endian blocks (`byteOrder="big"`) are converted to the order of the machine. Checksums (`sha-1`, `sha-256`, `sha-512`, `sha3-256`, `sha3-512`, with or without the hyphen of SHA-1 and SHA-2) are verified when a block is read; a mismatch throws an `XisfChecksumException` that gives the expected and the actual digests. SHA-3 is computed by the system when it can, by the library otherwise (macOS, older systems). Blocks compressed with any codec of XISF 1.0 (`zlib`, `lz4`, `lz4hc`, `zstd` and their `+sh` byte shuffling variants) are decompressed, with their sub-blocks (see [Compression](compression.md)). A codec that XISF does not define throws an `XisfCompressionException` when the data is asked for. Such a block makes its image unavailable, not the file: the rest is read, and a save copies the block as it is stored, with its compression. The `compression` and `subblocks` attributes of an embedded block are on its `Data` element (section 10.6); on the parent element, they are read too. The specification does not say where the `checksum` and `byteOrder` of an embedded block go: they are read from the parent element, else from the `Data` element. The alternate names of sample formats (`Byte`, `UShort`, `UInt`, `Float`, `Double`) are read.
 
 ## Saving
 
 `Save` writes the file to a path or a stream; `SaveAsync` does the same with asynchronous I/O. A stream does not need to seek.
 
 ```csharp
-var options = new XisfWriteOptions(
-    Checksum: XisfChecksumAlgorithm.Sha256,   // a checksum for every block; None by default, as PixInsight
-    BlockAlignment: 4096,                     // attached blocks start at multiples of 4096 bytes (the default)
-    MaxInlineBlockSize: 3072,                 // smaller blocks are written in the header, in base64 (the default)
-    CreatorApplication: "My Stacker 2.1",     // XISF:CreatorApplication
-    Compression: XisfCompression.Zstd);       // compress the pixels (none by default); see Compression
+var options = new XisfWriteOptions
+{
+    ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256,  // a checksum for every block; None by default, as PixInsight
+    BlockAlignment = 4096,                             // attached blocks start at multiples of 4096 bytes (the default)
+    MaxInlineBlockSize = 3072,                         // smaller blocks are written in the header, in base64 (the default)
+    CreatorApplication = "My Stacker 2.1",             // XISF:CreatorApplication
+    Compression = XisfCompression.Zstd,                // compress the pixels (none by default); see Compression
+};
 
 file.Save("m42.xisf", options);
 ```
@@ -137,11 +139,18 @@ Files opened with `Open` are read through a handle opened for synchronous I/O, w
 
 ## Reading options
 
-`XisfReadOptions` is the optional argument of `Open` and `Read`. The limits protect a program that reads files it does not control: every size a file announces is checked before anything is allocated for it.
+`XisfReadOptions` is the optional argument of `Open` and `Read`. The limits protect a program from the files it reads: every size a file announces is checked before anything is allocated for it.
+
+The defaults are safe without options. The sizes of blocks and images stay as large as .NET allows, so that the masters of PixInsight open (blocks of more than 256 MiB, files of more than a gigabyte): an uncompressed block is bound by the size of the file, so it multiplies nothing. What a few bytes can make a read allocate is capped: a compressed block above 16 MiB may not decompress to more than 1000 times its stored size (`MaxDecompressionRatio`), and the header is bounded (`MaxHeaderSize` 4 MiB, `MaxXmlDepth` 32, `MaxReferenceExpansion` 4 Mi characters, `MaxTableCells` 256 Ki, `MaxBlockIndexElements` 4096, `MaxExternalResources` 16; a PixInsight header with a long history is about 1.2 MB). A limit exceeded throws an `XisfLimitExceededException` that names the limit in `LimitName` and in its message, with how to raise it:
+
+```csharp
+// A header deeper than 32 levels, or an image of nearly one value compressed more than 1000 times:
+var options = XisfReadOptions.Default with { MaxXmlDepth = 64, MaxDecompressionRatio = 0 };
+```
 
 ### Files you do not control
 
-The defaults suit large astronomical images that you trust. For a file that comes from elsewhere (an upload, a download, a shared folder), start from `XisfReadOptions.Untrusted`:
+For a file that comes from elsewhere (an upload, a download, a shared folder), start from `XisfReadOptions.Untrusted`, which also bounds the sizes:
 
 ```csharp
 using var file = XisfFile.Open(path, XisfReadOptions.Untrusted);
@@ -152,19 +161,19 @@ var wider = XisfReadOptions.Untrusted with { MaxPixelCount = 500_000_000, MaxBlo
 
 | Option | `Untrusted` | Default |
 | --- | --- | --- |
-| `MaxHeaderSize` | 4 MiB | 16 MiB |
-| `MaxXmlDepth` | 32 | 256 |
-| `MaxReferenceExpansion` | 4 Mi characters | 64 Mi characters |
-| `MaxTableCells` | 256 Ki | 4 Mi |
+| `MaxHeaderSize` | 4 MiB | 4 MiB |
+| `MaxXmlDepth` | 32 | 32 |
+| `MaxReferenceExpansion` | 4 Mi characters | 4 Mi characters |
+| `MaxTableCells` | 256 Ki | 256 Ki |
 | `MaxBlockSize` | 256 MiB | 2 147 483 591 |
 | `MaxPixelCount` | 128 Mi samples | 2 147 483 591 |
 | `MaxInputBytes` | 256 MiB | 2 147 483 591 |
 | `MaxTotalDecodedBytes` | 512 MiB | 4 GiB |
-| `MaxBlockIndexElements` | 4096 | 65536 |
-| `MaxExternalResources` | 16 | 256 |
-| `MaxDecompressionRatio` | 1000 | 0 (no cap) |
+| `MaxBlockIndexElements` | 4096 | 4096 |
+| `MaxExternalResources` | 16 | 16 |
+| `MaxDecompressionRatio` | 1000 | 1000 |
 
-The checksums are verified, as by default. The defaults themselves do not change. An image fits when it has at most 128 Mi samples (pixels times channels) and its pixels take at most 256 MiB when they are compressed or loaded by `Read` (an uncompressed image read by `Open` is bound by the size of the file and `MaxPixelCount`): a monochrome image of 61 megapixels with 16 bits per sample (8 000 by 7 600 pixels), or a 4 096 by 4 096 colour image of 32-bit floats. A larger image is refused with an `XisfLimitExceededException`: raise `MaxPixelCount` and `MaxBlockSize` together, as above. What a file can still make a read allocate is bounded by the figures of [Reliability and limits](reliability.md#memory-and-time).
+The checksums are verified, as by default. With `Untrusted`, an image fits when it has at most 128 Mi samples (pixels times channels) and its pixels take at most 256 MiB when they are compressed or loaded by `Read` (an uncompressed image read by `Open` is bound by the size of the file and `MaxPixelCount`): a monochrome image of 61 megapixels with 16 bits per sample (8 000 by 7 600 pixels), or a 4 096 by 4 096 colour image of 32-bit floats. A larger image is refused with an `XisfLimitExceededException`: raise `MaxPixelCount` and `MaxBlockSize` together, as above. What a file can still make a read allocate is bounded by the figures of [Reliability and limits](reliability.md#memory-and-time).
 
 `MaxDecompressionRatio` bounds how many times larger than its stored bytes a compressed block may decompress. It is what ties the memory a block takes to the size of the file: without it, a block of 20 KB can announce 2 GB. What it refuses, exactly:
 
@@ -177,23 +186,27 @@ The checksums are verified, as by default. The defaults themselves do not change
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `MaxHeaderSize` | 16 MiB | The largest XML header. The header of a PixInsight file with a long processing history is about 1 MiB. |
+| `MaxHeaderSize` | 4 MiB | The largest XML header. The header of a PixInsight file with a long processing history is about 1 MiB. |
 | `MaxBlockSize` | 2 147 483 591 | The largest block held in memory at once: inline, embedded and compressed blocks, uncompressed sizes, property values, and every block loaded by `Read`. |
 | `MaxPixelCount` | 2 147 483 591 | The most samples (pixels times channels) of an image, checked when the header is read. |
 | `MaxInputBytes` | 2 147 483 591 | `Read` of a stream that cannot seek: the most bytes copied from it. |
 | `MaxTotalDecodedBytes` | 4 GiB | The most bytes the blocks of one file hold in memory together: the property values, and every block that `Read` loads (with the compressed bytes of compressed blocks). Reading the pixels of a file opened with `Open` is bound by `MaxBlockSize` per call instead. |
-| `MaxXmlDepth` | 256 | The deepest nesting of elements in the XML header, refused as soon as it is reached, while the header is parsed. XISF headers use 4 or 5 levels. |
+| `MaxXmlDepth` | 32 | The deepest nesting of elements in the XML header, refused as soon as it is reached, while the header is parsed. XISF headers use 4 or 5 levels. |
 | `VerifyChecksums` | `true` | Whether the checksums of the blocks are verified. |
 | `UrlResolver` | null | Fetches the `url(...)` blocks of a distributed unit; the library never fetches a URL by itself. See [URLs](distributed.md#urls). |
 | `AllowedBlockDirectories` | null | The directories, besides the one of the header, from which `path(...)` blocks may be read. See [Paths allowed](distributed.md#paths-allowed). |
-| `MaxBlockIndexElements` | 65536 | The most elements (and nodes) read from the block index of a data blocks file. |
-| `MaxExternalResources` | 256 | The most external files and resources of a distributed unit open at once. |
-| `MaxReferenceExpansion` | 64 Mi | The most characters that resolving the `Reference` elements may add to the header, every copy counted. See [References](#references). |
-| `MaxTableCells` | 4 Mi | The most cells of all the tables of the file, copies made by references included. See [Tables](tables.md). |
-| `MaxDecompressionRatio` | 0 | The most times its stored size that a compressed block may decompress to, for blocks of more than 16 MiB; 0 means no cap. See [above](#files-you-do-not-control). |
+| `MaxBlockIndexElements` | 4096 | The most elements (and nodes) read from the block index of a data blocks file. |
+| `MaxExternalResources` | 16 | The most external files and resources of a distributed unit open at once. |
+| `MaxReferenceExpansion` | 4 Mi | The most characters that resolving the `Reference` elements may add to the header, every copy counted. See [References](#references). |
+| `MaxTableCells` | 256 Ki | The most cells of all the tables of the file, copies made by references included. See [Tables](tables.md). |
+| `MaxDecompressionRatio` | 1000 | The most times its stored size that a compressed block may decompress to, for blocks of more than 16 MiB; 0 means no cap, to read a nearly constant image compressed further. See [above](#files-you-do-not-control). |
+| `RequireValidSignature` | `false` | Whether the read fails with an `XisfSignatureException` unless the header is signed and its signature is valid, checked before any data block is read. It needs `VerifyChecksums`. See [Signatures](signatures.md). |
+| `SignatureVerification` | null | The key, trust validator and algorithms of the check of `RequireValidSignature`; null for the defaults of `XisfSignatureVerificationOptions`. |
+
+The options are checked when they are passed to `Open` or `Read`: a value out of its range, or options that contradict each other (`RequireValidSignature` without `VerifyChecksums`, a `MinKeySize` below 1024), throw an `ArgumentException` (or `ArgumentOutOfRangeException`) named `options`, before the file is touched.
 
 ```csharp
-var careful = new XisfReadOptions(MaxHeaderSize: 4 << 20, MaxBlockSize: 512 << 20, MaxPixelCount: 100_000_000);
+var careful = new XisfReadOptions { MaxHeaderSize = 4 << 20, MaxBlockSize = 512 << 20, MaxPixelCount = 100_000_000 };
 using var file = XisfFile.Open(path, careful);
 ```
 
@@ -203,14 +216,14 @@ using var file = XisfFile.Open(path, careful);
 | --- | --- |
 | A file that is not valid XISF: bad signature, truncated file, invalid XML, a block outside the file or overlapping another, inconsistent attributes | `XisfException` |
 | A block whose checksum does not match | `XisfChecksumException` (an `XisfException`) |
-| Compressed data that does not decompress | `XisfCompressionException` (an `XisfException`) |
+| Compressed data that does not decompress, or a codec that XISF 1.0 does not define | `XisfCompressionException` (an `XisfException`) |
 | A size beyond a limit of the reading options | `XisfLimitExceededException` (an `XisfException`), with the name of the limit in `LimitName` |
 | A block of a distributed unit that cannot be reached: a path refused, a missing file, a URL without resolver | `XisfExternalBlockException` (an `XisfException`), with the path or URL in `Reference` |
-| A feature not supported yet: a codec that XISF 1.0 does not define | `NotSupportedException` |
-| A mistake of the calling code: a wrong type of pixel, a channel out of range | `ArgumentException`, `InvalidOperationException` |
-| Something at the path of a `CreateNew` save | `XisfFileExistsException` (an `IOException`) |
 | A read with `RequireValidSignature` of a file whose signature is not valid | `XisfSignatureException` (an `XisfException`), with the verification in `Result` |
+| A mistake of the calling code: an argument refused (a channel out of range, options out of range) | `ArgumentException` and its subclasses |
+| A call the object cannot serve: a wrong type of pixel, an image too large for one array read whole, a value that a save cannot write | `InvalidOperationException` |
+| Something at the path of a `CreateNew` save | `XisfFileExistsException` (an `IOException`) |
 
-A damaged or hostile file fails with an `XisfException` or a `NotSupportedException`, never with an index, overflow or out-of-memory error. The XML header is parsed with DTDs prohibited and no external resolution, so entity expansion and external entities are refused, and elements nested deeper than `MaxXmlDepth` are refused as soon as the parser reaches them, before anything walks the tree. Positions and sizes, 64-bit unsigned in the specification, are checked against the length of the file before any read. A compressed block that announces more bytes than its codec can produce from its data (about 1032 times for zlib) is refused before its output is allocated.
+A damaged or hostile file fails with an `XisfException` (or a subclass) and nothing else, never with an index, overflow or out-of-memory error. The XML header is parsed with DTDs prohibited and no external resolution, so entity expansion and external entities are refused, and elements nested deeper than `MaxXmlDepth` are refused as soon as the parser reaches them, before anything walks the tree. Positions and sizes, 64-bit unsigned in the specification, are checked against the length of the file before any read. A compressed block that announces more bytes than its codec can produce from its data (about 1032 times for zlib) is refused before its output is allocated.
 
 All the blocks that a reading holds in memory count against `MaxTotalDecodedBytes`, so a small file cannot make `Read` allocate more than that, whatever it announces. For files you do not control, use `XisfReadOptions.Untrusted`. [Reliability and limits](reliability.md) gives the guarantees in full, and how the reader is fuzzed.

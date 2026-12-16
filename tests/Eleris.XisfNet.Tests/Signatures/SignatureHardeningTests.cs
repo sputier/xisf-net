@@ -274,8 +274,9 @@ public class SignatureHardeningTests
         // Every element redeclares many prefixes: the canonical form renders only the changes, and the work stays bounded by the header.
         var body = new StringBuilder();
         string declarations = string.Concat(Enumerable.Range(0, 50).Select(i => $" xmlns:p{i}=\"urn:{i}\""));
-        for (int i = 0; i < 100; i++) body.Append($"<e{declarations}>");
-        for (int i = 0; i < 100; i++) body.Append("</e>");
+        // 25 levels: within the default MaxXmlDepth (32) with the root and the property.
+        for (int i = 0; i < 25; i++) body.Append($"<e{declarations}>");
+        for (int i = 0; i < 25; i++) body.Append("</e>");
         string root = Root($"<Property id=\"A\" type=\"Foo\">{body}</Property>");
         Assert.Equal(XisfSignatureStatus.Valid, Verify(Header(root)).Status);
         Assert.Equal(XisfSignatureStatus.Valid, Verify(Header(root, new Spec
@@ -351,6 +352,18 @@ public class SignatureReviewTests
         Assert.Equal(XisfSignatureStatus.Valid, Verify(header, new XisfSignatureVerificationOptions { TrustValidator = _ => true, MinKeySize = 1024 }).Status);
         Assert.Equal(XisfSignatureFailure.WeakAlgorithm, Verify(header, new XisfSignatureVerificationOptions { PublicKey = small }).Failure);
         Assert.Throws<ArgumentOutOfRangeException>(() => Verify(header, new XisfSignatureVerificationOptions { MinKeySize = 512 }));
+    }
+
+    [Fact]
+    public void A_minimum_key_size_below_1024_is_refused_with_the_reading_options_and_without_a_signature()
+    {
+        // Issue #41: MinKeySize used to be checked only when a signature was verified.
+        byte[] bytes = Raw.Save(new XisfFile());
+        var options = new XisfReadOptions { SignatureVerification = new XisfSignatureVerificationOptions { MinKeySize = 512 } };
+        Assert.Equal("options", Assert.Throws<ArgumentOutOfRangeException>(() => XisfFile.Read(new MemoryStream(bytes), options)).ParamName);
+        using var file = XisfFile.Read(new MemoryStream(bytes));
+        Assert.Null(file.Signature);
+        Assert.Equal("options", Assert.Throws<ArgumentOutOfRangeException>(() => file.VerifySignature(new XisfSignatureVerificationOptions { MinKeySize = 512 })).ParamName);
     }
 
     [Fact]

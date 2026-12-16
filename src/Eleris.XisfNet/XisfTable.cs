@@ -175,13 +175,13 @@ public sealed class XisfTable
     /// <param name="row">The zero-based index of the row.</param>
     /// <param name="column">The zero-based index of the column.</param>
     /// <exception cref="InvalidCastException">The value cannot be given as a <typeparamref name="T"/>.</exception>
-    public T Get<T>(int row, int column) =>
+    public T GetValue<T>(int row, int column) =>
         XisfProperty.ConvertValue<T>(this[row, column], $"the cell ({row}, {column})", Structure[column].TypeName);
 
-    /// <summary>The cell at a row, in the column of a field, as a <typeparamref name="T"/> (see <see cref="Get{T}(int, int)"/>).</summary>
+    /// <summary>The cell at a row, in the column of a field, as a <typeparamref name="T"/> (see <see cref="GetValue{T}(int, int)"/>).</summary>
     /// <param name="row">The zero-based index of the row.</param>
     /// <param name="field">The identifier of the field of the column.</param>
-    public T Get<T>(int row, string field) => Get<T>(row, Column(field));
+    public T GetValue<T>(int row, string field) => GetValue<T>(row, Column(field));
 
     /// <summary>The cells of a row, in the order of the columns (a read-only view).</summary>
     /// <param name="row">The zero-based index of the row.</param>

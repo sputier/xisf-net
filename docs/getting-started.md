@@ -19,7 +19,7 @@ foreach (XisfImage image in file.Images)
     Console.WriteLine($"{image.Id}: {image.Width} x {image.Height}, {image.ChannelCount} channel(s), {image.SampleFormat}, {image.ColorSpace}");
 
 XisfImage light = file.Images[0];
-Console.WriteLine($"Target: {light.Properties.Get<string>("Observation:Object:Name")}");
+Console.WriteLine($"Target: {light.Properties.GetValue<string>("Observation:Object:Name")}");
 Console.WriteLine($"Exposure: {light.FitsKeywords.First(k => k.Name == "EXPTIME").Value} s");
 
 // One channel, or every channel in planar or normal (interleaved) order.
@@ -58,7 +58,7 @@ image.Properties.Set("Observation:Object:Name", "M42")
 
 var file = new XisfFile();
 file.Images.Add(image);
-file.Save("m42.xisf", new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+file.Save("m42.xisf", new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 ```
 
 The file is written to a temporary file first, then moved over the target: a failure never leaves half a file. See [Files](files.md) for the options, [Images](images.md) for the pixels, and [Properties](properties.md) for the metadata. `SaveDistributed("m42.xish")` writes a distributed unit instead, a header file and a data blocks file: see [Distributed units](distributed.md).

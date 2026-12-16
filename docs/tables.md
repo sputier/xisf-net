@@ -25,16 +25,16 @@ Each cell must be a value of the type of its column. A number of another type is
 ## Read a table
 
 ```csharp
-XisfTable catalog = file.Images[0].Properties.Get<XisfTable>("MessierCatalog");
+XisfTable catalog = file.Images[0].Properties.GetValue<XisfTable>("MessierCatalog");
 for (int row = 0; row < catalog.RowCount; row++)
 {
-    string name = catalog.Get<string>(row, "name");
-    double distance = catalog.Get<double>(row, "distance");   // a Float32 read as a double
+    string name = catalog.GetValue<string>(row, "name");
+    double distance = catalog.GetValue<double>(row, "distance");   // a Float32 read as a double
     Console.WriteLine($"M{catalog[row, 0]} {name}: {distance} kly");
 }
 ```
 
-`table[row, column]` and `table[row, "field"]` get and set a cell; `Get<T>` converts numbers as `XisfProperty.GetValue<T>` does. `GetRow` gives a read-only view of a row; `InsertRow`, `RemoveRowAt` and `ClearRows` change the rows. `Structure` gives the fields, with `IndexOf` to find a column by its identifier. An empty table has zero rows.
+`table[row, column]` and `table[row, "field"]` get and set a cell; `GetValue<T>` converts numbers as `XisfProperty.GetValue<T>` does. `GetRow` gives a read-only view of a row; `InsertRow`, `RemoveRowAt` and `ClearRows` change the rows. `Structure` gives the fields, with `IndexOf` to find a column by its identifier. An empty table has zero rows.
 
 ## How a table is written
 
@@ -60,4 +60,4 @@ for (int row = 0; row < catalog.RowCount; row++)
 - `rows` and `columns`, when present, must match the rows and the fields. Each row must have one cell per field, and nothing but cells. Field identifiers must be unique; a field of type `Table` is refused. These errors throw an `XisfException` that names the table, the row and the cell.
 - A field type name is read with its alternate names (`ByteArray` is `UI8Vector`); `XisfTableField.TypeName` keeps the name read, and a save writes it back.
 - A table with a field of a type that this version does not know is not interpreted: it is kept as an unknown element, with its blocks, and written back as it was.
-- `XisfReadOptions.MaxTableCells` (4 Mi by default) bounds the cells of all the tables of a file, copies made by references included; the data blocks of cells count in `MaxTotalDecodedBytes`, as those of properties do.
+- `XisfReadOptions.MaxTableCells` (256 Ki by default) bounds the cells of all the tables of a file, copies made by references included; the data blocks of cells count in `MaxTotalDecodedBytes`, as those of properties do.

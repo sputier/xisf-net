@@ -66,7 +66,7 @@ public class SignatureWritingTests
     public void A_certificate_is_written_and_given_back()
     {
         using var certificate = MakeCertificate();
-        byte[] bytes = Raw.Save(Sample(), new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha512) { Signing = new XisfSigningOptions(certificate) });
+        byte[] bytes = Raw.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha512, Signing = new XisfSigningOptions(certificate) });
         using var file = Raw.Read(bytes);
         Assert.Equal(1, file.Signature!.CertificateCount);
         var result = file.VerifySignature(new XisfSignatureVerificationOptions
@@ -117,24 +117,31 @@ public class SignatureWritingTests
         Assert.Equal(2, file.Images.Count);
     }
 
+    /// <summary>Issue #41: the signing settings are refused as the <c>options</c> argument of the save, before anything is written.</summary>
+    private static void RefusedOption(Action save) => Assert.Equal("options", Assert.Throws<ArgumentException>(save).ParamName);
+
     [Fact]
     public void Weak_or_unsupported_signing_settings_are_refused()
     {
         using var small = RSA.Create(1024);
-        Assert.Throws<ArgumentException>(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(small) }));
+        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(small) }));
         using var rsa = RSA.Create(2048);
-        Assert.Throws<ArgumentException>(() => Raw.Save(Sample(), new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1) { Signing = new XisfSigningOptions(rsa) }));
-        Assert.Throws<ArgumentException>(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { HashAlgorithm = HashAlgorithmName.SHA1 } }));
-        Assert.Throws<ArgumentException>(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { HashAlgorithm = HashAlgorithmName.MD5 } }));
-        Assert.Throws<ArgumentException>(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { RootId = "a:b" } }));
-        Assert.Throws<ArgumentException>(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { RootId = "" } }));
+        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, Signing = new XisfSigningOptions(rsa) }));
+        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { HashAlgorithm = HashAlgorithmName.SHA1 } }));
+        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { HashAlgorithm = HashAlgorithmName.MD5 } }));
+        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { RootId = "a:b" } }));
+        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(rsa) { RootId = "" } }));
         using var brainpool = ECDsa.Create(ECCurve.NamedCurves.brainpoolP256r1);
-        Assert.Throws<ArgumentException>(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(brainpool) }));
+        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(brainpool) }));
         if (!OperatingSystem.IsMacOS())
         {
             using var dsa = DSA.Create(2048);
-            Assert.Throws<ArgumentException>(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(dsa) }));
+            RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = new XisfSigningOptions(dsa) }));
         }
+        var disposed = RSA.Create(2048);
+        var unusable = new XisfSigningOptions(disposed);
+        disposed.Dispose();
+        RefusedOption(() => Raw.Save(Sample(), new XisfWriteOptions { Signing = unusable }));
         Assert.Throws<ArgumentNullException>(() => new XisfSigningOptions((AsymmetricAlgorithm)null!));
     }
 

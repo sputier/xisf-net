@@ -24,7 +24,7 @@ public class GuideExampleTests
 
         var created = new XisfFile();
         created.Images.Add(image);
-        created.Save(path, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+        created.Save(path, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 
         // Read an image
         using var file = XisfFile.Open(path);
@@ -32,7 +32,7 @@ public class GuideExampleTests
         foreach (XisfImage each in file.Images)
             lines.Add($"{each.Id}: {each.Width} x {each.Height}, {each.ChannelCount} channel(s), {each.SampleFormat}, {each.ColorSpace}");
         XisfImage light = file.Images[0];
-        lines.Add($"Target: {light.Properties.Get<string>("Observation:Object:Name")}");
+        lines.Add($"Target: {light.Properties.GetValue<string>("Observation:Object:Name")}");
         lines.Add($"Exposure: {light.FitsKeywords.First(k => k.Name == "EXPTIME").Value} s");
         ushort[] red = light.ReadChannel<ushort>(0);
         ushort[] rgb = light.ReadPixels<ushort>(XisfPixelStorage.Normal);

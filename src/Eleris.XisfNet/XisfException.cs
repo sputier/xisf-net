@@ -85,18 +85,48 @@ public sealed class XisfChecksumException : XisfException
 }
 
 /// <summary>
+/// Thrown when the data of a compressed block cannot be decompressed: the data is malformed (the file is damaged), or the
+/// <c>compression</c> attribute names a codec that XISF 1.0 does not define or that this version does not implement. Such a block
+/// makes its own data unavailable, not the file: the rest is read, and a save copies the block as it was stored. It is an
+/// <see cref="XisfException"/>, so code that catches the errors of a file catches it too.
+/// </summary>
+public sealed class XisfCompressionException : XisfException
+{
+    /// <summary>Creates the exception with a message.</summary>
+    /// <param name="message">The message that describes the error.</param>
+    public XisfCompressionException(string message) : base(message) { }
+
+    /// <summary>Creates the exception with a message and the exception that caused it.</summary>
+    /// <param name="message">The message that describes the error.</param>
+    /// <param name="innerException">The exception that caused this one.</param>
+    public XisfCompressionException(string message, Exception innerException) : base(message, innerException) { }
+}
+
+/// <summary>
 /// Thrown when a file asks for more than a limit of <see cref="XisfReadOptions"/> allows: a header, a data block or an image larger than
-/// the limit. The file may be valid; raise the limit if you trust it.
+/// the limit. The file may be valid: the message names the limit and says how to raise it, and <see cref="LimitName"/> gives its name.
 /// </summary>
 public sealed class XisfLimitExceededException : XisfException
 {
-    /// <summary>Creates the exception for a limit.</summary>
+    /// <summary>
+    /// Creates the exception for a limit. The message is followed by how to raise the limit, with a <c>with</c> expression on
+    /// <see cref="XisfReadOptions.Default"/>.
+    /// </summary>
     /// <param name="message">The message that describes the error.</param>
     /// <param name="limitName">The name of the option of <see cref="XisfReadOptions"/> that was exceeded.</param>
-    public XisfLimitExceededException(string message, string limitName) : base(message)
+    public XisfLimitExceededException(string message, string limitName) : this(message, limitName, raisable: true) { }
+
+    /// <summary>Creates the exception; <paramref name="raisable"/> is false when no option can let the file through (the size of an array).</summary>
+    internal XisfLimitExceededException(string message, string limitName, bool raisable)
+        : base(raisable && limitName is not null ? message + Advice(limitName) : message)
     {
-        LimitName = limitName;
+        LimitName = limitName!;
     }
+
+    /// <summary>How to raise a limit, after the message.</summary>
+    private static string Advice(string limitName) => limitName == nameof(XisfReadOptions.MaxDecompressionRatio)
+        ? $" If the file is expected (an image of nearly one value compresses that much), raise the limit or turn it off: XisfReadOptions.Default with {{ {limitName} = 0 }}."
+        : $" If the file is expected, raise the limit: XisfReadOptions.Default with {{ {limitName} = ... }}.";
 
     /// <summary>The name of the option of <see cref="XisfReadOptions"/> that was exceeded, such as <c>MaxHeaderSize</c>.</summary>
     public string LimitName { get; }
@@ -152,4 +182,19 @@ public sealed class XisfFileExistsException : IOException
 
     /// <summary>The full path of the file that exists.</summary>
     public string FileName { get; }
+}
+
+/// <summary>Thrown by a read with <see cref="XisfReadOptions.RequireValidSignature"/> when the signature of the file is not valid.</summary>
+public sealed class XisfSignatureException : XisfException
+{
+    /// <summary>Creates the exception for a result.</summary>
+    /// <param name="result">The result of the verification.</param>
+    public XisfSignatureException(XisfSignatureVerificationResult result)
+        : base($"The signature of the XML header is not valid: {(result ?? throw new ArgumentNullException(nameof(result))).Message}")
+    {
+        Result = result;
+    }
+
+    /// <summary>The result of the verification.</summary>
+    public XisfSignatureVerificationResult Result { get; }
 }

@@ -27,7 +27,7 @@ A header file holds the XML header and nothing else (section 9.3 of the specific
 
 The index id after the parentheses is the unique id of the block in the block index. Section 10.3 makes it an unsigned integer in the plain text forms of section 8.3, "represented as a hexadecimal number": the library writes `0x` and 16 hexadecimal digits, and reads the hexadecimal, decimal, octal (`0o`) and binary (`0b`) forms. An id without prefix is decimal: `10` is ten, and `1f` is refused. The path or URL ends at the last closing parenthesis: parentheses inside it need no escaping. `XisfDataBlock` gives the `Location` (`Path` or `Url`), the `Reference` between the parentheses and the `BlockIndexId`; its `Position` is 0 and its `Size` -1, since the block is placed in its own file. The `byteOrder`, `checksum` and `compression` attributes work as for any block: a compressed block is decompressed, a checksum is verified.
 
-External files and resources are opened when a block first needs them, read-only, once each, and closed when the `XisfFile` is disposed. At most `MaxExternalResources` (256 by default) are open at once: a header that points to more distinct files fails with an `XisfLimitExceededException` on the block that would open one too many, instead of exhausting the file handles of the process. `Read` closes each file that holds a single block as soon as the block is loaded, and `Open` does the same for the values of the properties, so they are bound by the data blocks files only; the images of a file opened with `Open` keep their files open until it is disposed (raise the limit for a unit of more single-image files). The values of the properties are read by `Open`, so a property whose value is in another file needs that file at once. `Read` loads every block, then closes every file: nothing stays open.
+External files and resources are opened when a block first needs them, read-only, once each, and closed when the `XisfFile` is disposed. At most `MaxExternalResources` (16 by default) are open at once: a header that points to more distinct files fails with an `XisfLimitExceededException` on the block that would open one too many, instead of exhausting the file handles of the process. `Read` closes each file that holds a single block as soon as the block is loaded, and `Open` does the same for the values of the properties, so they are bound by the data blocks files only; the images of a file opened with `Open` keep their files open until it is disposed (raise the limit for a unit of more single-image files). The values of the properties are read by `Open`, so a property whose value is in another file needs that file at once. `Read` loads every block, then closes every file: nothing stays open.
 
 A block that cannot be reached makes its image unavailable, not the header: reading its pixels throws an `XisfExternalBlockException`, an `XisfException` that gives the `Reference`, with the cause (a `FileNotFoundException`, the exception of your resolver...) as its `InnerException`. A data blocks file that is reached but damaged (a bad signature, a block index that loops, an id that is not in the index) throws a plain `XisfException` that says what is wrong, as a damaged monolithic file does; catch `XisfException` to handle both. The messages quote at most 200 characters of a reference, control characters escaped; the whole reference is in `Reference`.
 
@@ -85,7 +85,7 @@ A data blocks file (section 9.4) starts with the signature `XISB0100` and 8 rese
 An element whose position is 0 is free: a placeholder for a future block, that describes none. It is skipped, whatever its id. The index is read once, the first time a block of the file is needed, and checked as a hostile input:
 
 - a node list that loops, or a node outside the file, is refused;
-- the number of elements and nodes is bound by `MaxBlockIndexElements` (65536 by default), before they are read;
+- the number of elements and nodes is bound by `MaxBlockIndexElements` (4096 by default), before they are read;
 - a node that announces more elements than the file can hold is refused as truncated;
 - the position and length of a block are checked against the size of the file, without overflow, when the block is looked up; an id found twice is refused as ambiguous;
 - the uncompressed length of the index must agree with the `compression` attribute of the block, when both are given (0 in the index is accepted: the attribute decides).
@@ -95,7 +95,7 @@ The blocks read count against `MaxBlockSize` and `MaxTotalDecodedBytes` as the b
 ## Writing
 
 ```csharp
-file.SaveDistributed("m42.xish", new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+file.SaveDistributed("m42.xish", new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 // Writes m42.xish and m42.xisb, side by side.
 ```
 

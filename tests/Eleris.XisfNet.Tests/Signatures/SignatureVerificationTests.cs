@@ -112,6 +112,8 @@ public class SignatureVerificationTests
             {
                 seen = signer.Certificate?.Subject;
                 Assert.Single(signer.Certificates);
+                // Issue #43: a read-only list, not a mutable collection the validator could change.
+                Assert.True(((ICollection<X509Certificate2>)signer.Certificates).IsReadOnly);
                 Assert.IsAssignableFrom<RSA>(signer.PublicKey);
                 return true;
             },
@@ -239,9 +241,9 @@ public class SignatureVerificationTests
     [Fact]
     public void RequireValidSignature_needs_checksums_verified()
     {
-        Assert.Throws<ArgumentException>(() => Raw.Read(Raw.File(""), new XisfReadOptions(VerifyChecksums: false) { RequireValidSignature = true }));
+        Assert.Throws<ArgumentException>(() => Raw.Read(Raw.File(""), new XisfReadOptions { VerifyChecksums = false, RequireValidSignature = true }));
 
-        using var file = Raw.Read(File.ReadAllBytes(Vector("detached-rsa-sha256.xisf")), new XisfReadOptions(VerifyChecksums: false));
+        using var file = Raw.Read(File.ReadAllBytes(Vector("detached-rsa-sha256.xisf")), new XisfReadOptions { VerifyChecksums = false });
         var result = file.VerifySignature(TrustAll);
         Assert.Equal(XisfSignatureStatus.CannotVerify, result.Status);
         Assert.Equal(XisfSignatureFailure.ChecksumsNotVerified, result.Failure);

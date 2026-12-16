@@ -56,11 +56,11 @@ A file can hold several images (`file.Images`; PixInsight writes an integration 
 
 ### Rows, for images too large for an array
 
-A .NET array or span holds at most 2 147 483 591 items. An image with more samples than that (a 50 000 x 50 000 mosaic of 8-bit samples has 2.5 billion) cannot be read with `ReadPixels`, nor even with `ReadChannel` when one channel has more: they throw a `NotSupportedException`. Read it by rows instead. A row is a run of `Width` samples; `RowCount` is `PixelCount / Width` (for more than two dimensions, the rows of every plane follow each other).
+A .NET array or span holds at most 2 147 483 591 items. An image with more samples than that (a 50 000 x 50 000 mosaic of 8-bit samples has 2.5 billion) cannot be read with `ReadPixels`, nor even with `ReadChannel` when one channel has more: they throw an `InvalidOperationException`. Read it by rows instead. A row is a run of `Width` samples; `RowCount` is `PixelCount / Width` (for more than two dimensions, the rows of every plane follow each other).
 
 ```csharp
 // The limit of samples is raised on purpose: the default (MaxPixelCount = 2 147 483 591) refuses such an image when the header is read.
-using var file = XisfFile.Open("mosaic.xisf", new XisfReadOptions(MaxPixelCount: 1L << 40));
+using var file = XisfFile.Open("mosaic.xisf", new XisfReadOptions { MaxPixelCount = 1L << 40 });
 XisfImage image = file.Images[0];
 
 var band = new byte[64 * image.Width];
@@ -103,15 +103,17 @@ The samples are copied into the image. An image in memory holds at most 2 GB of 
 | --- | --- | --- |
 | `ColorSpace` | `colorSpace` | `Gray` (default), `Rgb`, `CieLab`. RGB and CIE L\*a\*b\* need at least 3 channels; more channels are alpha channels. |
 | `Bounds` | `bounds` | The range of the values, `lower:upper`. Required by XISF for `Float32` and `Float64` images: `Create` sets 0 to 1 for them, and such an image without bounds is written with 0 to 1. Complex images have no range: no bounds unless you set them. |
-| `ImageType` | `imageType` | Text, one of the values of section 11.5.2 to be saved: `Bias`, `Dark`, `Flat`, `Light`, `MasterBias`, `MasterDark`, `MasterFlat`, `MasterLight`, `DefectMap`, `RejectionMapHigh`, `RejectionMapLow`, `BinaryRejectionMapHigh`, `BinaryRejectionMapLow`, `SlopeMap`, `WeightMap` |
-| `Offset` | `offset` | A pedestal, 0 by default; at least 0 to be saved |
+| `ImageType` | `imageType` | Text, one of the values of section 11.5.2: `Bias`, `Dark`, `Flat`, `Light`, `MasterBias`, `MasterDark`, `MasterFlat`, `MasterLight`, `DefectMap`, `RejectionMapHigh`, `RejectionMapLow`, `BinaryRejectionMapHigh`, `BinaryRejectionMapLow`, `SlopeMap`, `WeightMap` |
+| `Offset` | `offset` | A pedestal, 0 by default; a finite number of at least 0 |
 | `Orientation` | `orientation` | `0`, `flip`, `90`, `90;flip`, `-90`, `-90;flip`, `180`, `180;flip` |
-| `Id`, `Uuid` | `id`, `uuid` | Text. To be saved, an `Id` is `[_a-zA-Z][_a-zA-Z0-9]*` and unique among the images of the file, a `Uuid` the canonical text of a UUID |
+| `Id`, `Uuid` | `id`, `uuid` | Text. An `Id` is `[_a-zA-Z][_a-zA-Z0-9]*` and, to be saved, unique among the images of the file; a `Uuid` is the canonical text of a UUID (`Guid.NewGuid().ToString()`) |
 | `DataBlock` | `location`... | How the pixels were stored in the file read: location, byte order, checksum, compression |
 
 Other attributes and child elements that XISF 1.0 does not define are kept and written back as they were (see [Optional elements](#optional-elements)).
 
-Attributes read from a file are kept as they are, even when they break the rules of the specification. A save writes only what a conforming encoder may write: an `Id`, `Uuid`, `ImageType` or `Offset` outside the rules above makes it throw an `InvalidOperationException` that names the attribute and the section. Correct the value, or set it to null, before saving.
+Setting a `ColorSpace`, `PixelStorage`, `Orientation`, `Compression`, `Id`, `Uuid`, `ImageType` or `Offset` outside the rules above throws an `ArgumentException` (an `ArgumentOutOfRangeException` for a number or an enumeration value) named `value`: the mistake is reported where it is made. The lists `FitsKeywords` and `UnknownElements`, like `XisfFile.Images`, refuse a null item with an `ArgumentNullException`.
+
+Attributes read from a file are kept as they are, even when they break the rules of the specification. A save writes only what a conforming encoder may write: an `Id`, `Uuid`, `ImageType` or `Offset` read outside the rules above, or two images with one `Id`, make it throw an `InvalidOperationException` that names the attribute and the section. Correct the value, or set it to null, before saving.
 
 ## Optional elements
 
@@ -151,7 +153,7 @@ file.Save("out.xisf");
 
 ### Values and what is refused
 
-Every value is validated when it is created and when it is read, so a value you hold is always valid. A file with an invalid one is refused with an `XisfException` whose message names the image, the element and the problem; an invalid value you create throws an `ArgumentException`.
+Every value of these elements is validated when it is created and when it is read, so a value you hold is always valid. A file with an invalid one is refused with an `XisfException` whose message names the image, the element and the problem; an invalid value you create throws an `ArgumentException`.
 
 | Element | Valid |
 | --- | --- |

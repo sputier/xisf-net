@@ -58,8 +58,7 @@ public class TableTests
         file.Properties.Set(new XisfProperty("Catalog", table, "a comment"));
         image.Properties.Set("Before", 1).Set("Catalog", table).Set("After", "x");
 
-        var options = new XisfWriteOptions(MaxInlineBlockSize: inline, Checksum: XisfChecksumAlgorithm.Sha256,
-            Compression: compress ? new XisfCompression(XisfCompressionCodec.Lz4HC, Shuffle: true) : null);
+        var options = new XisfWriteOptions { MaxInlineBlockSize = inline, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, Compression = compress ? new XisfCompression(XisfCompressionCodec.Lz4Hc, Shuffle: true) : null };
         using var read = Raw.RoundTrip(file, options);
         var property = read.Properties.Find("Catalog")!;
         Assert.Equal(XisfPropertyType.Table, property.Type);
@@ -67,13 +66,13 @@ public class TableTests
         Assert.Equal("a comment", property.Comment);
         AssertSame(table, property.GetValue<XisfTable>());
         Assert.Equal(["Before", "Catalog", "After"], read.Images[0].Properties.Select(p => p.Id));
-        AssertSame(table, read.Images[0].Properties.Get<XisfTable>("Catalog"));
+        AssertSame(table, read.Images[0].Properties.GetValue<XisfTable>("Catalog"));
         Assert.Empty(read.UnknownElements);
         Assert.Empty(read.Images[0].UnknownElements);
 
         // Written back again, the table is the same: the round trip is exact.
         using var again = Raw.RoundTrip(read, options);
-        AssertSame(table, again.Properties.Get<XisfTable>("Catalog"));
+        AssertSame(table, again.Properties.GetValue<XisfTable>("Catalog"));
     }
 
     [Fact]
@@ -131,19 +130,19 @@ public class TableTests
             + $"<Row><Cell>R Leo</Cell><Cell value=\"5\" /><Cell length=\"5\" location=\"inline:base64\">{flux}</Cell></Row>"
             + "</Table>";
         using var file = Raw.Read(Raw.File(body));
-        var messier = file.Properties.Get<XisfTable>("MessierCatalog");
+        var messier = file.Properties.GetValue<XisfTable>("MessierCatalog");
         Assert.Equal("The Messier Catalog", messier.Caption);
         Assert.Equal(2, messier.RowCount);
         Assert.Equal(7, messier.ColumnCount);
         Assert.Equal((byte)1, messier[0, 0]);
         Assert.Equal("Crab Nebula", messier[0, "commonName"]);
         Assert.Equal("", messier[1, "commonName"]);
-        Assert.Equal(37.5f, messier.Get<float>(1, "distance"));
-        Assert.Equal(6.3, messier.Get<double>(1, 6), 6);
+        Assert.Equal(37.5f, messier.GetValue<float>(1, "distance"));
+        Assert.Equal(6.3, messier.GetValue<double>(1, 6), 6);
         Assert.Equal("float:fixed;precision:1", messier.Structure[6].Format);
         Assert.Equal("Apparent Magnitude", messier.Structure[messier.Structure.IndexOf("magnitude")].Header);
 
-        var stars = file.Properties.Get<XisfTable>("obsvar_2016");
+        var stars = file.Properties.GetValue<XisfTable>("obsvar_2016");
         Assert.Equal(XisfPropertyType.UI8Vector, stars.Structure[2].Type);
         Assert.Equal("ByteArray", stars.Structure[2].TypeName);
         Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, stars[0, "data"]);
@@ -151,9 +150,9 @@ public class TableTests
 
         // The root structure stays as an element; the tables are written with their structure in them, the alternate name kept.
         using var read = Raw.RoundTrip(file);
-        AssertSame(messier, read.Properties.Get<XisfTable>("MessierCatalog"));
-        AssertSame(stars, read.Properties.Get<XisfTable>("obsvar_2016"));
-        Assert.Equal("ByteArray", read.Properties.Get<XisfTable>("obsvar_2016").Structure[2].TypeName);
+        AssertSame(messier, read.Properties.GetValue<XisfTable>("MessierCatalog"));
+        AssertSame(stars, read.Properties.GetValue<XisfTable>("obsvar_2016"));
+        Assert.Equal("ByteArray", read.Properties.GetValue<XisfTable>("obsvar_2016").Structure[2].TypeName);
     }
 
     [Fact]
@@ -168,15 +167,14 @@ public class TableTests
         var image = XisfImage.Create<byte>(new byte[1], 1, 1);
         image.Properties.Set("obsvar_2016", table);
         file.Images.Add(image);
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions(MaxInlineBlockSize: 0, Checksum: XisfChecksumAlgorithm.Sha1,
-            Compression: new XisfCompression(XisfCompressionCodec.Lz4HC)));
+        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1, Compression = new XisfCompression(XisfCompressionCodec.Lz4Hc) });
         var cell = XDocument.Parse(Raw.HeaderOf(bytes)).Descendants(Ns + "Cell").First(c => c.Attribute("length") is not null);
         Assert.StartsWith("attachment:", (string?)cell.Attribute("location"));
         Assert.StartsWith("lz4hc:5000", (string?)cell.Attribute("compression"));
         Assert.StartsWith("sha-1:", (string?)cell.Attribute("checksum"));
 
         using var read = Raw.Read(bytes);
-        AssertSame(table, read.Images[0].Properties.Get<XisfTable>("obsvar_2016"));
+        AssertSame(table, read.Images[0].Properties.GetValue<XisfTable>("obsvar_2016"));
 
         // A damaged block is detected.
         int position = int.Parse(((string)cell.Attribute("location")!).Split(':')[1]);
@@ -190,7 +188,7 @@ public class TableTests
         var file = new XisfFile();
         file.Properties.Set("Empty", new XisfTable(new XisfTableStructure(new XisfTableField("a", XisfPropertyType.Int32))));
         using var read = Raw.RoundTrip(file);
-        var table = read.Properties.Get<XisfTable>("Empty");
+        var table = read.Properties.GetValue<XisfTable>("Empty");
         Assert.Equal(0, table.RowCount);
         Assert.Equal(1, table.ColumnCount);
         Assert.Contains("rows=\"0\"", Raw.HeaderOf(Raw.Save(read)));
@@ -263,7 +261,7 @@ public class TableTests
             + "<Row><Cell length=\"1\" byteOrder=\"big\" location=\"inline:hex\">3fff0000000000000000000000000000</Cell>"
             + "<Cell rows=\"1\" columns=\"1\" byteOrder=\"big\" location=\"inline:hex\">0102</Cell></Row></Table>";
         using var file = Raw.Read(Raw.File(body));
-        var table = file.Properties.Get<XisfTable>("T");
+        var table = file.Properties.GetValue<XisfTable>("T");
         Assert.Equal(new XisfFloat128[] { 1.0 }, table[0, 0]);
         Assert.Equal(new ushort[,] { { 0x0102 } }, table[0, 1]);
     }
@@ -318,9 +316,9 @@ public class TableTests
         var table = new XisfTable(new XisfTableStructure(new XisfTableField("v", XisfPropertyType.UI8Vector)));
         for (int i = 0; i < 4; i++) table.AddRow(new byte[10000]);
         file.Properties.Set("T", table);
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions(MaxInlineBlockSize: 0));
-        Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions(MaxTotalDecodedBytes: 30000)));
-        Assert.Equal(4, Raw.Read(bytes, new XisfReadOptions(MaxTotalDecodedBytes: 50000)).Properties.Get<XisfTable>("T").RowCount);
+        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 });
+        Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions { MaxTotalDecodedBytes = 30000 }));
+        Assert.Equal(4, Raw.Read(bytes, new XisfReadOptions { MaxTotalDecodedBytes = 50000 }).Properties.GetValue<XisfTable>("T").RowCount);
     }
 
     [Fact]
@@ -346,8 +344,8 @@ public class TableTests
             new XisfTableField("b", XisfPropertyType.String)));
         table.AddRow(7, "seven");
         Assert.Equal((ushort)7, table[0, 0]);
-        Assert.Equal(7L, table.Get<long>(0, "a"));
-        Assert.Throws<InvalidCastException>(() => table.Get<byte[]>(0, "a"));
+        Assert.Equal(7L, table.GetValue<long>(0, "a"));
+        Assert.Throws<InvalidCastException>(() => table.GetValue<byte[]>(0, "a"));
         Assert.Throws<ArgumentException>(() => table.AddRow(1));
         Assert.Throws<ArgumentException>(() => table.AddRow(70000, "x"));
         Assert.Throws<ArgumentException>(() => table.AddRow(1.5, "x"));

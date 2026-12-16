@@ -42,7 +42,7 @@ internal interface IBlockCodec
 
 /// <summary>
 /// The codecs known to the library. The names of XISF 1.0 are all implemented; the name of a codec that XISF 1.0 does not define makes
-/// the data of the blocks that use it unreadable (<see cref="NotSupportedException"/>), not the file.
+/// the data of the blocks that use it unreadable (<see cref="XisfCompressionException"/>), not the file.
 /// </summary>
 internal static class BlockCodecs
 {

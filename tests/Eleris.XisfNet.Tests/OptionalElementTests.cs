@@ -403,7 +403,7 @@ public class OptionalElementTests
         image.IccProfile = new XisfIccProfile(profile);
         var file = new XisfFile();
         file.Images.Add(image);
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions(MaxInlineBlockSize: 0, Checksum: XisfChecksumAlgorithm.Sha256));
+        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
 
         using (var opened = await XisfFile.OpenAsync(new MemoryStream(bytes)))
             Assert.Equal(profile, opened.Images[0].IccProfile!.ToArray());
@@ -424,7 +424,7 @@ public class OptionalElementTests
 
         image.IccProfile = new XisfIccProfile(Profile(10_000));
         Assert.StartsWith("attachment:", (string)Child(HeaderOf(image), "ICCProfile").Attribute("location")!);
-        Assert.Equal(image.IccProfile.ToArray(), Saved(image, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha1)).IccProfile!.ToArray());
+        Assert.Equal(image.IccProfile.ToArray(), Saved(image, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 }).IccProfile!.ToArray());
     }
 
     [Fact]
@@ -432,12 +432,12 @@ public class OptionalElementTests
     {
         byte[] profile = Profile(5000);
         var e = Assert.Throws<XisfLimitExceededException>(() =>
-            ReadWith("<ICCProfile location=\"attachment:4096:5000\"/>", new XisfReadOptions(MaxBlockSize: 4999), (4096, profile)));
+            ReadWith("<ICCProfile location=\"attachment:4096:5000\"/>", new XisfReadOptions { MaxBlockSize = 4999 }, (4096, profile)));
         Assert.Equal("MaxBlockSize", e.LimitName);
         Assert.Contains("ICCProfile", e.Message);
 
         var inline = Assert.Throws<XisfLimitExceededException>(() =>
-            ReadWith($"<ICCProfile location=\"inline:base64\">{Convert.ToBase64String(profile)}</ICCProfile>", new XisfReadOptions(MaxBlockSize: 100)));
+            ReadWith($"<ICCProfile location=\"inline:base64\">{Convert.ToBase64String(profile)}</ICCProfile>", new XisfReadOptions { MaxBlockSize = 100 }));
         Assert.Equal("MaxBlockSize", inline.LimitName);
     }
 
@@ -446,7 +446,7 @@ public class OptionalElementTests
     {
         byte[] profile = Profile(5000);
         var e = Assert.Throws<XisfLimitExceededException>(() =>
-            ReadWith("<ICCProfile location=\"attachment:4096:5000\"/>", new XisfReadOptions(MaxTotalDecodedBytes: 4000), (4096, profile)));
+            ReadWith("<ICCProfile location=\"attachment:4096:5000\"/>", new XisfReadOptions { MaxTotalDecodedBytes = 4000 }, (4096, profile)));
         Assert.Equal("MaxTotalDecodedBytes", e.LimitName);
     }
 
@@ -563,11 +563,11 @@ public class OptionalElementTests
         Assert.StartsWith("attachment:", (string)Child(HeaderOf(image), "Thumbnail").Attribute("location")!);
         Assert.Equal(big, Saved(image).Thumbnail!.ReadPixels<byte>());
 
-        var compressed = Child(HeaderOf(image, new XisfWriteOptions(Compression: XisfCompression.Zlib)), "Thumbnail");
+        var compressed = Child(HeaderOf(image, new XisfWriteOptions { Compression = XisfCompression.Zlib }), "Thumbnail");
         // Compressed small enough to be in the header: embedded (a thumbnail cannot be inline), the compression on its Data element.
         Assert.Equal("embedded", (string)compressed.Attribute("location")!);
         Assert.StartsWith("zlib:", (string)compressed.Elements().Single(e => e.Name.LocalName == "Data").Attribute("compression")!);
-        Assert.Equal(big, Saved(image, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256, Compression: XisfCompression.Zlib)).Thumbnail!.ReadPixels<byte>());
+        Assert.Equal(big, Saved(image, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, Compression = XisfCompression.Zlib }).Thumbnail!.ReadPixels<byte>());
 
         image.Thumbnail = XisfThumbnail.Create<byte>([1, 2, 3, 4], 2, 2);
         Assert.Equal("embedded", (string)Child(HeaderOf(image), "Thumbnail").Attribute("location")!);
@@ -626,9 +626,9 @@ public class OptionalElementTests
         var e = Assert.Throws<XisfLimitExceededException>(() => ReadWith(huge, null, (4096, new byte[10])));
         Assert.Contains("Thumbnail", e.Message);
         Assert.Equal("MaxBlockSize", Assert.Throws<XisfLimitExceededException>(() =>
-            ReadWith("<Thumbnail geometry=\"40:40:1\" sampleFormat=\"UInt16\" location=\"attachment:4096:3200\"/>", new XisfReadOptions(MaxBlockSize: 3000), (4096, new byte[3200]))).LimitName);
+            ReadWith("<Thumbnail geometry=\"40:40:1\" sampleFormat=\"UInt16\" location=\"attachment:4096:3200\"/>", new XisfReadOptions { MaxBlockSize = 3000 }, (4096, new byte[3200]))).LimitName);
         Assert.Equal("MaxPixelCount", Assert.Throws<XisfLimitExceededException>(() =>
-            ReadWith("<Thumbnail geometry=\"40:40:1\" sampleFormat=\"UInt8\" location=\"attachment:4096:1600\"/>", new XisfReadOptions(MaxPixelCount: 1000), (4096, new byte[1600]))).LimitName);
+            ReadWith("<Thumbnail geometry=\"40:40:1\" sampleFormat=\"UInt8\" location=\"attachment:4096:1600\"/>", new XisfReadOptions { MaxPixelCount = 1000 }, (4096, new byte[1600]))).LimitName);
         Assert.Equal("MaxPixelCount", Assert.Throws<XisfLimitExceededException>(() =>
             ReadWith("<Thumbnail geometry=\"2147483647:2147483647:2147483647\" sampleFormat=\"UInt8\" location=\"inline:hex\">00</Thumbnail>")).LimitName);
     }
@@ -665,7 +665,7 @@ public class OptionalElementTests
         Assert.NotNull(image.Thumbnail);
         Assert.Equal("Future", Assert.Single(image.UnknownElements).Name.LocalName);
 
-        using var saved = Raw.RoundTrip(file, new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256));
+        using var saved = Raw.RoundTrip(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256 });
         var back = saved.Images[0];
         Assert.Equal(image.ColorFilterArray, back.ColorFilterArray);
         Assert.Equal(image.Resolution, back.Resolution);
@@ -675,7 +675,7 @@ public class OptionalElementTests
         Assert.Equal(new byte[] { 10, 11 }, back.Thumbnail!.ReadPixels<byte>());
         Assert.Equal("Future", Assert.Single(back.UnknownElements).Name.LocalName);
         Assert.Equal(new byte[] { 1, 2, 3, 4 }, back.ReadPixels<byte>());
-        Assert.Equal(5, back.Properties.Get<int>("A:B"));
+        Assert.Equal(5, back.Properties.GetValue<int>("A:B"));
         Assert.Single(back.FitsKeywords);
     }
 

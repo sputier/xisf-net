@@ -24,8 +24,8 @@ public class HardeningTests
         // Image is at depth 1, A at 2, B at 3, C at 4.
         byte[] bytes = Raw.File("<Image geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">00<A><B><C/></B></A></Image>");
         Assert.Single(Raw.Read(bytes).Images);
-        Assert.Single(Raw.Read(bytes, new XisfReadOptions(MaxXmlDepth: 4)).Images);
-        Assert.Equal("MaxXmlDepth", Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions(MaxXmlDepth: 3))).LimitName);
+        Assert.Single(Raw.Read(bytes, new XisfReadOptions { MaxXmlDepth = 4 }).Images);
+        Assert.Equal("MaxXmlDepth", Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions { MaxXmlDepth = 3 })).LimitName);
     }
 
     [Fact]
@@ -39,17 +39,17 @@ public class HardeningTests
         byte[] bytes = Raw.File(Image(4096) + Image(8192) + Image(12288), (4096, compressed), (8192, compressed), (12288, compressed));
 
         Assert.Equal(3, Raw.Read(bytes).Images.Count);
-        var e = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions(MaxTotalDecodedBytes: 250_000)));
+        var e = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions { MaxTotalDecodedBytes = 250_000 }));
         Assert.Equal("MaxTotalDecodedBytes", e.LimitName);
 
         // Opened lazily, each read is bound by MaxBlockSize only: reading the same image again does not use up a budget.
-        using var opened = XisfFile.Open(new MemoryStream(bytes), new XisfReadOptions(MaxTotalDecodedBytes: 250_000));
+        using var opened = XisfFile.Open(new MemoryStream(bytes), new XisfReadOptions { MaxTotalDecodedBytes = 250_000 });
         for (int i = 0; i < 5; i++) Assert.Equal(100_000, opened.Images[i % 3].ReadPixels<byte>().Length);
 
         // Property values count when the file is opened.
         byte[] properties = Raw.File("<Property id=\"A\" type=\"UI8Vector\" length=\"3000\" location=\"attachment:4096:3000\"/>"
             + "<Property id=\"B\" type=\"UI8Vector\" length=\"3000\" location=\"attachment:8192:3000\"/>", (4096, new byte[3000]), (8192, new byte[3000]));
-        Assert.Throws<XisfLimitExceededException>(() => XisfFile.Open(new MemoryStream(properties), new XisfReadOptions(MaxTotalDecodedBytes: 5000)));
+        Assert.Throws<XisfLimitExceededException>(() => XisfFile.Open(new MemoryStream(properties), new XisfReadOptions { MaxTotalDecodedBytes = 5000 }));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public class HardeningTests
     public void The_pixel_limit_cannot_be_raised_to_where_sizes_overflow()
     {
         byte[] bytes = Raw.File("<Image geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">00</Image>");
-        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Read(bytes, new XisfReadOptions(MaxPixelCount: long.MaxValue)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Read(bytes, new XisfReadOptions { MaxPixelCount = long.MaxValue }));
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public class HardeningTests
         // 2^26 x 2^30 x 256 samples is 2^64, which wraps to 0 in a 64-bit product: checked after the multiplication, it passed the limit,
         // and an image of 0 bytes with huge dimensions was accepted. The product is now checked before each multiplication.
         byte[] bytes = Raw.File("<Image geometry=\"67108864:1073741824:256:1\" sampleFormat=\"UInt8\" location=\"inline:hex\"></Image>");
-        var e = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions(MaxPixelCount: long.MaxValue / 64)));
+        var e = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions { MaxPixelCount = long.MaxValue / 64 }));
         Assert.Equal("MaxPixelCount", e.LimitName);
     }
 
@@ -123,10 +123,22 @@ public class HardeningTests
     }
 
     [Fact]
-    public void A_null_image_is_refused_when_saving()
+    public void The_lists_of_the_model_refuse_a_null_where_it_is_added()
     {
+        // Issue #43: a null used to be refused by the save only (images), or not at all.
         var file = new XisfFile();
-        file.Images.Add(null!);
-        Assert.Throws<InvalidOperationException>(() => Raw.Save(file));
+        var image = XisfImage.Create<byte>(new byte[4], 2, 2);
+        Assert.Throws<ArgumentNullException>(() => file.Images.Add(null!));
+        Assert.Throws<ArgumentNullException>(() => file.Images.Insert(0, null!));
+        file.Images.Add(image);
+        Assert.Throws<ArgumentNullException>(() => file.Images[0] = null!);
+        Assert.Same(image, Assert.Single(file.Images));
+        Assert.Throws<ArgumentNullException>(() => file.UnknownElements.Add(null!));
+        Assert.Throws<ArgumentNullException>(() => image.FitsKeywords.Add(null!));
+        Assert.Throws<ArgumentNullException>(() => image.UnknownElements.Add(null!));
+        Assert.Empty(file.UnknownElements);
+        Assert.Empty(image.FitsKeywords);
+        Assert.Empty(image.UnknownElements);
+        Raw.Save(file);
     }
 }

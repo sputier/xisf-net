@@ -62,7 +62,7 @@ internal sealed class SyntheticFileStream : Stream
 /// <summary>Issue #16: images too large for an array, read by rows; rows of ordinary images; non-seekable streams.</summary>
 public class LargeFileTests
 {
-    private static readonly XisfReadOptions Large = new(MaxPixelCount: 1L << 40);
+    private static readonly XisfReadOptions Large = new() { MaxPixelCount = 1L << 40 };
 
     // 50000 x 50000 bytes: 2.5 billion samples, more than an array holds.
     private static SyntheticFileStream Gray8() => new("geometry=\"50000:50000:1\" sampleFormat=\"UInt8\"", 4096, 50000L * 50000);
@@ -76,8 +76,8 @@ public class LargeFileTests
         var image = file.Images[0];
         Assert.Equal(2_500_000_000L, image.SampleCount);
         Assert.Equal(50000, image.RowCount);
-        Assert.Throws<NotSupportedException>(() => image.ReadPixels<byte>());
-        Assert.Throws<NotSupportedException>(() => image.ReadChannel<byte>(0));
+        Assert.Throws<InvalidOperationException>(() => image.ReadPixels<byte>());
+        Assert.Throws<InvalidOperationException>(() => image.ReadChannel<byte>(0));
     }
 
     [Fact]
@@ -199,7 +199,7 @@ public class LargeFileTests
     [MemberData(nameof(Layouts))]
     public async Task Rows_equal_the_same_rows_of_the_channel_read_whole(XisfPixelStorage layout, bool compressed, bool checksummed)
     {
-        var options = new XisfWriteOptions(Compression: compressed ? XisfCompression.Zstd : null, Checksum: checksummed ? XisfChecksumAlgorithm.Sha256 : XisfChecksumAlgorithm.None, MaxInlineBlockSize: 0);
+        var options = new XisfWriteOptions { Compression = compressed ? XisfCompression.Zstd : null, ChecksumAlgorithm = checksummed ? XisfChecksumAlgorithm.Sha256 : XisfChecksumAlgorithm.None, MaxInlineBlockSize = 0 };
         var written = Sample(layout, options, out var planar);
         var bytes = Raw.Save(written, options);
         using var opened = XisfFile.Open(new MemoryStream(bytes));
@@ -220,7 +220,7 @@ public class LargeFileTests
     [Fact]
     public void Rows_of_a_block_with_a_wrong_checksum_are_refused_and_a_good_one_is_verified_once()
     {
-        var options = new XisfWriteOptions(Checksum: XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize: 0);
+        var options = new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, MaxInlineBlockSize = 0 };
         var file = Sample(XisfPixelStorage.Planar, options, out _);
         byte[] bytes = Raw.Save(file, options);
         using (var good = XisfFile.Open(new MemoryStream(bytes))) Assert.Equal(7, good.Images[0].ReadRows<ushort>(1, 4, 1).Length);
@@ -228,7 +228,7 @@ public class LargeFileTests
         bytes[^3] ^= 0xFF;
         using var bad = XisfFile.Open(new MemoryStream(bytes));
         Assert.Throws<XisfChecksumException>(() => bad.Images[0].ReadRows<ushort>(0, 0, 1));
-        using var ignored = XisfFile.Open(new MemoryStream(bytes), new XisfReadOptions(VerifyChecksums: false));
+        using var ignored = XisfFile.Open(new MemoryStream(bytes), new XisfReadOptions { VerifyChecksums = false });
         Assert.Equal(7, ignored.Images[0].ReadRows<ushort>(0, 0, 1).Length);
     }
 
@@ -252,10 +252,10 @@ public class LargeFileTests
         using (var read = XisfFile.Read(new ForwardOnlyStream(new MemoryStream(bytes)))) Assert.Equal(planar, read.Images[0].ReadPixels<ushort>());
         using (var readAsync = await XisfFile.ReadAsync(new ForwardOnlyStream(new MemoryStream(bytes)))) Assert.Equal(planar, await readAsync.Images[0].ReadPixelsAsync<ushort>());
 
-        var tooBig = new XisfReadOptions(MaxInputBytes: bytes.Length - 1);
+        var tooBig = new XisfReadOptions { MaxInputBytes = bytes.Length - 1 };
         Assert.Equal("MaxInputBytes", Assert.Throws<XisfLimitExceededException>(() => XisfFile.Read(new ForwardOnlyStream(new MemoryStream(bytes)), tooBig)).LimitName);
         Assert.Equal("MaxInputBytes", (await Assert.ThrowsAsync<XisfLimitExceededException>(() => XisfFile.ReadAsync(new ForwardOnlyStream(new MemoryStream(bytes)), tooBig))).LimitName);
-        using (var exact = XisfFile.Read(new ForwardOnlyStream(new MemoryStream(bytes)), new XisfReadOptions(MaxInputBytes: bytes.Length))) Assert.Single(exact.Images);
+        using (var exact = XisfFile.Read(new ForwardOnlyStream(new MemoryStream(bytes)), new XisfReadOptions { MaxInputBytes = bytes.Length })) Assert.Single(exact.Images);
 
         var e = Assert.Throws<ArgumentException>(() => XisfFile.Open(new ForwardOnlyStream(new MemoryStream(bytes))));
         Assert.Contains("Read", e.Message);
@@ -281,7 +281,7 @@ public class LargeFileTests
     {
         using var folder = new TempFolder();
         var file = Sample(XisfPixelStorage.Planar, null, out _);
-        byte[] bytes = Raw.Save(file, new XisfWriteOptions(MaxInlineBlockSize: 0));
+        byte[] bytes = Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 });
         string path = folder.File("a.xisf");
         File.WriteAllBytes(path, bytes);
         using var source = new CancellationTokenSource();
@@ -312,7 +312,7 @@ public class LargeFileTests
     public async Task The_asynchronous_copies_fill_a_memory_like_the_synchronous_ones()
     {
         var file = Sample(XisfPixelStorage.Normal, null, out var planar);
-        using var opened = XisfFile.Open(new MemoryStream(Raw.Save(file, new XisfWriteOptions(MaxInlineBlockSize: 0))));
+        using var opened = XisfFile.Open(new MemoryStream(Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 })));
         var image = opened.Images[0];
         var all = new ushort[110];
         await image.CopyPixelsAsync<ushort>(all.AsMemory(5));

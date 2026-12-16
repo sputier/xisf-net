@@ -70,7 +70,7 @@ switch (arguments.Command)
             image.Properties.Set("Observation:Object:Name", "M 42");
             file.Images.Add(image);
             file.Properties.Set("Fuzz:Note", "signed seed");
-            file.Save(Path.Combine(output, name), new XisfWriteOptions(MaxInlineBlockSize: 0) { Signing = new XisfSigningOptions(key) });
+            file.Save(Path.Combine(output, name), new XisfWriteOptions { MaxInlineBlockSize = 0, Signing = new XisfSigningOptions(key) });
         }
         return 0;
     }

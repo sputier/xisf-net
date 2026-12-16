@@ -18,7 +18,7 @@ public class ImageTests
             foreach (int inline in new[] { 0, 3072 })
             {
                 image.PixelStorage = storage;
-                using var read = Raw.RoundTrip(file, new XisfWriteOptions(MaxInlineBlockSize: inline));
+                using var read = Raw.RoundTrip(file, new XisfWriteOptions { MaxInlineBlockSize = inline });
                 var back = read.Images[0];
                 Assert.Equal(format, back.SampleFormat);
                 Assert.Equal(storage, back.PixelStorage);
@@ -61,7 +61,7 @@ public class ImageTests
         // From a file, attached: the same, lazily and with asynchronous I/O.
         var file = new XisfFile();
         file.Images.Add(fromNormal);
-        using var opened = XisfFile.Open(new MemoryStream(Raw.Save(file, new XisfWriteOptions(MaxInlineBlockSize: 0))));
+        using var opened = XisfFile.Open(new MemoryStream(Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0 })));
         Assert.Equal(planar, opened.Images[0].ReadPixels<ushort>());
         Assert.Equal(new ushort[] { 20, 21 }, await opened.Images[0].ReadChannelAsync<ushort>(1));
         Assert.Equal(normal, await opened.Images[0].ReadPixelsAsync<ushort>(XisfPixelStorage.Normal));
@@ -193,7 +193,7 @@ public class ImageTests
             "<Image geometry=\"100000:100000:1\" sampleFormat=\"UInt8\" location=\"attachment:2048:8\"/>", (2048, new byte[8]))));
         Assert.Equal("MaxPixelCount", e.LimitName);
         Assert.Throws<XisfLimitExceededException>(() => Raw.Read(Raw.File(
-            "<Image geometry=\"10:10:1\" sampleFormat=\"UInt8\" location=\"attachment:2048:100\"/>", (2048, new byte[100])), new XisfReadOptions(MaxPixelCount: 99)));
+            "<Image geometry=\"10:10:1\" sampleFormat=\"UInt8\" location=\"attachment:2048:100\"/>", (2048, new byte[100])), new XisfReadOptions { MaxPixelCount = 99 }));
     }
 
     [Fact]
@@ -258,6 +258,6 @@ public class ImageTests
         File.WriteAllBytes(folder.File("a.xisf"), bytes);
         Assert.Throws<OperationCanceledException>(() => XisfFile.Open(folder.File("a.xisf"), cancellationToken: cancel.Token));
         using var opened = XisfFile.Open(folder.File("a.xisf"), cancellationToken: CancellationToken.None);
-        Assert.Equal(1, opened.Properties.Get<int>("A"));
+        Assert.Equal(1, opened.Properties.GetValue<int>("A"));
     }
 }

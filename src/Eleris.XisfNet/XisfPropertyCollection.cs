@@ -32,7 +32,7 @@ public sealed class XisfPropertyCollection : IReadOnlyList<XisfProperty>
     /// <param name="id">The identifier.</param>
     /// <exception cref="KeyNotFoundException">No property has the identifier.</exception>
     /// <exception cref="InvalidCastException">The value cannot be given as a <typeparamref name="T"/>.</exception>
-    public T Get<T>(string id) =>
+    public T GetValue<T>(string id) =>
         (Find(id) ?? throw new KeyNotFoundException($"There is no property '{id}'.")).GetValue<T>();
 
     /// <summary>The value of the first property with an identifier, as a <typeparamref name="T"/>, if there is one and it can be converted.</summary>

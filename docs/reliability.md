@@ -10,24 +10,31 @@ A damaged or hostile file fails with an `XisfException` or one of its subclasses
 | --- | --- |
 | A file that is not valid XISF: bad signature, truncated file, invalid XML, a block outside the file or overlapping another, inconsistent attributes | `XisfException` |
 | A block whose checksum does not match | `XisfChecksumException` |
-| Compressed data that does not decompress | `XisfCompressionException` |
+| Compressed data that does not decompress, or a codec that XISF 1.0 does not define (only that block is unavailable: the rest of the file is read) | `XisfCompressionException` |
 | A size beyond a limit of the reading options | `XisfLimitExceededException`, with the name of the limit in `LimitName` |
 | A block of a distributed unit that cannot be reached: a path refused, a missing file, a URL without resolver | `XisfExternalBlockException`, with the path or URL in `Reference` |
+| A read with `RequireValidSignature` of a file whose signature is not valid | `XisfSignatureException`, with the verification in `Result` |
 
-Two other exceptions come from what a file holds without it being damaged:
+The other exceptions are mistakes of the calling code or problems of the system, one kind each:
 
-- `NotSupportedException` when the pixels of a block compressed with a codec that XISF 1.0 does not define are read. The file is read; only that block is unavailable.
-- `NotSupportedException` when an image of more than 2 GB is read whole with `ReadPixels` or loaded by `Read`: read it by rows, from a file opened with `Open`. With the default `MaxPixelCount`, an image holds at most 2 147 483 591 samples, which is more than an array holds when the samples are larger than a byte.
+| Kind | Exception |
+| --- | --- |
+| An argument that the method refuses: a null, a channel or rows outside the image, a destination too small, a stream that cannot seek given to `Open`, options out of range or that contradict each other (named `options`) | `ArgumentException`, or its subclasses `ArgumentNullException` and `ArgumentOutOfRangeException` |
+| A value refused when it is set: an image `Id`, `Uuid`, `ImageType`, `Offset` or `ColorSpace` outside the specification, a compression level out of range, a null added to a list of the model | `ArgumentException`, `ArgumentNullException` or `ArgumentOutOfRangeException` |
+| A call that the object cannot serve as it is: pixels read as the wrong type, an image whose samples do not fit in one array read whole (read it by rows), a save of values read from a file that a conforming encoder cannot write | `InvalidOperationException` |
+| Pixels read after `Dispose` | `ObjectDisposedException` |
+| A cancelled token | `OperationCanceledException` |
+| A file or stream that cannot be opened, read or written; a `CreateNew` save onto an existing path | `IOException` (`XisfFileExistsException` for `CreateNew`), `UnauthorizedAccessException` |
 
-The other exceptions are mistakes of the calling code or real problems of the system: `ArgumentException` (a channel or rows outside the image, a destination too small, a stream that cannot seek given to `Open`), `InvalidOperationException` (pixels read as the wrong type), `ObjectDisposedException` (pixels read after `Dispose`), `OperationCanceledException` (a cancelled token), and `IOException` (a file that cannot be opened by `Open`, `Read` or a save; a stream that fails). An `IndexOutOfRangeException`, an `OverflowException`, a `NullReferenceException`, an `OutOfMemoryException` or a hang caused by a file is a bug: please report it as [SECURITY.md](https://github.com/sputier/xisf-net/blob/main/SECURITY.md) explains.
+Each public method lists its exceptions in its XML documentation. An asynchronous method reports them through its task: await it inside the `try`, since a few argument checks may also throw before the task is returned. An `IndexOutOfRangeException`, an `OverflowException`, a `NullReferenceException`, an `OutOfMemoryException` or a hang caused by a file is a bug: please report it as [SECURITY.md](https://github.com/sputier/xisf-net/blob/main/SECURITY.md) explains.
 
-The messages quote the file: an attribute value, a name, a digest. A message is at most 1024 characters, shortened in the middle (never inside a surrogate pair), and its control characters, line and paragraph separators, format characters (such as the bidirectional overrides) and lone surrogates are written as `\uXXXX`, so that a file cannot flood a log or forge lines in it. The `NotSupportedException` of an unknown codec, the `InvalidOperationException` of a save that refuses a value read from a file, and the `Message` of a signature verification are bounded the same way. The whole value of a refused path or URL stays in `XisfExternalBlockException.Reference`.
+The messages quote the file: an attribute value, a name, a digest. A message is at most 1024 characters, shortened in the middle (never inside a surrogate pair), and its control characters, line and paragraph separators, format characters (such as the bidirectional overrides) and lone surrogates are written as `\uXXXX`, so that a file cannot flood a log or forge lines in it. The `InvalidOperationException` of a save that refuses a value read from a file and the `Message` of a signature verification are bounded the same way. The whole value of a refused path or URL stays in `XisfExternalBlockException.Reference`.
 
-A file that was read can hold values that the specification does not allow in a file written (an image `id` or `uuid` of the wrong form, two images with one `id`): a save refuses them with an `InvalidOperationException` that names the section of the specification, as [Images](images.md) explains.
+A file that was read can hold values that the specification does not allow in a file written (an image `id` or `uuid` of the wrong form, two images with one `id`): the reader keeps them as they are, which setting them would refuse, and a save refuses them with an `InvalidOperationException` that names the section of the specification, as [Images](images.md) explains.
 
 ## Limits for untrusted files
 
-The defaults of `XisfReadOptions` suit files that you trust. For files you do not control, read with `XisfReadOptions.Untrusted`, a ready-made set of limits (raise the ones your application needs with `with`, as in [Reading options](files.md#files-you-do-not-control)). Every size that a file announces is checked against the limits before anything is allocated for it.
+Reading is safe by default. The defaults of `XisfReadOptions` keep the sizes of blocks and images large, so that the masters of PixInsight open (blocks of more than 256 MiB, files of more than a gigabyte), and cap the two ways a few bytes can make a read allocate a lot: the decompression ratio of a compressed block, and the header (its size, depth, references, tables, block index and external files). For files you do not control, `XisfReadOptions.Untrusted` also bounds the sizes. Raise the limits your application needs with `with`, as in [Reading options](files.md#files-you-do-not-control). Every size that a file announces is checked against the limits before anything is allocated for it, and a limit exceeded throws an `XisfLimitExceededException` that names it and says how to raise it.
 
 ```csharp
 using var file = XisfFile.Open(path, XisfReadOptions.Untrusted);
@@ -35,32 +42,39 @@ using var file = XisfFile.Open(path, XisfReadOptions.Untrusted);
 
 | Limit | `Untrusted` | Default | Protects against | Value used by the fuzzer |
 | --- | --- | --- | --- | --- |
-| `MaxHeaderSize` | 4 MiB | 16 MiB | A huge XML header | 1 MiB |
-| `MaxXmlDepth` | 32 | 256 | Deep nesting, refused before a tree is built | 64 |
-| `MaxReferenceExpansion` | 4 Mi characters | 64 Mi characters | `Reference` elements that copy a large element many times | 1 Mi |
-| `MaxTableCells` | 256 Ki | 4 Mi | A header of many cells, or References that copy a table | default |
+| `MaxHeaderSize` | 4 MiB | 4 MiB | A huge XML header | 1 MiB |
+| `MaxXmlDepth` | 32 | 32 | Deep nesting, refused before a tree is built | 64 |
+| `MaxReferenceExpansion` | 4 Mi characters | 4 Mi characters | `Reference` elements that copy a large element many times | 1 Mi |
+| `MaxTableCells` | 256 Ki | 256 Ki | A header of many cells, or References that copy a table | default |
 | `MaxBlockSize` | 256 MiB | 2 147 483 591 bytes | A block, compressed or not, held in memory at once; a decompression bomb | 4 MiB |
 | `MaxPixelCount` | 128 Mi samples | 2 147 483 591 samples | An image that declares more samples than wanted | 1 Mi |
 | `MaxTotalDecodedBytes` | 512 MiB | 4 GiB | Many blocks, each within the limits, loaded together | 16 MiB |
 | `MaxInputBytes` | 256 MiB | 2 147 483 591 bytes | A stream that cannot seek, copied into memory by `Read` | 8 MiB |
-| `MaxBlockIndexElements` | 4096 | 65536 | A block index of a data blocks file with millions of nodes or elements | 1024 |
-| `MaxExternalResources` | 16 | 256 | A header that points to thousands of files: the handles of the process | 8 |
-| `MaxDecompressionRatio` | 1000 | 0 (no cap) | A small block that announces a large output: ties the memory of a block to its stored size | default |
+| `MaxBlockIndexElements` | 4096 | 4096 | A block index of a data blocks file with millions of nodes or elements | 1024 |
+| `MaxExternalResources` | 16 | 16 | A header that points to thousands of files: the handles of the process | 8 |
+| `MaxDecompressionRatio` | 1000 | 1000 | A small block that announces a large output: ties the memory of a block to its stored size | default |
 
-`MaxDecompressionRatio` refuses a compressed block of more than 16 MiB once decompressed whose decompressed size is more than 1000 times its stored size (its sub-blocks together). Valid data is refused only when it is that compressible: a constant image of more than 16 MiB, with zlib (up to 1032 times) or Zstandard (tens of thousands of times). LZ4 and LZ4HC never exceed 255 times, real images with noise compress 1.5 to 4 times, and blocks of 16 MiB or less are never refused by it. [Reading options](files.md#files-you-do-not-control) gives the detail.
+`MaxDecompressionRatio` refuses a compressed block of more than 16 MiB once decompressed whose decompressed size is more than 1000 times its stored size (its sub-blocks together). Valid data is refused only when it is that compressible: a constant image of more than 16 MiB, with zlib (up to 1032 times) or Zstandard (tens of thousands of times). LZ4 and LZ4HC never exceed 255 times, real images with noise compress 1.5 to 4 times, and blocks of 16 MiB or less are never refused by it. Set it to 0 (`XisfReadOptions.Default with { MaxDecompressionRatio = 0 }`) to read such an image. [Reading options](files.md#files-you-do-not-control) gives the detail.
+
+The memory that a file can make a read take with the defaults (computed from the limits):
+
+- An uncompressed block takes its size in the file: it multiplies nothing, whatever `MaxBlockSize` allows.
+- A compressed block takes at most `max(16 MiB, 1000 times its stored size)` once decompressed, and never more than 2 GB (`MaxBlockSize`): a 21 KB block decompresses to 21 MiB at most, and a block of 2 GB needs 2 MB of stored data. As with `Untrusted`, allow about three copies for the peak.
+- The floor of 16 MiB applies to each block: a file of many tiny compressed blocks can make `Read`, which loads them all, take up to `MaxTotalDecodedBytes` (4 GiB), about 16 MiB for each block whose codec allows that expansion (zstd does from a few hundred bytes). A file opened with `Open` decompresses one block per read, so 16 MiB per tiny block. Read such files with `Untrusted` (512 MiB in all), or lower `MaxTotalDecodedBytes`.
+- The header takes 10 to 40 times its size as an XML tree, so up to about 170 MiB for the 4 MiB of `MaxHeaderSize` (a PixInsight header with a long history is about 1.2 MB), and resolving references about 20 MiB for the 4 Mi characters of `MaxReferenceExpansion` (a 30 KB header made 330 MiB with the former 64 Mi).
 
 The memory that a file can make a read take with `Untrusted`:
 
 - A compressed block takes at most `max(16 MiB, 1000 times its stored size)` once decompressed, and never more than 256 MiB. The 16 MiB floor is also why a file of a few kilobytes cannot make one block take more than 16 MiB, and a 21 KB file no more than about 21 MiB per copy. A block exists in up to three copies while it is read (the stored bytes, the decompressed ones, and, for a shuffled block, the unshuffled ones), so allow about three times these figures for the peak.
 - The blocks that `Read` loads together take at most 512 MiB, counted by their decompressed size, whatever the number of blocks.
 - A read of the pixels of a file opened with `Open` returns one block at a time, so it takes the above, once.
-- With the defaults, the same 21 KB file made the reads of one input allocate 4.7 GB in all and take 14 s. Measured with the fuzzer on `Untrusted` (below), the worst input of about 270 000 allocated 154 MiB in all its reads and took 0.9 s.
+- With the former defaults (no ratio cap), the same 21 KB file made the reads of one input allocate 4.7 GB in all and take 14 s. Measured with the fuzzer on `Untrusted` (below), the worst input of about 270 000 allocated 154 MiB in all its reads and took 0.9 s.
 
 ## Memory and time
 
-- `Open` reads the header, resolves its references and loads the values of the properties. It allocates about 10 to 40 times the size of the header for the XML tree (measured: 15 times for a header of scalar properties, 28 times for one of thousands of tiny images, 42 times for empty elements), plus the property values, which count against `MaxTotalDecodedBytes`. With the default `MaxHeaderSize` of 16 MiB, that can reach several hundred megabytes: lower it for files you do not control. The pixels are read when asked for.
-- Resolving `Reference` elements allocates about 5 bytes per character of `MaxReferenceExpansion`: about 330 MiB with the default of 64 Mi, for a header of 30 KB that points a thousand times to an element of a thousand children, before it is refused.
-- Each read of pixels (`ReadPixels`, `ReadChannel`, `ReadRows`...) allocates its result, and a compressed block is decompressed whole first, within `MaxBlockSize`. A compressed block that announces more bytes than its codec can produce from its data is refused before its output is allocated: a few bytes cannot ask for gigabytes. Within `MaxBlockSize`, a small block can still decompress to that much, which the format allows: read files you do not control with `XisfReadOptions.Untrusted`, which also caps the ratio between the decompressed and the stored size of a block.
+- `Open` reads the header, resolves its references and loads the values of the properties. It allocates about 10 to 40 times the size of the header for the XML tree (measured: 15 times for a header of scalar properties, 28 times for one of thousands of tiny images, 42 times for empty elements), plus the property values, which count against `MaxTotalDecodedBytes`. With the default `MaxHeaderSize` of 4 MiB, that can reach about 170 MiB. The pixels are read when asked for.
+- Resolving `Reference` elements allocates about 5 bytes per character of `MaxReferenceExpansion`: about 20 MiB with the default of 4 Mi (about 330 MiB with the former default of 64 Mi, for a header of 30 KB that points a thousand times to an element of a thousand children), before it is refused.
+- Each read of pixels (`ReadPixels`, `ReadChannel`, `ReadRows`...) allocates its result, and a compressed block is decompressed whole first, within `MaxBlockSize`. A compressed block that announces more bytes than its codec can produce from its data is refused before its output is allocated: a few bytes cannot ask for gigabytes. Within `MaxBlockSize`, a small block can still decompress to that much, within `MaxDecompressionRatio` (1000 times its stored size above 16 MiB, by default).
 - `Read` loads every block, all counted against `MaxTotalDecodedBytes`.
 - The block index of a data blocks file is read once per file; a node list that loops is refused.
 
@@ -111,7 +125,7 @@ Campaigns of about 7 hours in all on 7 cores, about 12 million inputs, ran while
 | An invalid byte in the XML declaration of a header made the XML reader of .NET throw an `ArgumentOutOfRangeException` from its encoding switch; found in the run with the untrusted set | Low: an undocumented exception | Reported as an `XisfException` |
 | An unknown element whose block could not be read was written back without that part, and a second optional element of a kind could take the place of the first after a save: the saved file read back differently, or not at all | Low: a save that does not read back | Only the first optional element of a kind is interpreted; an unknown element is left out whole, with the unknown elements of its kind that follow |
 
-The last long campaign ran 3 hours on 7 cores: 5 956 776 inputs, about 550 per second, without a finding; a last one of an hour, on the codecs rewritten for speed, ran 2 037 987 inputs without a finding in the library. With the limits of the fuzzer, each read stayed within its bound. With the default limits, a file of 21 KB could make the reads of one input allocate 4.7 GB in all and take 14 s, because a compressed block may decompress to 2 GB: that is what the defaults allow, and why `XisfReadOptions.Untrusted` exists. With it (6 workers, 8 minutes each, about 270 000 inputs, all read with the set), no input allocated more than 154 MiB in all its reads or took more than 0.9 s, and nothing was found but the bug below.
+The last long campaign ran 3 hours on 7 cores: 5 956 776 inputs, about 550 per second, without a finding; a last one of an hour, on the codecs rewritten for speed, ran 2 037 987 inputs without a finding in the library. With the limits of the fuzzer, each read stayed within its bound. With the former default limits (no ratio cap), a file of 21 KB could make the reads of one input allocate 4.7 GB in all and take 14 s, because a compressed block could decompress to 2 GB: that is why the ratio cap is now on by default and why `XisfReadOptions.Untrusted` exists. With it (6 workers, 8 minutes each, about 270 000 inputs, all read with the set), no input allocated more than 154 MiB in all its reads or took more than 0.9 s, and nothing was found but the bug below.
 
 What the oracle cannot see: an access to a file outside the unit that only asks whether it exists (no opening), or that a bug would catch and swallow; a file created outside the working directory of the fuzzer; the memory of an asynchronous read, measured only with the whole input.
 
@@ -119,7 +133,7 @@ What the oracle cannot see: an access to a file outside the unit that only asks 
 
 - An array holds at most about 2 GB: an image larger than that is read by rows, from a file opened with `Open`; `Read` cannot load it.
 - The XML header is held in memory as a tree; `MaxHeaderSize` bounds it.
-- A file that respects the limits can still take as much memory as they allow: with the defaults, a compressed block of a few megabytes can decompress to 2 GB. Choose the limits for the files you read.
+- A file that respects the limits can still take as much memory as they allow: with the defaults, a compressed block of 2 MB can decompress to 2 GB, and many tiny blocks can make `Read` take 4 GiB. Use `Untrusted` for files you do not control.
 - The library does not check what the `UrlResolver` returns beyond reading it as a stream; the URLs it is given come from the file.
 - The writer is tested by the round trip of the fuzzer, not fuzzed itself: it writes what the program gives it.
 - The signatures are fuzzed through the XML header (their elements, algorithms, references and values); the cryptography is the one of .NET.

@@ -89,3 +89,35 @@
   piece of code, and the values quoted in their messages are shortened. The libzstd interoperability tests are reported as skipped,
   not passed, when Node.js is missing.
 - `XisfReadOptions.Untrusted`, a ready-made set of limits for files you do not control, and `MaxDecompressionRatio`, an optional cap (off by default, 1000 in `Untrusted`) on how many times its stored size a compressed block of more than 16 MiB may decompress to. The defaults are unchanged. An invalid byte in the XML declaration of a header is now an `XisfException` (#40).
+- One exception per kind of failure (#41). A damaged or hostile file fails with an `XisfException` or a subclass, and nothing else;
+  an argument refused throws an `ArgumentException` (or a subclass); a call that the object cannot serve as it is throws an
+  `InvalidOperationException`. Changed: a codec that XISF 1.0 does not define, or that this version does not implement, throws an
+  `XisfCompressionException` instead of a `NotSupportedException`; `ReadPixels`, `ReadPixelsAsync`, `ReadChannel` and
+  `ReadChannelAsync` of an image whose samples do not fit in an array throw an `InvalidOperationException` instead of a
+  `NotSupportedException`; a save of a text that XML 1.0 cannot hold throws an `InvalidOperationException` instead of an
+  `ArgumentException`; the signing settings refused by a save name the parameter `options` (they named `signing`); a `MinKeySize`
+  below 1024 is refused by `Open` and `Read` with the reading options, and by `VerifySignature` of an unsigned file, not only when a
+  signature is verified. `XisfSignatureException` and `XisfCompressionException` are declared with the other exceptions. Every public
+  method of `XisfFile` and the pixel methods of `XisfImage` list their exceptions in their XML documentation; the docs
+  (`reliability.md`, `files.md`, `CONTRIBUTING.md`) state the same rule, and the reading options table of `files.md` lists
+  `RequireValidSignature` and `SignatureVerification`.
+- Public names and validation settled before 0.1.0 (#43). Breaking changes: `XisfReadOptions` and `XisfWriteOptions` have no positional
+  parameters any more, and `XisfSignatureVerificationOptions` and `XisfSigningOptions` are records: all four are set with init
+  properties (`new XisfReadOptions { MaxHeaderSize = ... }`) and derived with `with`. `XisfWriteOptions.Checksum` is renamed
+  `ChecksumAlgorithm` (`Checksum` is the digest, as in `XisfDataBlock`). `XisfDataBlock.Compression` is an `XisfCompression?` (codec and
+  shuffling; null for an uncompressed block or a codec unknown to XISF 1.0), the type of `XisfImage.Compression`; the attributes as
+  written move to `CompressionAttribute` and `SubblocksAttribute` (was `Subblocks`). `XisfPropertyCollection.Get<T>` and
+  `XisfTable.Get<T>` are renamed `GetValue<T>`, as `XisfProperty.GetValue<T>` and the pair of `TryGetValue<T>`.
+  `XisfCompressionCodec.Lz4HC` and `XisfCompression.Lz4HC` are renamed `Lz4Hc`. `XisfSignatureSigner.Certificates` is an
+  `IReadOnlyList<X509Certificate2>` instead of a mutable `X509Certificate2Collection`. Setting `XisfImage.Id`, `Uuid`, `ImageType` or
+  `Offset` outside the rules of section 11.5.2 throws an `ArgumentException` (values read from a file are still kept as written and
+  refused by a save). `XisfFile.Images` and `UnknownElements`, `XisfImage.FitsKeywords` and `UnknownElements` refuse a null item with
+  an `ArgumentNullException`. Unchanged and documented: the read and write signature options keep the names of their types
+  (`SignatureVerification`, `Signing`), and `XisfFitsKeyword` keeps empty texts for an absent value or comment, where the optional texts
+  of properties and table fields are null.
+- Reading is safe by default (#49). New defaults of `XisfReadOptions`: `MaxDecompressionRatio` is 1000 (with its 16 MiB floor), and
+  the header limits take the values of `Untrusted`: `MaxHeaderSize` 4 MiB, `MaxXmlDepth` 32, `MaxReferenceExpansion` 4 Mi characters,
+  `MaxTableCells` 256 Ki, `MaxBlockIndexElements` 4096, `MaxExternalResources` 16. The size limits (`MaxBlockSize`, `MaxPixelCount`,
+  `MaxInputBytes`, `MaxTotalDecodedBytes`) stay large, so that PixInsight masters with blocks over 256 MiB and files over a gigabyte
+  open without options; `XisfReadOptions.Untrusted` stays the tighter set. The message of an `XisfLimitExceededException` now ends
+  with how to raise the limit (`XisfReadOptions.Default with { ... }`; `MaxDecompressionRatio = 0` for a nearly constant image).
