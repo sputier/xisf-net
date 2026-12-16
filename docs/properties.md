@@ -64,8 +64,8 @@ The 128-bit types are optional in XISF 1.0 (sections 8.1 and 8.4.4); the library
 XisfFloat128 quad = XisfFloat128.Parse("3.14159265358979323846264338327950288");   // rounded to nearest, ties to even
 double d = quad.ToDouble();          // rounded to the nearest double
 decimal m = quad.ToDecimal();        // rounded to 28 decimal places; OverflowException beyond the range of decimal
-XisfFloat128 exact = 0.1;            // every double converts exactly
-string text = quad.ToString();       // "3.141592653589793238462643383279503": the shortest text that reads back the same
+XisfFloat128 exact = 0.1;            // every double converts exactly; (XisfFloat128)someLong too, (XisfFloat128)someInt128 rounded
+string text = quad.ToString();       // "3.141592653589793238462643383279503": the fewest digits that read back the same
 UInt128 bits = quad.Bits;            // or GetBytes() / FromBytes(), little-endian
 
 properties.Set("Lab:Constant", quad).Set("Lab:Counter", (Int128)1 << 100);

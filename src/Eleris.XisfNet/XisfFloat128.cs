@@ -125,7 +125,24 @@ public readonly record struct XisfFloat128
     /// The <see cref="double"/> nearest to the number, ties to even: exact when the number has at most 53 significant bits and is in the
     /// range of <see cref="double"/>; a number too large becomes an infinity, one too small a zero. A NaN stays a NaN, with its sign.
     /// </summary>
-    public double ToDouble()
+    public double ToDouble() => Narrow(52, -1074, 1023);
+
+    /// <summary>
+    /// The <see cref="float"/> nearest to the number, ties to even (rounded once, not through a <see cref="double"/>); a number too large
+    /// becomes an infinity, one too small a zero. A NaN stays a NaN, with its sign.
+    /// </summary>
+    public float ToSingle()
+    {
+        if (IsNaN) return (float)ToDouble();
+        // The value is a float exactly: the conversion of the double is exact.
+        return (float)Narrow(23, -149, 127);
+    }
+
+    /// <summary>
+    /// The number rounded to a binary format of <paramref name="fractionBits"/> fraction bits, whose smallest subnormal is
+    /// 2^<paramref name="minLsb"/> and whose largest exponent is <paramref name="maxTop"/>, given as the double of that value.
+    /// </summary>
+    private double Narrow(int fractionBits, int minLsb, int maxTop)
     {
         bool negative = IsNegative;
         int exponent = ExponentField;
@@ -143,9 +160,9 @@ public readonly record struct XisfFloat128
         int e = (exponent == 0 ? 1 : exponent) - ExponentBias - FractionBits;
         int length = 128 - (int)UInt128.LeadingZeroCount(m);
         int top = e + length - 1;
-        if (top > 1023) return negative ? double.NegativeInfinity : double.PositiveInfinity;
-        // The exponent of the last bit kept: 52 bits below the first, but not below the smallest subnormal double.
-        int lsb = Math.Max(top - 52, -1074);
+        if (top > maxTop) return negative ? double.NegativeInfinity : double.PositiveInfinity;
+        // The exponent of the last bit kept: the fraction bits below the first, but not below the smallest subnormal.
+        int lsb = Math.Max(top - fractionBits, minLsb);
         int shift = lsb - e;
         ulong mantissa;
         if (shift <= 0)
@@ -164,6 +181,9 @@ public readonly record struct XisfFloat128
             if (rest > half || (rest == half && (kept & 1) == 1)) kept++;
             mantissa = (ulong)kept;
         }
+        // Rounding up may reach the next power of two, beyond the largest number of the format.
+        if (mantissa != 0 && lsb + 63 - BitOperations.LeadingZeroCount(mantissa) > maxTop)
+            return negative ? double.NegativeInfinity : double.PositiveInfinity;
         double result = Math.ScaleB(mantissa, lsb);
         return negative ? -result : result;
     }
@@ -197,6 +217,7 @@ public readonly record struct XisfFloat128
         {
             var q = RoundedQuotient(numerator * BigInteger.Pow(10, scale), denominator);
             if (q >= limit) continue;
+            if (q.IsZero) return 0m;
             while (scale > 0 && (q % 10).IsZero)
             {
                 q /= 10;
@@ -207,6 +228,22 @@ public readonly record struct XisfFloat128
         }
         throw new OverflowException($"{this} is beyond the range of a decimal.");
     }
+
+    /// <summary>The binary128 number of a <see cref="long"/>, exactly (an implicit conversion goes through <see cref="double"/>, as in C#).</summary>
+    /// <param name="value">The value.</param>
+    public static explicit operator XisfFloat128(long value) => FromInteger(value);
+
+    /// <summary>The binary128 number of a <see cref="ulong"/>, exactly.</summary>
+    /// <param name="value">The value.</param>
+    public static explicit operator XisfFloat128(ulong value) => FromInteger(value);
+
+    /// <summary>The binary128 number nearest to an <see cref="Int128"/>, ties to even (exact up to 2^113 in magnitude).</summary>
+    /// <param name="value">The value.</param>
+    public static explicit operator XisfFloat128(Int128 value) => FromInteger(value);
+
+    /// <summary>The binary128 number nearest to a <see cref="UInt128"/>, ties to even (exact up to 2^113).</summary>
+    /// <param name="value">The value.</param>
+    public static explicit operator XisfFloat128(UInt128 value) => FromInteger(value);
 
     /// <summary>The binary128 number nearest to an integer, ties to even (exact up to 2^113).</summary>
     internal static XisfFloat128 FromInteger(BigInteger value) =>
@@ -264,12 +301,39 @@ public readonly record struct XisfFloat128
     /// <summary>Decimal exponents beyond which a text is an infinity or a zero, whatever its digits: binary128 spans about 10^-4966 to 10^4932.</summary>
     private const int MaxDecimalExponent = 4940, MinDecimalExponent = -4990;
 
-    /// <summary>The most digits read in a text: enough to round any text correctly, few enough to stay fast.</summary>
-    private const int MaxTextDigits = 12000;
+    /// <summary>
+    /// The significant digits of a text that are read exactly; the digits after them count only by whether they are all zeros. A
+    /// binary128 number needs 36 digits; 800 decide the rounding of any text but those closer than 10^-800 (relatively) to a
+    /// midpoint between two numbers, and keep the reading fast whatever the length of the text.
+    /// </summary>
+    private const int MaxExactDigits = 800;
+
+    /// <summary>The powers of ten 10^(64 j), computed once when needed, and 10^0 to 10^63: any power of ten is one product of them.</summary>
+    private static readonly object?[] TenBlocks = new object?[(MaxExactDigits + 5100) / 64 + 2];
+
+    private static readonly BigInteger[] TenSmall = Enumerable.Range(0, 64).Select(k => BigInteger.Pow(10, k)).ToArray();
+
+    private static BigInteger PowerOfTen(int n)
+    {
+        int block = n >> 6;
+        if (block == 0) return TenSmall[n];
+        BigInteger high;
+        if (block < TenBlocks.Length)
+        {
+            // Boxed, so that another thread sees the whole value or nothing; a race computes the same value twice.
+            high = (BigInteger)(TenBlocks[block] ??= BigInteger.Pow(10, block << 6));
+        }
+        else
+        {
+            high = BigInteger.Pow(10, block << 6);
+        }
+        return high * TenSmall[n & 63];
+    }
 
     /// <summary>
-    /// The number in the plain text form of XISF (section 8.3.3), invariant culture: the shortest decimal text that reads back the
-    /// same number (at most 36 significant digits), <c>NaN</c>, <c>+Inf</c> or <c>-Inf</c>. A NaN payload is not written.
+    /// The number in the plain text form of XISF (section 8.3.3), invariant culture: a short decimal text that reads back the same
+    /// number (the fewest significant digits that do when rounded to nearest, at most 36), <c>NaN</c>, <c>+Inf</c> or <c>-Inf</c>. The
+    /// payload and the sign of a NaN are not written.
     /// </summary>
     public override string ToString()
     {
@@ -277,12 +341,24 @@ public readonly record struct XisfFloat128
         if (IsInfinity) return IsNegative ? "-Inf" : "+Inf";
         var (negative, numerator, denominator) = Rational();
         if (numerator.IsZero) return negative ? "-0" : "0";
-        for (int digits = 1; digits < MaxDigits; digits++)
+        // The digits that read back the number are those from some count on: more digits round nearer. A binary search finds it.
+        int low = 1, high = MaxDigits;
+        string best = Format(negative, numerator, denominator, MaxDigits);
+        while (low < high)
         {
+            int digits = (low + high) / 2;
             string text = Format(negative, numerator, denominator, digits);
-            if (TryParse(text, out var back) && back._bits == _bits) return text;
+            if (TryParse(text, out var back) && back._bits == _bits)
+            {
+                best = text;
+                high = digits;
+            }
+            else
+            {
+                low = digits + 1;
+            }
         }
-        return Format(negative, numerator, denominator, MaxDigits);
+        return best;
     }
 
     /// <summary>The value with a number of significant digits, rounded to nearest, ties to even.</summary>
@@ -292,14 +368,14 @@ public readonly record struct XisfFloat128
         double log2 = (double)(numerator.GetBitLength() - denominator.GetBitLength());
         int exponent = (int)Math.Floor(log2 * 0.30102999566398120);
         BigInteger q;
-        var low = BigInteger.Pow(10, digits - 1);
+        var low = PowerOfTen(digits - 1);
         var high = low * 10;
         while (true)
         {
             int scale = digits - 1 - exponent;
             q = scale >= 0
-                ? RoundedQuotient(numerator * BigInteger.Pow(10, scale), denominator)
-                : RoundedQuotient(numerator, denominator * BigInteger.Pow(10, -scale));
+                ? RoundedQuotient(numerator * PowerOfTen(scale), denominator)
+                : RoundedQuotient(numerator, denominator * PowerOfTen(-scale));
             if (q >= high) exponent++;
             else if (q < low) exponent--;
             else break;
@@ -348,19 +424,23 @@ public readonly record struct XisfFloat128
         value = Zero;
         if (text is null) return false;
         var t = text.AsSpan().Trim();
-        switch (t.ToString().ToLowerInvariant())
-        {
-            case "inf" or "+inf" or "infinity" or "+infinity": value = PositiveInfinity; return true;
-            case "-inf" or "-infinity": value = NegativeInfinity; return true;
-            case "nan" or "+nan": value = NaN; return true;
-            case "-nan": value = new(SignBit | NaN._bits); return true;
-        }
         int i = 0;
         bool negative = false;
         if (i < t.Length && t[i] is '+' or '-') negative = t[i++] == '-';
+        var word = t[i..];
+        if (word.Equals("inf", StringComparison.OrdinalIgnoreCase) || word.Equals("infinity", StringComparison.OrdinalIgnoreCase))
+        {
+            value = negative ? NegativeInfinity : PositiveInfinity;
+            return true;
+        }
+        if (word.Equals("nan", StringComparison.OrdinalIgnoreCase))
+        {
+            value = negative ? new(SignBit | NaN._bits) : NaN;
+            return true;
+        }
         var digits = new StringBuilder();
         long exponent = 0;
-        bool any = false, dot = false;
+        bool any = false, dot = false, sticky = false;
         for (; i < t.Length; i++)
         {
             char c = t[i];
@@ -372,7 +452,13 @@ public readonly record struct XisfFloat128
                     if (dot) exponent--;
                     continue;
                 }
-                if (digits.Length >= MaxTextDigits) return false;
+                if (digits.Length >= MaxExactDigits)
+                {
+                    // Beyond the digits read exactly: only whether one is not zero matters.
+                    sticky |= c != '0';
+                    if (!dot) exponent++;
+                    continue;
+                }
                 digits.Append(c);
                 if (dot) exponent--;
             }
@@ -402,6 +488,12 @@ public readonly record struct XisfFloat128
             }
             exponent += minus ? -e : e;
         }
+        if (sticky)
+        {
+            // A digit after the last one read stands for the non-zero digits dropped: the text is strictly above the digits kept.
+            digits.Append('1');
+            exponent--;
+        }
         UInt128 sign = negative ? SignBit : UInt128.Zero;
         if (digits.Length == 0)
         {
@@ -422,8 +514,8 @@ public readonly record struct XisfFloat128
         }
         var number = BigInteger.Parse(digits.ToString(), NumberStyles.None, CultureInfo.InvariantCulture);
         value = exponent >= 0
-            ? Round(negative, number * BigInteger.Pow(10, (int)exponent), BigInteger.One)
-            : Round(negative, number, BigInteger.Pow(10, (int)-exponent));
+            ? Round(negative, number * PowerOfTen((int)exponent), BigInteger.One)
+            : Round(negative, number, PowerOfTen((int)-exponent));
         return true;
     }
 }

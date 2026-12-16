@@ -77,9 +77,9 @@ public sealed record XisfReadOptions(
     /// The most cells of the tables of a file (<c>Table</c> elements, section 11.3), all tables together. Each cell becomes an object in
     /// memory: the limit keeps a header made of many small cells, or of References that copy a table many times, from taking more
     /// memory than its size suggests. The values in data blocks are also bound by <see cref="MaxTotalDecodedBytes"/>. The default is
-    /// 16 Mi cells.
+    /// 4 Mi cells.
     /// </summary>
-    public long MaxTableCells { get; init; } = 16L * 1024 * 1024;
+    public long MaxTableCells { get; init; } = 4L * 1024 * 1024;
 
     /// <summary>
     /// Whether the read fails with an <see cref="XisfSignatureException"/> unless the header is signed and its signature is

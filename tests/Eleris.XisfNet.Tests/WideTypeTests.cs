@@ -58,9 +58,57 @@ public class WideTypeTests
     }
 
     [Fact]
-    public void Float128_text_with_too_many_digits_is_refused_quickly()
+    public void Float128_text_of_any_length_is_read()
     {
-        Assert.False(XisfFloat128.TryParse("1" + new string('0', 20000), out _));
+        Assert.Equal(XisfFloat128.Parse("1"), XisfFloat128.Parse("1." + new string('0', 20000)));
+        Assert.Equal(XisfFloat128.Parse("1e20000"), XisfFloat128.Parse("1" + new string('0', 20000)));
+        Assert.Equal(XisfFloat128.Parse("0." + new string('1', 60)), XisfFloat128.Parse("0." + new string('1', 12001)));
+        // Beyond the digits read exactly, a non-zero digit still breaks a tie: 1 + 2^-113, then 1000 zeros and a 1, rounds up.
+        string tie = "1." + BigInteger.Pow(5, 113).ToString().PadLeft(113, '0');
+        Assert.Equal(XisfFloat128.Parse("1"), XisfFloat128.Parse(tie + new string('0', 1000)));
+        Assert.Equal(Bits(0x3FFF000000000000UL, 1), XisfFloat128.Parse(tie + new string('0', 1000) + "1").Bits);
+    }
+
+    [Fact]
+    public void Float128_text_of_extreme_numbers_is_read_and_written_quickly()
+    {
+        // A header full of such values must not cost seconds per thousand.
+        string[] texts = ["1e4900", "-1e-4900", "1.18973149535723176508575932662800702e4932", "6.5e-4966", "1.5"];
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 400; i++)
+            foreach (string text in texts)
+                _ = XisfFloat128.Parse(text).ToString();
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"{watch.Elapsed}");
+    }
+
+    [Fact]
+    public void Wide_integers_round_to_the_nearest_floating_point_number()
+    {
+        var value = (Int128)(1L << 62) + 513; // between two doubles, nearer the upper one
+        Assert.Equal((double)value, new XisfProperty("A:B", value).GetValue<double>());
+        Assert.Equal((float)value, new XisfProperty("A:B", value).GetValue<float>());
+        Assert.Equal((double)UInt128.MaxValue, new XisfProperty("A:B", UInt128.MaxValue).GetValue<double>());
+        Assert.Throws<InvalidCastException>(() => new XisfProperty("A:B", UInt128.MaxValue).GetValue<float>());
+        // Integer conversions are exact.
+        var big = (XisfFloat128)(long.MaxValue - 1);
+        Assert.Equal(long.MaxValue - 1, (long)big.ToDecimal());
+        Assert.Equal(XisfFloat128.Parse("18446744073709551615"), (XisfFloat128)ulong.MaxValue);
+        Assert.Equal(XisfFloat128.Parse("1e38"), (XisfFloat128)(Int128)BigInteger.Pow(10, 38));
+    }
+
+    [Fact]
+    public void Float128_beyond_the_range_of_a_double_does_not_convert_to_it()
+    {
+        var huge = new XisfProperty("A:B", XisfFloat128.Parse("1e400"));
+        Assert.Throws<InvalidCastException>(() => huge.GetValue<double>());
+        Assert.Throws<InvalidCastException>(() => huge.GetValue<float>());
+        Assert.Equal(double.PositiveInfinity, new XisfProperty("A:B", XisfFloat128.PositiveInfinity).GetValue<double>());
+        Assert.Equal(double.PositiveInfinity, XisfFloat128.Parse("1e400").ToDouble());
+        Assert.Equal(float.MaxValue, XisfFloat128.Parse("3.4028235e38").ToSingle());
+        // Rounded once: 1 + 2^-24 + 2^-60 is nearer 1 + 2^-23 than 1, although its double is the midpoint 1 + 2^-24.
+        var once = XisfFloat128.FromBits(Bits(0x3FFF000000000000UL, 0) | (UInt128.One << 88) | (UInt128.One << 52));
+        Assert.Equal(1f + MathF.Pow(2, -23), once.ToSingle());
+        Assert.Equal(0, decimal.GetBits(XisfFloat128.Parse("-1e-40").ToDecimal())[3]);
     }
 
     [Theory]

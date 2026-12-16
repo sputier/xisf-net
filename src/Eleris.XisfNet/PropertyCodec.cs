@@ -33,6 +33,8 @@ internal static class PropertyCodec
         string context = $"{owner}, property '{id}'";
         string typeName = (string?)element.Attribute("type") ?? throw new XisfException($"{context}: the type attribute is missing.");
         var type = PropertyTypes.FromName(typeName.Trim());
+        // Section 11.1: a Property element is of any type but Table (a table is a Table element). Kept as written, not interpreted.
+        if (type == XisfPropertyType.Table) type = XisfPropertyType.Unknown;
         var block = StoredBlock.Parse(element, context, source, options, budget, resources);
         if (block?.Info.Location == XisfBlockLocation.Attachment) attachments.Add(block);
         return new Pending(block, bytes => store(Build(element, id, typeName, type, block, bytes, context)));
@@ -78,7 +80,7 @@ internal static class PropertyCodec
                 value = array;
                 break;
             }
-            default:
+            case PropertyTypes.Shape.Matrix:
             {
                 long rows = ParseCount(element, "rows", context), columns = ParseCount(element, "columns", context);
                 CheckSize(rows, columns, entry.ItemSize, bytes, block, context);
@@ -87,6 +89,8 @@ internal static class PropertyCodec
                 value = array;
                 break;
             }
+            default:
+                throw new XisfException($"{context}: a value of type {type} cannot be read here.");
         }
         return value;
     }
@@ -115,7 +119,8 @@ internal static class PropertyCodec
     /// <summary>Checks that the block holds exactly the items announced, and returns their number.</summary>
     private static int CheckSize(long a, long b, int itemSize, byte[]? bytes, StoredBlock? block, string context)
     {
-        if (a > int.MaxValue || b > int.MaxValue) throw new XisfException($"{context}: the size {a} x {b} is too large.");
+        // Every dimension of a .NET array, even an empty one, is at most Array.MaxLength.
+        if (a > Array.MaxLength || b > Array.MaxLength) throw new XisfException($"{context}: the size {a} x {b} is too large.");
         long count;
         try
         {
@@ -234,9 +239,8 @@ internal static class PropertyCodec
     private static bool TryParseComplex128(string t, out XisfComplex128 value)
     {
         value = default;
-        if (t.Length < 5 || t[0] != '(' || t[^1] != ')') return false;
-        string[] parts = t[1..^1].Split(',');
-        if (parts.Length != 2 || !XisfFloat128.TryParse(parts[0], out var re) || !XisfFloat128.TryParse(parts[1], out var im)) return false;
+        if (!SplitComplex(t, out string first, out string second)) return false;
+        if (!XisfFloat128.TryParse(first, out var re) || !XisfFloat128.TryParse(second, out var im)) return false;
         value = new XisfComplex128(re, im);
         return true;
     }
@@ -244,9 +248,19 @@ internal static class PropertyCodec
     private static bool TryParseComplex(string t, out double re, out double im)
     {
         re = im = 0;
+        return SplitComplex(t, out string first, out string second) && TryParseDouble(first.Trim(), out re) && TryParseDouble(second.Trim(), out im);
+    }
+
+    /// <summary>The two parts of <c>(real,imaginary)</c>, without splitting a long text into pieces.</summary>
+    private static bool SplitComplex(string t, out string first, out string second)
+    {
+        first = second = "";
         if (t.Length < 5 || t[0] != '(' || t[^1] != ')') return false;
-        string[] parts = t[1..^1].Split(',');
-        return parts.Length == 2 && TryParseDouble(parts[0].Trim(), out re) && TryParseDouble(parts[1].Trim(), out im);
+        int comma = t.IndexOf(',');
+        if (comma < 0 || comma != t.LastIndexOf(',')) return false;
+        first = t[1..comma];
+        second = t[(comma + 1)..^1];
+        return true;
     }
 
     public static string FormatScalar(object value) => value switch

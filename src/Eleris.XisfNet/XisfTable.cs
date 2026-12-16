@@ -110,6 +110,7 @@ public sealed class XisfTableStructure : IReadOnlyList<XisfTableField>
 /// The value of a <see cref="XisfPropertyType.Table"/> property (sections 8.4.4.7 and 11.3): rows of cells, each cell a value of the type
 /// of the field of its column (an <see cref="int"/> in an <c>Int32</c> column, a <c>double[]</c> in an <c>F64Vector</c> column...). A cell
 /// is set from a number of another type when it fits, as a property is. A table may have no rows; its structure is fixed when it is created.
+/// Arrays (vectors and matrices) are kept, not copied. A table is not safe for use by several threads at once while it changes.
 /// </summary>
 /// <example>
 /// <code>

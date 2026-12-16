@@ -32,9 +32,12 @@ internal static class NumberConversion
         {
             var quad = (XisfFloat128)value;
             result = target == typeof(double) ? quad.ToDouble()
-                : target == typeof(float) ? (object)ToSingle(quad.ToDouble())
+                : target == typeof(float) ? (object)quad.ToSingle()
                 : target == typeof(decimal) ? quad.ToDecimal()
                 : quad;
+            // A finite value must stay finite.
+            if (quad.IsFinite && result is double d && !double.IsFinite(d) || quad.IsFinite && result is float f && !float.IsFinite(f))
+                throw new OverflowException();
             return true;
         }
         if (target == typeof(XisfFloat128))
@@ -54,19 +57,18 @@ internal static class NumberConversion
             // To a 128-bit integer: excluded above. Nothing else is wide.
             return false;
         }
+        // To floating point, rounded once to nearest (the conversions of BigInteger truncate).
+        if (target == typeof(double) || target == typeof(float))
+        {
+            double asDouble = value switch { Int128 i => (double)i, UInt128 u => (double)u, _ => Convert.ToDouble(value, CultureInfo.InvariantCulture) };
+            float asSingle = value switch { Int128 i => (float)i, UInt128 u => (float)u, _ => Convert.ToSingle(value, CultureInfo.InvariantCulture) };
+            if (target == typeof(float) && !float.IsFinite(asSingle)) throw new OverflowException();
+            result = target == typeof(double) ? asDouble : (object)asSingle;
+            return true;
+        }
         var big = ToBigInteger(value);
-        result = target == typeof(double) ? (double)big
-            : target == typeof(float) ? ToSingle((double)big)
-            : target == typeof(decimal) ? (decimal)big
-            : FromBigInteger(big, target);
+        result = target == typeof(decimal) ? (decimal)big : FromBigInteger(big, target);
         return true;
-    }
-
-    private static float ToSingle(double value)
-    {
-        float f = (float)value;
-        if (!float.IsFinite(f) && double.IsFinite(value)) throw new OverflowException();
-        return f;
     }
 
     private static BigInteger ToBigInteger(object value) => value switch

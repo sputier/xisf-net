@@ -243,6 +243,41 @@ public class TableTests
     }
 
     [Fact]
+    public void A_Property_element_of_type_Table_is_kept_as_written()
+    {
+        // Section 11.1: a Property element is of any type but Table; one is kept as a property of an unknown type, not interpreted.
+        string body = "<Property id=\"A\" type=\"Table\" rows=\"0\" columns=\"0\"/>"
+            + "<Image geometry=\"1:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">00<Property id=\"B\" type=\"Table\" value=\"x\"/></Image>"
+            + "<Metadata><Property id=\"C\" type=\"Table\"/></Metadata>";
+        using var file = Raw.Read(Raw.File(body));
+        Assert.Equal(XisfPropertyType.Unknown, file.Properties.Find("A")!.Type);
+        Assert.Equal(XisfPropertyType.Unknown, file.Images[0].Properties.Find("B")!.Type);
+        Assert.Equal(XisfPropertyType.Unknown, file.Metadata.Find("C")!.Type);
+        Assert.Contains("id=\"A\" type=\"Table\"", Raw.HeaderOf(Raw.Save(file)));
+    }
+
+    [Fact]
+    public void A_big_endian_cell_is_read()
+    {
+        string body = "<Table id=\"T\"><Structure><Field id=\"a\" type=\"F128Vector\"/><Field id=\"b\" type=\"UI16Matrix\"/></Structure>"
+            + "<Row><Cell length=\"1\" byteOrder=\"big\" location=\"inline:hex\">3fff0000000000000000000000000000</Cell>"
+            + "<Cell rows=\"1\" columns=\"1\" byteOrder=\"big\" location=\"inline:hex\">0102</Cell></Row></Table>";
+        using var file = Raw.Read(Raw.File(body));
+        var table = file.Properties.Get<XisfTable>("T");
+        Assert.Equal(new XisfFloat128[] { 1.0 }, table[0, 0]);
+        Assert.Equal(new ushort[,] { { 0x0102 } }, table[0, 1]);
+    }
+
+    [Fact]
+    public void An_empty_matrix_cannot_announce_dimensions_beyond_an_array()
+    {
+        string cell = "<Table id=\"T\"><Structure><Field id=\"a\" type=\"F64Matrix\"/></Structure><Row><Cell rows=\"0\" columns=\"2147483647\" location=\"inline:hex\"></Cell></Row></Table>";
+        Assert.Contains("too large", Assert.Throws<XisfException>(() => Raw.Read(Raw.File(cell))).Message);
+        string property = "<Property id=\"A\" type=\"F64Matrix\" rows=\"2147483647\" columns=\"0\" location=\"inline:hex\"></Property>";
+        Assert.Contains("too large", Assert.Throws<XisfException>(() => Raw.Read(Raw.File(property))).Message);
+    }
+
+    [Fact]
     public void A_table_in_an_image_names_the_image_in_its_messages()
     {
         string body = "<Image geometry=\"1:1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">00"
