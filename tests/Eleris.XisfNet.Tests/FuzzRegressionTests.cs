@@ -199,6 +199,17 @@ public class FuzzRegressionTests
     }
 
     [Fact]
+    public void Zlib_data_that_the_system_library_rejects_with_an_error_code_is_a_compression_exception()
+    {
+        // These bytes make the zlib of the system fail with a ZLibException (an IOException), not an InvalidDataException.
+        byte[] block = [.. Convert.FromHexString("787d7f7f7c776f65594a3a2713fcce00"), .. new byte[48]];
+        byte[] bytes = Raw.File("<Image geometry=\"6:4:1\" sampleFormat=\"UInt16\" location=\"attachment:512:64\" compression=\"zlib:48\"/>", (512, block));
+        using var file = XisfFile.Open(new MemoryStream(bytes));
+        Assert.Throws<XisfCompressionException>(() => file.Images[0].ReadPixels<ushort>());
+        Assert.Throws<XisfCompressionException>(() => Raw.Read(bytes));
+    }
+
+    [Fact]
     public void An_unknown_element_whose_blocks_can_be_read_is_written_back_with_them()
     {
         byte[] block = Encoding.ASCII.GetBytes("unknown block");

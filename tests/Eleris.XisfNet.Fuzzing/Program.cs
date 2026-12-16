@@ -100,7 +100,9 @@ static int Worker(Arguments arguments, string corpus)
     long count = arguments.Long("count", long.MaxValue);
     var deadline = arguments.Get("minutes") is null ? DateTime.MaxValue : DateTime.UtcNow + TimeSpan.FromMinutes(arguments.Double("minutes", 0));
     string work = Path.Combine(output, "work", seed.ToString(CultureInfo.InvariantCulture));
-    using var engine = new Engine(work, corpus);
+    // The harness watches its own directory for changes: the logs of the worker are written beside it, not in it.
+    Directory.CreateDirectory(work);
+    using var engine = new Engine(Path.Combine(work, "harness"), corpus);
     var store = new FindingStore(Path.Combine(output, "findings"));
     // The supervisor reads the iteration in progress from this file when the process dies.
     using var progress = new FileStream(Path.Combine(work, "progress"), FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
