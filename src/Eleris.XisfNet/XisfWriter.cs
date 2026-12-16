@@ -645,25 +645,21 @@ internal static partial class XisfWriter
 
     /// <summary>
     /// Writes the attributes of the blocks in the header, and places the blocks that are not inline in a data blocks file, after its
-    /// block index. Each gets a random unique id: a header that does not go with its data blocks file finds no block, rather than wrong
-    /// ones.
+    /// block index. Each gets a random unique id from xoshiro256**, as section 9.4 recommends, seeded for each save: a header that does
+    /// not go with its data blocks file finds no block, rather than wrong ones.
     /// </summary>
     private static (byte[] Header, byte[] Index) LayoutDistributed(Plan plan, XisfWriteOptions options, string blocksFileName)
     {
         SetBlockAttributes(plan, options);
         var attached = plan.Blocks.Where(b => !b.Inline).ToList();
         var ids = new HashSet<ulong>();
-        Span<byte> random = stackalloc byte[8];
+        var random = new Xoshiro256StarStar();
         long offset = BlocksFile.IndexEnd(attached.Count);
         var entries = new List<(ulong, long, long, long)>(attached.Count);
         foreach (var block in attached)
         {
             ulong id;
-            do
-            {
-                System.Security.Cryptography.RandomNumberGenerator.Fill(random);
-                id = BinaryPrimitives.ReadUInt64LittleEndian(random);
-            }
+            do id = random.Next();
             while (id == 0 || !ids.Add(id));
             block.Id = id;
             block.Position = Align(offset, options);

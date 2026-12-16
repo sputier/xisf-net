@@ -8,6 +8,17 @@ namespace Eleris.XisfNet.Tests;
 /// <summary>Issue #15: distributed units, header files (.xish) and data blocks files (.xisb), read and written safely.</summary>
 public class DistributedTests
 {
+    [Fact]
+    public void Block_ids_come_from_xoshiro256_star_star()
+    {
+        // Section 9.4 recommends xoshiro256** for the ids of the block index: the outputs of the reference implementation for the state 1, 2, 3, 4.
+        var generator = new Eleris.XisfNet.Blocks.Xoshiro256StarStar(1, 2, 3, 4);
+        Assert.Equal(new ulong[] { 11520, 0, 1509978240, 1215971899390074240, 1216172134540287360 },
+            Enumerable.Range(0, 5).Select(_ => generator.Next()).ToArray());
+        Assert.Throws<ArgumentException>(() => new Eleris.XisfNet.Blocks.Xoshiro256StarStar(0, 0, 0, 0));
+        Assert.NotEqual(new Eleris.XisfNet.Blocks.Xoshiro256StarStar().Next(), new Eleris.XisfNet.Blocks.Xoshiro256StarStar().Next());
+    }
+
     private static readonly ushort[] Samples = Enumerable.Range(0, 6000).Select(i => (ushort)(i * 7)).ToArray();
     private static readonly byte[] SampleBytes = Bytes(Samples);
     private static readonly byte[] Small = [1, 0, 2, 0, 3, 0, 4, 0];
