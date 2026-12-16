@@ -58,6 +58,7 @@ internal sealed class HuffmanDecodingTable
     /// </summary>
     public void DecodeStream(ReadOnlySpan<byte> stream, Span<byte> output)
     {
+        CheckTable();
         var reader = new BackwardBitReader(stream, "Huffman literals");
         int i = DecodeFast(stream, output, reader.BitsRemaining, MaxBits, out long consumed);
         Finish(ref reader, consumed, output, i);
@@ -70,6 +71,7 @@ internal sealed class HuffmanDecodingTable
     public void DecodeFourStreams(ReadOnlySpan<byte> stream0, ReadOnlySpan<byte> stream1, ReadOnlySpan<byte> stream2, ReadOnlySpan<byte> stream3,
         Span<byte> output0, Span<byte> output1, Span<byte> output2, Span<byte> output3)
     {
+        CheckTable();
         var reader0 = new BackwardBitReader(stream0, "Huffman literals");
         var reader1 = new BackwardBitReader(stream1, "Huffman literals");
         var reader2 = new BackwardBitReader(stream2, "Huffman literals");
@@ -142,6 +144,15 @@ internal sealed class HuffmanDecodingTable
         }
 
         if (reader.BitsRemaining != 0) throw ZstdErrors.Corrupt("a Huffman literals stream has bits left after its last literal.");
+    }
+
+    /// <summary>
+    /// The fast loops index the table with the next <see cref="MaxBits"/> bits without a bounds check: a table must have been built
+    /// (1 to 11 bits). The decoder never decodes without one; this guards the unsafe indexing against a future caller that would.
+    /// </summary>
+    private void CheckTable()
+    {
+        if ((uint)(MaxBits - 1) >= ZstdTables.MaxHuffmanBits) throw ZstdErrors.Corrupt("Huffman literals are decoded without a Huffman table.");
     }
 
     /// <summary>The literals decoded per load of 8 bytes by the fast loops.</summary>

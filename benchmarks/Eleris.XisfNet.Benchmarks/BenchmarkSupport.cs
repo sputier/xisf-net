@@ -11,13 +11,18 @@ using Eleris.XisfNet.Compression;
 
 /// <summary>
 /// Shared configuration: memory diagnoser, a throughput column (MB/s of uncompressed data), median, declared order. The job runs fewer
-/// iterations than the default one: the inputs are large and the operations long, so the default job would take hours.
+/// iterations than the default one: the inputs are large and the operations long, so the default job would take hours. The
+/// <c>XISFNET_BENCH_ITERATIONS</c> environment variable sets another number of iterations (with 2 warm-up iterations), to compare two
+/// versions in less time.
 /// </summary>
 public sealed class XisfConfig : ManualConfig
 {
     public XisfConfig()
     {
-        AddJob(Job.Default.WithWarmupCount(3).WithIterationCount(10).WithId("Codec"));
+        var job = int.TryParse(Environment.GetEnvironmentVariable("XISFNET_BENCH_ITERATIONS"), out int iterations) && iterations > 0
+            ? Job.Default.WithWarmupCount(2).WithIterationCount(iterations)
+            : Job.Default.WithWarmupCount(3).WithIterationCount(10);
+        AddJob(job.WithId("Codec"));
         AddDiagnoser(MemoryDiagnoser.Default);
         AddColumn(StatisticColumn.Median, new ThroughputColumn());
         WithOrderer(new DefaultOrderer(SummaryOrderPolicy.Declared, MethodOrderPolicy.Declared));

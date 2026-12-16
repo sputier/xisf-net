@@ -263,6 +263,107 @@ public class FastPathTests
     }
 
     [Fact]
+    public void Match_copies_exactly_at_the_room_limits_of_the_chunked_paths()
+    {
+        foreach (int offset in new[] { 7, 8, 15, 16, 17 })
+        {
+            foreach (int extra in new[] { 6, 7, 8, 14, 15, 16 })
+            {
+                for (int length = 1; length <= 50; length++)
+                {
+                    var history = TestData.Random(offset, offset * 97 + length);
+                    var expected = new byte[offset + length];
+                    history.CopyTo(expected, 0);
+                    for (int i = offset; i < expected.Length; i++) expected[i] = expected[i - offset];
+                    var backing = new byte[offset + length + extra + 8];
+                    backing.AsSpan().Fill(0xA5);
+                    history.CopyTo(backing, 0);
+                    var buffer = backing.AsSpan(0, offset + length + extra);
+                    LzCopy.Match(buffer, offset, offset, length);
+                    Assert.True(expected.AsSpan().SequenceEqual(backing.AsSpan(0, offset + length)), $"offset {offset}, room {extra}, length {length}");
+                    Assert.True(backing.AsSpan(offset + length + extra).IndexOfAnyExcept((byte)0xA5) < 0, $"offset {offset}, room {extra}, length {length}");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void The_Huffman_code_lengths_are_those_of_a_priority_queue_construction()
+    {
+        var rng = new Random(3);
+        var cases = new List<int[]>
+        {
+            Counts(s => s == 7 ? 10 : 0),
+            Counts(s => s is 1 or 2 ? 5 : 0),
+            Counts(_ => 1),
+            Counts(s => s < 40 ? 100 : 0),
+            Counts(s => 1 << Math.Min(s / 8, 20)),
+        };
+        for (int i = 0; i < 200; i++) cases.Add(Counts(_ => rng.Next(4) == 0 ? 0 : (int)Math.Pow(rng.Next(1, 1000), rng.Next(1, 3))));
+        foreach (var counts in cases)
+        {
+            var actual = new byte[256];
+            var expected = new byte[256];
+            int maxBits = HuffmanEncoder.BuildCodeLengths(counts, actual);
+            Assert.Equal(ReferenceCodeLengths(counts, expected), maxBits);
+            Assert.Equal(expected, actual);
+        }
+
+        static int[] Counts(Func<int, int> count) => Enumerable.Range(0, 256).Select(count).ToArray();
+    }
+
+    /// <summary>The construction the encoder used before, with a priority queue ordered by (weight, node), lengths limited the same way.</summary>
+    private static int ReferenceCodeLengths(int[] counts, Span<byte> lengths)
+    {
+        var weights = counts.Select(c => (long)c).ToArray();
+        lengths.Clear();
+        if (weights.Count(w => w > 0) < 2) return 0;
+        while (true)
+        {
+            var parent = new int[512];
+            var queue = new PriorityQueue<int, (long, int)>();
+            for (int s = 0; s < 256; s++) if (weights[s] > 0) queue.Enqueue(s, (weights[s], s));
+            int next = 256;
+            while (queue.Count > 1)
+            {
+                queue.TryDequeue(out int a, out var pa);
+                queue.TryDequeue(out int b, out var pb);
+                parent[a] = parent[b] = next;
+                queue.Enqueue(next, (pa.Item1 + pb.Item1, next));
+                next++;
+            }
+            var depth = new int[512];
+            for (int node = next - 2; node >= 256; node--) depth[node] = depth[parent[node]] + 1;
+            int maxBits = 0;
+            for (int s = 0; s < 256; s++)
+            {
+                lengths[s] = weights[s] == 0 ? (byte)0 : (byte)(depth[parent[s]] + 1);
+                maxBits = Math.Max(maxBits, lengths[s]);
+            }
+            if (maxBits <= ZstdTables.MaxHuffmanBits) return maxBits;
+            for (int s = 0; s < 256; s++) if (weights[s] > 0) weights[s] = (weights[s] + 1) / 2;
+        }
+    }
+
+    [Fact]
+    public void Every_Zstandard_level_round_trips_short_multi_block_and_run_heavy_inputs()
+    {
+        var runs = new byte[300_000];
+        var rng = new Random(4);
+        for (int i = 0; i < runs.Length;) { byte v = (byte)rng.Next(4); int n = rng.Next(1, 200); for (int k = 0; k < n && i < runs.Length; k++) runs[i++] = v; }
+        var inputs = new[] { TestData.Random(5, 1), TestData.Random(7, 2), TestData.Repetitive(9), TestData.Random(300_000, 3), runs, TestData.Image16(200_000, 5) };
+        for (int level = ZstdEncoder.MinLevel; level <= ZstdEncoder.MaxLevel; level++)
+        {
+            foreach (var data in inputs)
+            {
+                var output = new byte[data.Length];
+                Assert.Equal(data.Length, ZstdDecoder.Decompress(ZstdEncoder.Compress(data, level), output));
+                Assert.True(data.AsSpan().SequenceEqual(output), $"level {level}, {data.Length} bytes");
+            }
+        }
+    }
+
+    [Fact]
     public void XXH64_gives_the_values_of_the_specification_on_both_sides_of_the_32_byte_stripes()
     {
         // The bytes 0, 1, 2, ... of each length, against a plain transcription of the specification.

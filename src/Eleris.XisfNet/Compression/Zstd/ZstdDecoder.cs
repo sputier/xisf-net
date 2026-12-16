@@ -104,7 +104,8 @@ internal static class ZstdDecoder
             return array;
         }
 
-        public void Dispose() => ArrayPool<byte>.Shared.Return(_literals);
+        // Cleared on return as well: the decoded literals are the data of the caller, not to be handed to the next user of the pool.
+        public void Dispose() => ArrayPool<byte>.Shared.Return(_literals, clearArray: true);
 
         /// <summary>
         /// Decodes the frame at the start of <paramref name="source"/> into <paramref name="output"/> and returns the size of the frame.

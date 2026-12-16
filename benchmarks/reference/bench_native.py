@@ -100,7 +100,15 @@ def raise_priority() -> None:
     if sys.platform == "win32":
         import ctypes
 
-        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x80)  # HIGH_PRIORITY_CLASS
+        kernel32 = ctypes.windll.kernel32
+        kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), 0x80)  # HIGH_PRIORITY_CLASS
+
+        # Opt out of power throttling (EcoQoS): Windows may otherwise run a window-less process on efficiency cores at low clock.
+        class PowerThrottlingState(ctypes.Structure):
+            _fields_ = [("Version", ctypes.c_ulong), ("ControlMask", ctypes.c_ulong), ("StateMask", ctypes.c_ulong)]
+
+        state = PowerThrottlingState(1, 1, 0)  # PROCESS_POWER_THROTTLING_EXECUTION_SPEED controlled, and off
+        kernel32.SetProcessInformation(kernel32.GetCurrentProcess(), 4, ctypes.byref(state), ctypes.sizeof(state))
     else:
         try:
             os.nice(-10)
