@@ -315,5 +315,6 @@ not change; its read is faster because of the unshuffling.
   libzstd uses a "row" match finder with SIMD tag comparisons and prefetching where this library follows hash chains.
 * LZ4HC was not changed: about 20 to 60 MB/s on pixel data.
 * Reading a shuffled block allocates the decompressed bytes and the unshuffled ones; unshuffling in place, or a streaming decoder that
-  unshuffles as it goes, would save one copy of the image.
+  unshuffles as it goes, would save one copy of the image. The peak working set of `Read` is unchanged by this work (`--peak` mode
+  of the I/O benchmarks: 383 MB for the Float32 RGB image in zstd+sh, 140 MB for the UInt16 frame, before and after).
 * zlib is the runtime's; its compression copies its output once more than needed (the stream grows, then is copied to an array).
