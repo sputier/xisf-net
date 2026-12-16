@@ -25,15 +25,6 @@ public class IoPerformanceTests
         Assert.Equal("<raw> & text", file.Images[0].Properties.Find("A:B")!.Value);
     }
 
-    [Fact]
-    public void Nesting_up_to_the_depth_limit_is_accepted()
-    {
-        // Image is at depth 1, A at 2, B at 3, C at 4.
-        byte[] bytes = Raw.File("<Image geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">00<A><B><C/></B></A></Image>");
-        Assert.Single(Raw.Read(bytes, new XisfReadOptions(MaxXmlDepth: 4)).Images);
-        Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions(MaxXmlDepth: 3)));
-    }
-
     private static byte[] Pixels(int count)
     {
         var pixels = new byte[count * 2];

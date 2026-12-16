@@ -8,7 +8,7 @@ namespace Eleris.XisfNet;
 /// An XISF unit: a monolithic file (<c>.xisf</c>), or the header file (<c>.xish</c>) of a distributed unit whose blocks are in other
 /// files or resources; its images, its standalone properties and its metadata.
 /// <para>
-/// <see cref="Open(string, XisfReadOptions?)"/> reads the header and keeps the file open: the pixels are read when asked for, and the
+/// <see cref="Open(string, XisfReadOptions?, CancellationToken)"/> reads the header and keeps the file open: the pixels are read when asked for, and the
 /// file must be disposed. <see cref="Read(string, XisfReadOptions?, CancellationToken)"/> reads everything into memory and keeps nothing
 /// open. <c>new XisfFile()</c> starts an empty file, to fill and <see cref="Save(string, XisfWriteOptions?, XisfSaveMode, CancellationToken)"/>.
 /// </para>
@@ -137,14 +137,16 @@ public sealed class XisfFile : IDisposable
     /// </summary>
     /// <param name="path">The path of the file.</param>
     /// <param name="options">The limits and checks of the reading, or null for the defaults.</param>
-    /// <exception cref="XisfException">The file is not a valid monolithic XISF file, or exceeds a limit of the options.</exception>
+    /// <param name="cancellationToken">Stops the reading of the header and of the values of the properties.</param>
+    /// <exception cref="XisfException">The file is not a valid XISF file (monolithic, or the header of a distributed unit), or exceeds a
+    /// limit of the options.</exception>
     /// <exception cref="IOException">The file cannot be read.</exception>
-    public static XisfFile Open(string path, XisfReadOptions? options = null)
+    public static XisfFile Open(string path, XisfReadOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(path);
         var o = XisfReadOptions.Validate(options);
         var source = new FileByteSource(path);
-        return Attach(source, () => XisfReader.Read(source, DirectoryOf(source), o, CancellationToken.None));
+        return Attach(source, () => XisfReader.Read(source, DirectoryOf(source), o, cancellationToken));
     }
 
     /// <summary>
@@ -154,14 +156,15 @@ public sealed class XisfFile : IDisposable
     /// </summary>
     /// <param name="stream">A readable, seekable stream.</param>
     /// <param name="options">The limits and checks of the reading, or null for the defaults.</param>
-    public static XisfFile Open(Stream stream, XisfReadOptions? options = null)
+    /// <param name="cancellationToken">Stops the reading of the header and of the values of the properties.</param>
+    public static XisfFile Open(Stream stream, XisfReadOptions? options = null, CancellationToken cancellationToken = default)
     {
         var o = XisfReadOptions.Validate(options);
         var source = SeekableSource(stream);
-        return Attach(source, () => XisfReader.Read(source, null, o, CancellationToken.None));
+        return Attach(source, () => XisfReader.Read(source, null, o, cancellationToken));
     }
 
-    /// <summary>The asynchronous version of <see cref="Open(string, XisfReadOptions?)"/>.</summary>
+    /// <summary>The asynchronous version of <see cref="Open(string, XisfReadOptions?, CancellationToken)"/>.</summary>
     /// <param name="path">The path of the file.</param>
     /// <param name="options">The limits and checks of the reading, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the reading.</param>
@@ -173,7 +176,7 @@ public sealed class XisfFile : IDisposable
         return await AttachAsync(source, () => XisfReader.ReadAsync(source, DirectoryOf(source), o, cancellationToken)).ConfigureAwait(false);
     }
 
-    /// <summary>The asynchronous version of <see cref="Open(Stream, XisfReadOptions?)"/>.</summary>
+    /// <summary>The asynchronous version of <see cref="Open(Stream, XisfReadOptions?, CancellationToken)"/>.</summary>
     /// <param name="stream">A readable, seekable stream.</param>
     /// <param name="options">The limits and checks of the reading, or null for the defaults.</param>
     /// <param name="cancellationToken">Stops the reading.</param>
@@ -352,7 +355,7 @@ public sealed class XisfFile : IDisposable
 
     /// <summary>
     /// Writes the file to a stream, from its current position. The stream does not need to seek, and stays open. A file opened with
-    /// <see cref="Open(string, XisfReadOptions?)"/> reads its pixels from its own file while it is written.
+    /// <see cref="Open(string, XisfReadOptions?, CancellationToken)"/> reads its pixels from its own file while it is written.
     /// </summary>
     /// <param name="stream">A writable stream.</param>
     /// <param name="options">The checksums, alignment and inline size of the blocks, or null for the defaults.</param>

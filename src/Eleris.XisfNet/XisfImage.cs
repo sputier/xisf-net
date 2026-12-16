@@ -9,7 +9,7 @@ namespace Eleris.XisfNet;
 
 /// <summary>
 /// An image of an XISF file: its geometry (any number of dimensions, and channels), the format and order of its samples, its color
-/// space, and the FITS keywords and properties attached to it. The pixels of an image read with <see cref="XisfFile.Open(string, XisfReadOptions?)"/>
+/// space, and the FITS keywords and properties attached to it. The pixels of an image read with <see cref="XisfFile.Open(string, XisfReadOptions?, CancellationToken)"/>
 /// stay in the file until they are asked for; those of an image read with <c>Read</c> or created with <c>Create</c> are in memory.
 /// </summary>
 public sealed partial class XisfImage
@@ -49,23 +49,23 @@ public sealed partial class XisfImage
     /// <param name="samples">The samples, the first dimension varying fastest, copied into the image.</param>
     /// <param name="dimensions">The size of each dimension (width, height, depth...), at least one, each at least 1.</param>
     /// <param name="channelCount">The number of channels, at least 1.</param>
-    /// <param name="samplesLayout">The order of <paramref name="samples"/>. It also becomes the <see cref="PixelStorage"/> of the image.</param>
+    /// <param name="layout">The order of <paramref name="samples"/>. It also becomes the <see cref="PixelStorage"/> of the image.</param>
     /// <exception cref="ArgumentException">The geometry is not valid, its number of samples is not the length of <paramref name="samples"/>,
     /// or <typeparamref name="T"/> is not the type of a sample format.</exception>
-    public static XisfImage Create<T>(ReadOnlySpan<T> samples, IReadOnlyList<int> dimensions, int channelCount, XisfPixelStorage samplesLayout = XisfPixelStorage.Planar)
+    public static XisfImage Create<T>(ReadOnlySpan<T> samples, IReadOnlyList<int> dimensions, int channelCount, XisfPixelStorage layout = XisfPixelStorage.Planar)
         where T : unmanaged
     {
         var format = FormatOf<T>();
         ArgumentNullException.ThrowIfNull(dimensions);
-        if (!Enum.IsDefined(samplesLayout)) throw new ArgumentOutOfRangeException(nameof(samplesLayout));
+        if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));
         int[] dims = [.. dimensions];
         long count = CheckGeometry(dims, channelCount);
         if (count != samples.Length)
             throw new ArgumentException($"The geometry holds {count} samples, but {samples.Length} were given.", nameof(samples));
         var image = new XisfImage(dims, channelCount, format)
         {
-            _pixelStorage = samplesLayout,
-            _dataLayout = samplesLayout,
+            _pixelStorage = layout,
+            _dataLayout = layout,
             _memory = MemoryMarshal.AsBytes(samples).ToArray(),
         };
         if (SampleFormats.IsReal(format)) image.Bounds = new XisfBounds(0, 1);
@@ -251,21 +251,21 @@ public sealed partial class XisfImage
 
     /// <summary>
     /// Replaces the samples, keeping the geometry. The sample format becomes the one of <typeparamref name="T"/>; the
-    /// <see cref="PixelStorage"/> becomes <paramref name="samplesLayout"/>.
+    /// <see cref="PixelStorage"/> becomes <paramref name="layout"/>.
     /// </summary>
     /// <param name="samples">The samples, <see cref="SampleCount"/> of them, copied into the image.</param>
-    /// <param name="samplesLayout">The order of <paramref name="samples"/>.</param>
-    public void SetPixels<T>(ReadOnlySpan<T> samples, XisfPixelStorage samplesLayout = XisfPixelStorage.Planar) where T : unmanaged
+    /// <param name="layout">The order of <paramref name="samples"/>.</param>
+    public void SetPixels<T>(ReadOnlySpan<T> samples, XisfPixelStorage layout = XisfPixelStorage.Planar) where T : unmanaged
     {
         var format = FormatOf<T>();
-        if (!Enum.IsDefined(samplesLayout)) throw new ArgumentOutOfRangeException(nameof(samplesLayout));
+        if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));
         if (samples.Length != SampleCount)
             throw new ArgumentException($"The image has {SampleCount} samples, but {samples.Length} were given.", nameof(samples));
         _memory = MemoryMarshal.AsBytes(samples).ToArray();
         _stored = null;
         DataBlock = null;
-        _dataLayout = samplesLayout;
-        _pixelStorage = samplesLayout;
+        _dataLayout = layout;
+        _pixelStorage = layout;
         SampleFormat = format;
     }
 
@@ -397,7 +397,7 @@ public sealed partial class XisfImage
 
     /// <summary>
     /// Reads rows of one channel: the way to read an image whose channel is too large for an array (more than 2 147 483 591 samples), or
-    /// to read a large image band by band. From a file opened with <see cref="XisfFile.Open(string, XisfReadOptions?)"/>, only the bytes
+    /// to read a large image band by band. From a file opened with <see cref="XisfFile.Open(string, XisfReadOptions?, CancellationToken)"/>, only the bytes
     /// of the rows are read when the block is attached and not compressed; a compressed block is decompressed whole first, within
     /// <see cref="XisfReadOptions.MaxBlockSize"/>. A block that has a checksum is read through once, in chunks, the first time, so that the
     /// checksum is verified; the rows that follow are read directly.

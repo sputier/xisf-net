@@ -131,7 +131,11 @@ internal static class Libzstd
             using var process = Process.Start(psi)!;
             var stderr = process.StandardError.ReadToEndAsync();
             string output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit();
+            if (!process.WaitForExit(TimeSpan.FromMinutes(5)))
+            {
+                process.Kill(entireProcessTree: true);
+                return (-1, "node did not finish within 5 minutes: " + output);
+            }
             return (process.ExitCode, output + stderr.Result);
         }
         catch (System.ComponentModel.Win32Exception e)

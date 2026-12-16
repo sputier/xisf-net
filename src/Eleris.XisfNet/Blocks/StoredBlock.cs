@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Xml.Linq;
 
 namespace Eleris.XisfNet.Blocks;
@@ -107,12 +106,6 @@ internal sealed class StoredBlock
         return true;
     }
 
-    /// <summary>Creates a block from bytes in memory, already decoded and decompressed.</summary>
-    public static StoredBlock FromMemory(byte[] data, XisfByteOrder byteOrder, string context, XisfReadOptions options) =>
-        new(new XisfDataBlock(XisfBlockLocation.Inline, 0, data.Length, null, byteOrder, XisfChecksumAlgorithm.None, null, null, null, null),
-            null, data, null, context, options)
-        { _verified = true };
-
     /// <summary>
     /// Reads the data block attributes of an element (<c>location</c>, <c>byteOrder</c>, <c>checksum</c>, <c>compression</c>,
     /// <c>subblocks</c>). Returns null when the element has no <c>location</c>.
@@ -203,7 +196,7 @@ internal sealed class StoredBlock
             }
             case "attachment" when parts.Length == 3:
             {
-                long position = ParseLong(parts[1], "position", context), size = ParseLong(parts[2], "size", context);
+                long position = BlockCompression.ParseSize(parts[1], "attachment position", context), size = BlockCompression.ParseSize(parts[2], "attachment size", context);
                 if (source is null) throw new XisfException($"{context}: an attached block cannot be read without its file.");
                 if (position > source.Length || size > source.Length - position)
                     throw new XisfException($"{context}: the attached block at {position} of {size} bytes goes beyond the end of the file ({source.Length} bytes).");
@@ -226,13 +219,6 @@ internal sealed class StoredBlock
         string digits = suffix[0] == ':' ? suffix[1..].Trim() : throw new XisfException($"{context}: the location '{ExternalPaths.Shown(location)}' has text after its parenthesis that is not ':index-id'.");
         if (PropertyCodec.TryParseInteger(digits, 0, ulong.MaxValue, out Int128 id)) return (ulong)id;
         throw new XisfException($"{context}: the index id of the location '{ExternalPaths.Shown(location)}' is not a 64-bit unsigned integer (such as 0x1f or 31).");
-    }
-
-    private static long ParseLong(string text, string what, string context)
-    {
-        if (!ulong.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong value) || value > long.MaxValue)
-            throw new XisfException($"{context}: the attachment {what} '{text}' is not a valid number.");
-        return (long)value;
     }
 
     /// <summary>The text of an element, without its child elements.</summary>

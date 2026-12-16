@@ -19,10 +19,12 @@ public class HardeningTests
     }
 
     [Fact]
-    public void The_depth_limit_is_an_option()
+    public void The_depth_limit_is_an_option_and_nesting_up_to_it_is_accepted()
     {
+        // Image is at depth 1, A at 2, B at 3, C at 4.
         byte[] bytes = Raw.File("<Image geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">00<A><B><C/></B></A></Image>");
         Assert.Single(Raw.Read(bytes).Images);
+        Assert.Single(Raw.Read(bytes, new XisfReadOptions(MaxXmlDepth: 4)).Images);
         Assert.Equal("MaxXmlDepth", Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions(MaxXmlDepth: 3))).LimitName);
     }
 
@@ -100,6 +102,16 @@ public class HardeningTests
     {
         byte[] bytes = Raw.File("<Image geometry=\"1:1\" sampleFormat=\"UInt8\" location=\"inline:hex\">00</Image>");
         Assert.Throws<ArgumentOutOfRangeException>(() => Raw.Read(bytes, new XisfReadOptions(MaxPixelCount: long.MaxValue)));
+    }
+
+    [Fact]
+    public void A_geometry_whose_sample_count_overflows_is_refused_at_the_highest_pixel_limit()
+    {
+        // 2^26 x 2^30 x 256 samples is 2^64, which wraps to 0 in a 64-bit product: checked after the multiplication, it passed the limit,
+        // and an image of 0 bytes with huge dimensions was accepted. The product is now checked before each multiplication.
+        byte[] bytes = Raw.File("<Image geometry=\"67108864:1073741824:256:1\" sampleFormat=\"UInt8\" location=\"inline:hex\"></Image>");
+        var e = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, new XisfReadOptions(MaxPixelCount: long.MaxValue / 64)));
+        Assert.Equal("MaxPixelCount", e.LimitName);
     }
 
     [Fact]

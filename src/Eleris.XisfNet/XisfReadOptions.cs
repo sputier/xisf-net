@@ -1,7 +1,7 @@
 namespace Eleris.XisfNet;
 
 /// <summary>
-/// Options of <see cref="XisfFile.Open(string, XisfReadOptions?)"/>, <see cref="XisfFile.Read(string, XisfReadOptions?, CancellationToken)"/> and their
+/// Options of <see cref="XisfFile.Open(string, XisfReadOptions?, CancellationToken)"/>, <see cref="XisfFile.Read(string, XisfReadOptions?, CancellationToken)"/> and their
 /// overloads. The limits protect a program that reads files it does not control: every size announced by a file is checked against them
 /// before anything is allocated for it.
 /// </summary>

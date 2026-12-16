@@ -103,14 +103,12 @@ public sealed record XisfColorFilterArray
     {
         long expected = (long)width * height;
         if (pattern.Length != expected)
-            return $"The pattern '{Shorten(pattern)}' has {pattern.Length} filters, but a width of {width} and a height of {height} need {expected}.";
+            return $"The pattern '{XisfText.Shorten(pattern)}' has {pattern.Length} filters, but a width of {width} and a height of {height} need {expected}.";
         foreach (char c in pattern)
             if (!Filters.Contains(c, StringComparison.Ordinal))
-                return $"The pattern '{Shorten(pattern)}' holds '{c}', which is not a filter: use R, G, B, W, C, M, Y or 0.";
+                return $"The pattern '{XisfText.Shorten(pattern)}' holds '{c}', which is not a filter: use R, G, B, W, C, M, Y or 0.";
         return null;
     }
-
-    private static string Shorten(string text) => text.Length <= 64 ? text : text[..64] + "...";
 }
 
 /// <summary>Four values, one for each of the red, green and blue channels of an image and one for its luminance (CIE L*).</summary>
@@ -394,16 +392,16 @@ public sealed class XisfThumbnail
     /// <typeparam name="T"><see cref="byte"/> for 8-bit samples (<see cref="XisfSampleFormat.UInt8"/>) or <see cref="ushort"/> for 16-bit samples
     /// (<see cref="XisfSampleFormat.UInt16"/>).</typeparam>
     /// <param name="samples">The samples, <paramref name="width"/> times <paramref name="height"/> times <paramref name="channelCount"/> of them,
-    /// in the order of <paramref name="samplesLayout"/>.</param>
+    /// in the order of <paramref name="layout"/>.</param>
     /// <param name="width">The number of columns, at least 1.</param>
     /// <param name="height">The number of rows, at least 1.</param>
     /// <param name="channelCount">The number of channels, at least 1.</param>
     /// <param name="colorSpace">The color space; by default RGB for 3 channels or more, and gray for fewer.</param>
-    /// <param name="samplesLayout">The order of the samples, which becomes the <see cref="PixelStorage"/> of the thumbnail.</param>
+    /// <param name="layout">The order of the samples, which becomes the <see cref="PixelStorage"/> of the thumbnail.</param>
     /// <exception cref="ArgumentException"><typeparamref name="T"/> is not <see cref="byte"/> or <see cref="ushort"/>, the number of samples is
     /// not the one of the geometry, or the color space needs more channels.</exception>
     public static XisfThumbnail Create<T>(ReadOnlySpan<T> samples, int width, int height, int channelCount = 1, XisfColorSpace? colorSpace = null,
-        XisfPixelStorage samplesLayout = XisfPixelStorage.Planar) where T : unmanaged
+        XisfPixelStorage layout = XisfPixelStorage.Planar) where T : unmanaged
     {
         XisfSampleFormat format = typeof(T) == typeof(byte) ? XisfSampleFormat.UInt8
             : typeof(T) == typeof(ushort) ? XisfSampleFormat.UInt16
@@ -411,7 +409,7 @@ public sealed class XisfThumbnail
         if (width < 1) throw new ArgumentOutOfRangeException(nameof(width), width, "The width of a thumbnail is at least 1.");
         if (height < 1) throw new ArgumentOutOfRangeException(nameof(height), height, "The height of a thumbnail is at least 1.");
         if (channelCount < 1) throw new ArgumentOutOfRangeException(nameof(channelCount), channelCount, "A thumbnail has at least one channel.");
-        if (!Enum.IsDefined(samplesLayout)) throw new ArgumentOutOfRangeException(nameof(samplesLayout));
+        if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));
         var space = colorSpace ?? (channelCount >= 3 ? XisfColorSpace.Rgb : XisfColorSpace.Gray);
         if (!Enum.IsDefined(space)) throw new ArgumentOutOfRangeException(nameof(colorSpace));
         // Section 11.12: RGB or grayscale, with at most one alpha channel.
@@ -423,7 +421,7 @@ public sealed class XisfThumbnail
         long count = (long)width * height * channelCount;
         if (count != samples.Length)
             throw new ArgumentException($"The geometry holds {count} samples, but {samples.Length} were given.", nameof(samples));
-        return new XisfThumbnail(MemoryMarshal.AsBytes(samples).ToArray(), width, height, channelCount, format, space, samplesLayout, null);
+        return new XisfThumbnail(MemoryMarshal.AsBytes(samples).ToArray(), width, height, channelCount, format, space, layout, null);
     }
 
     /// <summary>A thumbnail built by the reader from the bytes of its block, in the byte order of the machine, which it owns.</summary>

@@ -228,7 +228,7 @@ public static class Seeds
 
     private static XisfImage WithThumbnail16(XisfImage image)
     {
-        image.Thumbnail = XisfThumbnail.Create<ushort>(Samples(4 * 4, i => (ushort)(i * 1000)), 4, 4, 1, samplesLayout: XisfPixelStorage.Normal);
+        image.Thumbnail = XisfThumbnail.Create<ushort>(Samples(4 * 4, i => (ushort)(i * 1000)), 4, 4, 1, layout: XisfPixelStorage.Normal);
         return image;
     }
 

@@ -85,9 +85,11 @@ The asynchronous methods of an image: `ReadPixelsAsync`, `CopyPixelsAsync`, `Rea
 var image = XisfImage.Create<float>(pixels, width: 4144, height: 2822, channelCount: 3);
 image.ColorSpace = XisfColorSpace.Rgb;
 
-// Any number of dimensions, samples in normal (interleaved) order: the image is stored that way too.
+// Any number of dimensions.
 var cube = XisfImage.Create<ushort>(samples, dimensions: [256, 256, 64], channelCount: 1);
-var rgb = XisfImage.Create<byte>(interleaved, dimensions: [640, 480], channelCount: 3, samplesLayout: XisfPixelStorage.Normal);
+
+// Samples in normal (interleaved) order: the image is stored that way too.
+var rgb = XisfImage.Create<byte>(interleaved, dimensions: [640, 480], channelCount: 3, layout: XisfPixelStorage.Normal);
 
 // New samples for an existing image: same geometry, any sample format.
 image.SetPixels<double>(newSamples);

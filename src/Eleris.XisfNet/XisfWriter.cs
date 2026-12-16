@@ -389,11 +389,11 @@ internal static class XisfWriter
         e.SetAttributeValue("sampleFormat", image.SampleFormat.ToString());
         // Section 11.5.1: bounds are required for real floating point images; complex images have no representable range.
         var bounds = image.Bounds ?? (SampleFormats.IsReal(image.SampleFormat) ? new XisfBounds(0, 1) : null);
-        if (bounds is { } b) e.SetAttributeValue("bounds", Number(b.Lower) + ":" + Number(b.Upper));
+        if (bounds is { } b) e.SetAttributeValue("bounds", XisfText.Format(b.Lower) + ":" + XisfText.Format(b.Upper));
         e.SetAttributeValue("colorSpace", SampleFormats.ColorSpaceName(image.ColorSpace));
         if (image.PixelStorage == XisfPixelStorage.Normal) e.SetAttributeValue("pixelStorage", "Normal");
         if (image.ImageType is not null) e.SetAttributeValue("imageType", image.ImageType);
-        if (image.Offset != 0) e.SetAttributeValue("offset", Number(image.Offset));
+        if (image.Offset != 0) e.SetAttributeValue("offset", XisfText.Format(image.Offset));
         if (image.Orientation != XisfImageOrientation.None) e.SetAttributeValue("orientation", SampleFormats.OrientationName(image.Orientation));
         if (image.Id is not null) e.SetAttributeValue("id", image.Id);
         if (image.Uuid is not null) e.SetAttributeValue("uuid", image.Uuid);
@@ -420,8 +420,6 @@ internal static class XisfWriter
         return e;
     }
 
-    private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
-
     /// <summary>The values of the <c>imageType</c> attribute (section 11.5.2).</summary>
     internal static readonly IReadOnlySet<string> ImageTypes = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -446,7 +444,7 @@ internal static class XisfWriter
             throw new InvalidOperationException($"The image offset {image.Offset.ToString(CultureInfo.InvariantCulture)} must be a finite number of at least 0 (section 11.5.2).");
     }
 
-    private static string Shorten(string text) => XisfException.Bounded(text.Length <= 64 ? text : text[..64] + "...");
+    private static string Shorten(string text) => XisfException.Bounded(XisfText.Shorten(text));
 
     /// <summary>
     /// The attributes of a FITS keyword as section 11.6 wants them: the name without padding and in upper case, and the value of
