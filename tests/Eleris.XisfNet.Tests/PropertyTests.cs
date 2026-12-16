@@ -290,12 +290,60 @@ public class PropertyTests
     [Fact]
     public void A_string_that_XML_cannot_hold_is_written_in_a_data_block()
     {
+        // U+0001 is a character of XISF strings (section 8.4.4.3) that XML 1.0 cannot hold.
         var file = new XisfFile();
-        file.Properties.Set("S:Control", "a\u0000b");
+        file.Properties.Set("S:Control", "a\u0001b");
         byte[] bytes = Seeds.Save(file);
         var element = XDocument.Parse(Raw.HeaderOf(bytes)).Root!.Elements().First(e => (string?)e.Attribute("id") == "S:Control");
         Assert.Equal("inline:base64", (string?)element.Attribute("location"));
-        Assert.Equal("a\u0000b", Raw.Read(bytes).Properties.GetValue<string>("S:Control"));
+        Assert.Equal("a\u0001b", Raw.Read(bytes).Properties.GetValue<string>("S:Control"));
+    }
+
+    [Fact]
+    public void A_string_with_U0000_is_refused_at_save_and_read_from_a_file()
+    {
+        // Section 8.4.4.3: U+0000 shall not occur in a string property.
+        var file = new XisfFile();
+        file.Properties.Set("S:Null", "a\u0000b");
+        var error = Assert.Throws<InvalidOperationException>(() => Seeds.Save(file));
+        Assert.Contains("U+0000", error.Message);
+        Assert.Contains("8.4.4.3", error.Message);
+
+        var table = new XisfTable(new XisfTableStructure(new XisfTableField("Name", XisfPropertyType.String)));
+        table.AddRow("\u0000");
+        var withTable = new XisfFile();
+        withTable.Properties.Set(new XisfProperty("T:Table", table));
+        Assert.Contains("U+0000", Assert.Throws<InvalidOperationException>(() => Seeds.Save(withTable)).Message);
+
+        // A file that holds one is read: the value is kept, and must be corrected before the file is saved.
+        string body = "<Property id=\"S:Null\" type=\"String\" location=\"inline:base64\">" + Convert.ToBase64String("a\0b"u8.ToArray()) + "</Property>";
+        var read = Raw.Read(Raw.File(body));
+        Assert.Equal("a\u0000b", read.Properties.GetValue<string>("S:Null"));
+        Assert.Throws<InvalidOperationException>(() => Seeds.Save(read));
+    }
+
+    [Fact]
+    public void A_property_identifier_read_from_a_file_that_breaks_the_rules_is_refused_at_save()
+    {
+        var read = Raw.Read(Raw.File("<Property id=\"1bad id\" type=\"Int32\" value=\"1\"/>"));
+        Assert.Equal(1, read.Properties.GetValue<int>("1bad id"));
+        var error = Assert.Throws<InvalidOperationException>(() => Seeds.Save(read));
+        Assert.Contains("8.4.1", error.Message);
+        read.Properties.Remove("1bad id");
+        Seeds.Save(read);
+    }
+
+    [Fact]
+    public void Two_properties_with_one_identifier_read_from_a_file_are_refused_at_save()
+    {
+        string body = "<Property id=\"A:B\" type=\"Int32\" value=\"1\"/><Property id=\"A:B\" type=\"Int32\" value=\"2\"/>";
+        var read = Raw.Read(Raw.File(body));
+        Assert.Equal(2, read.Properties.Count(p => p.Id == "A:B"));
+        Assert.Contains("8.4.1", Assert.Throws<InvalidOperationException>(() => Seeds.Save(read)).Message);
+        read.Properties.Set("A:B", 3);
+        Assert.Contains("8.4.1", Assert.Throws<InvalidOperationException>(() => Seeds.Save(read)).Message);
+        read.Properties.Remove("A:B");
+        Seeds.Save(read);
     }
 
     [Fact]

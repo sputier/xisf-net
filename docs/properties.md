@@ -26,7 +26,7 @@ properties.Set(new XisfProperty("Processing:Rejected", XisfPropertyType.UInt16, 
 ```
 <!-- /example -->
 
-`GetValue` throws a `KeyNotFoundException` when no property has the identifier, and an `InvalidCastException` when the value cannot be given in the type asked for. A floating point value is never converted to an integer. `Find` returns the `XisfProperty` itself, with its `Type`, `TypeName`, `Value`, `Comment`, `Format` and, when the value was in a data block, its `DataBlock`. A file may hold the same identifier twice: both are kept, and `GetValue`, `TryGetValue` and `Set` act on the first.
+`GetValue` throws a `KeyNotFoundException` when no property has the identifier, and an `InvalidCastException` when the value cannot be given in the type asked for. A floating point value is never converted to an integer. `Find` returns the `XisfProperty` itself, with its `Type`, `TypeName`, `Value`, `Comment`, `Format` and, when the value was in a data block, its `DataBlock`. A file may hold the same identifier twice: both are kept, and `GetValue`, `TryGetValue` and `Set` act on the first. Section 8.4.1 makes an identifier unique for its object, so a save refuses the collection until one of them is removed, and refuses an identifier read from a file that breaks the rule (`InvalidOperationException` naming the section). A string with the character U+0000, which section 8.4.4.3 excludes, is refused the same way.
 
 Identifiers are tokens separated by colons, each a letter or an underscore followed by letters, digits or underscores (`Observation:Object:Name`). A property created by the program must follow the rule (`XisfProperty.IsValidId`); one read from a file is accepted as it is.
 

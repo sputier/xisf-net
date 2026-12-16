@@ -295,6 +295,10 @@ internal static class PropertyCodec
     /// <summary>Builds the element of a property; a value stored in a data block is given to <paramref name="addBlock"/>.</summary>
     public static XElement ToElement(XisfProperty property, Action<XElement, byte[], int> addBlock)
     {
+        // Section 8.4.1: a property read from a file keeps its identifier as written; a save writes only valid ones.
+        if (!XisfProperty.IsValidId(property.Id))
+            throw new InvalidOperationException(XisfException.Bounded(
+                $"The property identifier '{XisfText.Shorten(property.Id)}' is not valid: XISF requires tokens of [_a-zA-Z][_a-zA-Z0-9]* separated by colons (section 8.4.1)."));
         if (property.Type == XisfPropertyType.Table) return TableCodec.ToElement(property, addBlock);
         var element = new XElement(XisfNames.Ns + "Property", new XAttribute("id", property.Id), new XAttribute("type", property.TypeName));
         if (property.Type == XisfPropertyType.Unknown)
@@ -371,22 +375,28 @@ internal static class PropertyCodec
     }
 
     /// <summary>
-    /// Refuses a string with half of a surrogate pair: XISF strings are UTF-8 (section 8.4.4.3), which cannot encode it, and the encoder of
-    /// .NET would replace it with U+FFFD, changing the value without a word.
+    /// Refuses what section 8.4.4.3 excludes from an XISF string: the character U+0000, and half of a surrogate pair, which UTF-8, the
+    /// encoding of XISF strings, cannot encode (the encoder of .NET would replace it with U+FFFD, changing the value without a word).
     /// </summary>
     private static void CheckString(string text, XElement element)
     {
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (!char.IsSurrogate(c)) continue;
-            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            string? problem = null;
+            if (c == '\0') problem = "the character U+0000, which XISF strings exclude";
+            else if (char.IsSurrogate(c))
             {
-                i++;
-                continue;
+                if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                {
+                    i++;
+                    continue;
+                }
+                problem = "half of a surrogate pair, which UTF-8, the encoding of XISF strings, cannot hold";
             }
+            if (problem is null) continue;
             string owner = element.Attribute("id") is { } id ? $"The string property '{XisfText.Shorten(id.Value)}'" : "A string cell of a table";
-            throw new InvalidOperationException($"{owner} holds half of a surrogate pair, which UTF-8, the encoding of XISF strings, cannot hold (section 8.4.4.3).");
+            throw new InvalidOperationException(XisfException.Bounded($"{owner} holds {problem} (section 8.4.4.3)."));
         }
     }
 

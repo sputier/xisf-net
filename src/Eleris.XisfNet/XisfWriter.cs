@@ -300,12 +300,14 @@ internal static class XisfWriter
         {
             if (image.Id is { } imageId && !ids.Add(imageId))
                 throw new InvalidOperationException($"Two images have the id '{Shorten(imageId)}': it must be unique in the unit (section 11.5.2).");
+            CheckUniqueIds(image.Properties, image.Id is { } named ? $"The properties of the image '{XisfText.Shorten(named)}'" : "The properties of an image");
             var request = image.Compression ?? options.Compression;
             // The properties, the thumbnail and the profile of an image follow its compression.
             var element = ImageElement(image, blocks, BlockAdder(request));
             root.Add(element);
             blocks.Add(new Block(element) { Image = image, Request = request });
         }
+        CheckUniqueIds(file.Properties, "The standalone properties");
         foreach (var property in file.Properties)
             root.Add(PropertyCodec.ToElement(property, AddBlock));
         foreach (var unknown in file.UnknownElements)
@@ -315,6 +317,7 @@ internal static class XisfWriter
         }
 
         var metadata = new XElement(XisfNames.Ns + "Metadata");
+        CheckUniqueIds(file.Metadata, "The metadata properties");
         foreach (var property in Metadata(file.Metadata, options))
             metadata.Add(PropertyCodec.ToElement(property, AddBlock));
         root.Add(metadata);
@@ -434,6 +437,19 @@ internal static class XisfWriter
                 $"The image type '{Shorten(type)}' is not one of XISF 1.0 (section 11.5.2): {string.Join(", ", XisfImage.ImageTypes)}.");
         if (!XisfImage.IsValidOffset(image.Offset))
             throw new InvalidOperationException($"The image offset {image.Offset.ToString(CultureInfo.InvariantCulture)} must be a finite number of at least 0 (section 11.5.2).");
+    }
+
+    /// <summary>
+    /// Refuses two properties with one identifier in a collection: section 8.4.1 makes an identifier unique for the object it belongs
+    /// to. A file read can have them (both are kept); a save writes only one of each.
+    /// </summary>
+    private static void CheckUniqueIds(XisfPropertyCollection properties, string owner)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in properties)
+            if (!ids.Add(property.Id))
+                throw new InvalidOperationException(XisfException.Bounded(
+                    $"{owner} hold two properties with the identifier '{XisfText.Shorten(property.Id)}'; it must be unique (section 8.4.1)."));
     }
 
     private static string Shorten(string text) => XisfException.Bounded(XisfText.Shorten(text));
