@@ -312,6 +312,10 @@ internal static class OptionalElements
         }
         if (image.Thumbnail is { } thumbnail)
         {
+            // A thumbnail read from a file keeps its size; a save writes only those that section 11.12 allows.
+            if (thumbnail.Width > XisfThumbnail.MaxSize || thumbnail.Height > XisfThumbnail.MaxSize)
+                throw new InvalidOperationException(
+                    $"The thumbnail is {thumbnail.Width} x {thumbnail.Height} pixels; its width and height should not be greater than {XisfThumbnail.MaxSize} (section 11.12).");
             var e = new XElement(XisfNames.Ns + "Thumbnail",
                 new XAttribute("geometry", $"{XisfText.Format(thumbnail.Width)}:{XisfText.Format(thumbnail.Height)}:{XisfText.Format(thumbnail.ChannelCount)}"),
                 new XAttribute("sampleFormat", thumbnail.SampleFormat.ToString()),

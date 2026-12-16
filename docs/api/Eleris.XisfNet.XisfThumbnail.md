@@ -123,8 +123,8 @@ public static XisfThumbnail Create<T>(ReadOnlySpan<T> samples, int width, int he
 **Parameters**
 
 - `samples` — The samples, `width` times `height` times `channelCount` of them, in the order of `layout`.
-- `width` — The number of columns, at least 1.
-- `height` — The number of rows, at least 1.
+- `width` — The number of columns, from 1 to 1024 (section 11.12).
+- `height` — The number of rows, from 1 to 1024 (section 11.12).
 - `channelCount` — The number of channels, at least 1.
 - `colorSpace` — The color space; by default RGB for 3 channels or more, and gray for fewer.
 - `layout` — The order of the samples, which becomes the [`XisfThumbnail.PixelStorage`](#eleris-xisfnet-xisfthumbnail-pixelstorage) of the thumbnail.

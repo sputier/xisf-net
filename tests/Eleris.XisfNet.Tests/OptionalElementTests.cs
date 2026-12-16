@@ -645,6 +645,22 @@ public class OptionalElementTests
         Assert.Throws<InvalidOperationException>(() => XisfThumbnail.Create<byte>([1], 1, 1).ReadPixels<ushort>());
     }
 
+    [Fact]
+    public void A_thumbnail_larger_than_1024_pixels_is_read_but_not_created_or_saved()
+    {
+        // Section 11.12: "Its width and height should not be greater than 1024 pixels."
+        Assert.Equal(1024, XisfThumbnail.Create<byte>(new byte[1024], 1024, 1).Width);
+        Assert.Throws<ArgumentOutOfRangeException>(() => XisfThumbnail.Create<byte>(new byte[1025], 1025, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => XisfThumbnail.Create<byte>(new byte[1025], 1, 1025));
+
+        using var file = ReadWith($"<Thumbnail geometry=\"1025:1:1\" sampleFormat=\"UInt8\" location=\"inline:base64\">{Convert.ToBase64String(new byte[1025])}</Thumbnail>");
+        Assert.Equal(1025, file.Images[0].Thumbnail!.Width);
+        var error = Assert.Throws<InvalidOperationException>(() => Seeds.Save(file));
+        Assert.Contains("11.12", error.Message);
+        file.Images[0].Thumbnail = null;
+        Seeds.Save(file);
+    }
+
     // ---- All together ----
 
     [Fact]

@@ -112,7 +112,7 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 - `DisplayFunction`: four values per parameter, in the order red (or gray), green, blue, lightness.
 - `ColorFilterArray`: the letters `0`, `R`, `G`, `B`, `W`, `C`, `M`, `Y`, row by row. The library cannot know whether an image is mosaiced: setting a color filter array on an image that is not is up to the program (section 11.10).
 - `Resolution`: `unit` is `inch` (the default) or `cm`.
-- `Thumbnail`: two dimensions, `UInt8` or `UInt16`, gray or RGB with at most one alpha channel, no `bounds` (section 11.12). The size limit of 1024 pixels, a recommendation, is not enforced.
+- `Thumbnail`: two dimensions, `UInt8` or `UInt16`, gray or RGB with at most one alpha channel, no `bounds` (section 11.12). Its width and height are at most 1024 pixels, as section 11.12 recommends: `XisfThumbnail.Create` refuses more, and a save refuses a larger thumbnail read from a file.
 - `Reference`: resolved on read, wherever it appears; a reference to a reference, which section 11.13 does not allow, is followed. A save writes each referenced element in full in place of its references.
 - These elements are typed on images. At the root of the header, they are read through the references that point to them, and kept as unknown elements.
 
