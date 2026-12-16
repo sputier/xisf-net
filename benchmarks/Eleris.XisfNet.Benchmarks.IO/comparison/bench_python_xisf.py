@@ -50,20 +50,20 @@ def main():
     print("| Operation | Time (ms) | Peak traced (MB) |")
     print("|---|---:|---:|")
     for set_name in ("Mono16", "Rgb32"):
-        for codec in ("None", "Zlib", "Lz4Sh", "ZstdSh"):
+        for codec in ("None", "Zlib", "ZstdSh"):
             for checksum in ("nosum", "sha1"):
                 path = os.path.join(data, f"{set_name}-{codec}-{checksum}.xisf")
                 if not os.path.exists(path):
                     continue
                 measure(f"open-pixels:{set_name}:{codec}:{checksum}", lambda: XISF(path).read_image(0, data_format="channels_first"))
         pixels = read_pixels(os.path.join(data, f"{set_name}-None-nosum.xisf"))
-        for codec, args in (("None", {}), ("Zlib", {"codec": "zlib"}), ("Lz4Sh", {"codec": "lz4", "shuffle": True}),
-                            ("ZstdSh", {"codec": "zstd", "shuffle": True})):
-            for checksum in ("nosum", "sha1"):
-                measure(f"save:{set_name}:{codec}:{checksum}",
-                        lambda: XISF.write(out, pixels, pixel_storage="planar", checksum="sha-1" if checksum == "sha1" else None, **args))
+        # Uncompressed only, as the .NET write benchmarks: a compressed save is the time of the codec.
+        for checksum in ("nosum", "sha1"):
+            measure(f"save:{set_name}:None:{checksum}",
+                    lambda: XISF.write(out, pixels, pixel_storage="planar", checksum="sha-1" if checksum == "sha1" else None))
     if real:
         measure("real-open", lambda: XISF(real).get_images_metadata())
+        measure("real-read", lambda: [read_pixels(real, i) for i in range(3)])
         measure("real-open-pixels", lambda: [XISF(real).read_image(i, data_format="channels_first") for i in range(3)])
     if os.path.exists(out):
         os.remove(out)
