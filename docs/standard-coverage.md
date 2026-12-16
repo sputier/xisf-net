@@ -100,6 +100,5 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 
 ## Not supported
 
-
 - The color space transformations of Annex B, the display function algorithm of sections 8.5.6 and 8.5.7, the evaluation of astrometric solutions (section 11.5.3.7: the equations of its projections and splines are given as images in the specification, and the library does not check that the layers of a solution are complete) and the interpretation of ICC profiles: the library stores these objects; applying them is left to the program.
 - Property format specifiers (section 8.4.3) are kept, not applied.
