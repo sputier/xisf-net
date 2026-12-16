@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Eleris.XisfNet.Compression;
 
@@ -61,7 +63,12 @@ internal ref struct BackwardBitReader
     /// <summary>Eight bytes from <paramref name="index"/>, little-endian, the bytes past the end of the stream being zero.</summary>
     private readonly ulong Load(int index)
     {
-        if (index <= _data.Length - 8) return BinaryPrimitives.ReadUInt64LittleEndian(_data[index..]);
+        // 0 <= index and index + 8 <= length (signed comparisons: a stream shorter than 8 bytes never takes this path).
+        if (index >= 0 && index <= _data.Length - 8)
+        {
+            ulong word = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref MemoryMarshal.GetReference(_data), index));
+            return BitConverter.IsLittleEndian ? word : BinaryPrimitives.ReverseEndianness(word);
+        }
         ulong value = 0;
         for (int i = _data.Length - 1; i >= index; i--) value = (value << 8) | _data[i];
         return value;

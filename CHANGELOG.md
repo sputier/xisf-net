@@ -38,6 +38,12 @@
   1.1 and Exclusive XML Canonicalization implemented in the library, SHA-1/256/384/512 digests, RSA, ECDSA and DSA, and reports valid,
   untrusted, invalid or cannot verify with a reason; trust in the key is decided by the caller (a key, or a trust validator);
   `XisfReadOptions.RequireValidSignature`; `XisfWriteOptions.Signing` signs a file on save with RSA or ECDSA, with checksums on every block.
+- Faster codecs, measured (#27): a BenchmarkDotNet project (`benchmarks/`) with native references (liblz4, libzstd, zlib); byte
+  shuffling vectorised for 2, 4 and 8-byte items; wild copies in the LZ4 and Zstandard decoders and four interleaved Huffman streams;
+  the Zstandard encoder uses the strategies of libzstd per level (fast, double fast, lazy hash chains with cache-sized tables), with
+  the ratios of libzstd; the LZ4 fast encoder no longer skips the matches of shuffled image data (ratio 0.996 to 1.38 on a Float32
+  master light). A Zstandard frame no longer writes past its declared size; a frame that holds more than it declares reports that.
+  Results and method in `docs/performance.md`.
   An enveloped `Signature` child of the root is no longer kept in `UnknownElements` nor written back: it signs the header read only.
 - Conformance with the XISF 1.0 specification, revision 2, checked section by section (new page `docs/standard-coverage.md`).
   Distributed units: a header file (`.xish`) is the XML header alone; the index id of `path(...)`/`url(...)` is written `0x` and 16

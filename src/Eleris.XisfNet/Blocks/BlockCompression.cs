@@ -130,7 +130,9 @@ internal sealed class BlockCompression
             if (compressed != uncompressed && uncompressed > codec.MaxDecompressedSize(compressed))
                 throw new XisfCompressionException($"{context}: {compressed} bytes of {Codec} data cannot decompress to the {uncompressed} bytes announced.");
         // The sizes fit in an int: they add up to UncompressedSize, at most Array.MaxLength, and the compressed ones to stored.Length.
-        var output = new byte[UncompressedSize];
+        // Not cleared: every codec fills its destination exactly or throws (an incomplete block is an error), and a sub-block stored
+        // as it is is copied over its whole length, so every byte is written before the array is returned.
+        var output = GC.AllocateUninitializedArray<byte>((int)UncompressedSize);
         if (Subblocks is null)
         {
             // A block without sub-blocks is one sub-block (section 10.6.1): stored as it is when its two lengths are equal.
@@ -152,7 +154,7 @@ internal sealed class BlockCompression
         }
         if (!Shuffled || ItemSize == 1) return output;
         // The shuffling is applied to the whole block before it is divided into sub-blocks.
-        var unshuffled = new byte[output.Length];
+        var unshuffled = GC.AllocateUninitializedArray<byte>(output.Length);   // Unshuffle writes every byte
         ByteShuffling.Unshuffle(output, unshuffled, ItemSize);
         return unshuffled;
     }
@@ -206,7 +208,7 @@ internal sealed class BlockCompression
         byte[] input = data;
         if (shuffle)
         {
-            input = new byte[data.Length];
+            input = GC.AllocateUninitializedArray<byte>(data.Length);   // Shuffle writes every byte
             ByteShuffling.Shuffle(data, input, itemSize);
         }
         ArgumentOutOfRangeException.ThrowIfLessThan(maxSubblockSize, 1);

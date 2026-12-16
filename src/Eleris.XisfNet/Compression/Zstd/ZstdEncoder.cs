@@ -4,11 +4,11 @@ namespace Eleris.XisfNet.Compression;
 
 /// <summary>
 /// Compresses data to a single Zstandard frame (RFC 8878) that any conformant decoder reads: the frame header gives the content
-/// size, blocks are compressed with matches found in hash chains, sequences coded with FSE (predefined or custom tables) and
+/// size, blocks are compressed with matches found in hash tables (fast levels) or hash chains, sequences coded with FSE (predefined or custom tables) and
 /// literals with Huffman codes when that is smaller; a block that does not shrink is stored raw (or RLE when it is one byte repeated).
 /// </summary>
 /// <remarks>
-/// Levels go from <see cref="MinLevel"/> (fastest) to <see cref="MaxLevel"/> (smallest output); they set the window, the depth of the
+/// Levels go from <see cref="MinLevel"/> (fastest) to <see cref="MaxLevel"/> (smallest output); they set the window, the strategy and the depth of the
 /// match search, lazy matching and the use of custom FSE tables. No dictionary is used.
 /// </remarks>
 internal static class ZstdEncoder
@@ -26,25 +26,24 @@ internal static class ZstdEncoder
     private const int BlockHeaderSize = 3;
 
     /// <param name="WindowLog">The window is <c>1 &lt;&lt; WindowLog</c> bytes; smaller inputs are written as a single segment.</param>
-    /// <param name="HashLog">The number of bits of the match finder hash.</param>
-    /// <param name="SearchDepth">The number of chain candidates tried per position.</param>
-    /// <param name="LazyDepth">How many positions ahead are tried for a better match.</param>
+    /// <param name="Matches">How the match finder searches, and the sizes of its tables.</param>
     /// <param name="CustomTables">Whether sequences may use FSE tables fitted to the block (otherwise predefined or RLE only).</param>
-    private readonly record struct LevelParameters(int WindowLog, int HashLog, int SearchDepth, int LazyDepth, bool CustomTables);
+    private readonly record struct LevelParameters(int WindowLog, ZstdMatchParameters Matches, bool CustomTables);
 
+    // The strategies of libzstd for each level (lib/compress/clevels.h), with smaller tables at the higher levels: tables that stay in
+    // the processor caches make the search several times faster, for less than 1 % of compression.
     private static readonly LevelParameters[] Levels =
     [
-        new(19, 15, 1, 0, false),
-        new(20, 16, 2, 0, true),
-        new(20, 17, 4, 1, true),
-        new(21, 17, 8, 1, true),
-        new(21, 18, 16, 1, true),
-        new(22, 18, 32, 2, true),
-        new(22, 19, 64, 2, true),
-        new(23, 20, 128, 2, true),
-        new(23, 20, 256, 2, true),
+        new(19, new(ZstdStrategy.Fast, HashLog: 13, ChainLog: 12, SearchDepth: 1, HashLength: 6, LazyDepth: 0), false),
+        new(20, new(ZstdStrategy.Fast, HashLog: 16, ChainLog: 15, SearchDepth: 1, HashLength: 4, LazyDepth: 0), true),
+        new(21, new(ZstdStrategy.DoubleFast, HashLog: 17, ChainLog: 16, SearchDepth: 1, HashLength: 5, LazyDepth: 0), true),
+        new(21, new(ZstdStrategy.DoubleFast, HashLog: 18, ChainLog: 17, SearchDepth: 1, HashLength: 5, LazyDepth: 0), true),
+        new(21, new(ZstdStrategy.Lazy, HashLog: 17, ChainLog: 17, SearchDepth: 8, HashLength: 5, LazyDepth: 0), true),
+        new(21, new(ZstdStrategy.Lazy, HashLog: 17, ChainLog: 17, SearchDepth: 8, HashLength: 5, LazyDepth: 1), true),
+        new(21, new(ZstdStrategy.Lazy, HashLog: 17, ChainLog: 17, SearchDepth: 16, HashLength: 5, LazyDepth: 1), true),
+        new(21, new(ZstdStrategy.Lazy, HashLog: 17, ChainLog: 17, SearchDepth: 16, HashLength: 5, LazyDepth: 2), true),
+        new(22, new(ZstdStrategy.Lazy, HashLog: 18, ChainLog: 18, SearchDepth: 32, HashLength: 5, LazyDepth: 2), true),
     ];
-
     private static readonly FseEncodingTable PredefinedLiteralsLength =
         FseEncodingTable.Build(ZstdTables.PredefinedLiteralsLength, ZstdTables.PredefinedLiteralsLengthLog);
     private static readonly FseEncodingTable PredefinedMatchLength =
@@ -70,7 +69,8 @@ internal static class ZstdEncoder
     /// <param name="checksum">Whether to end the frame with a content checksum.</param>
     public static byte[] Compress(ReadOnlySpan<byte> source, int level = DefaultLevel, bool checksum = false)
     {
-        var buffer = new byte[GetMaxCompressedLength(source.Length)];
+        // Not cleared: only the part the encoder writes is copied out.
+        var buffer = GC.AllocateUninitializedArray<byte>(GetMaxCompressedLength(source.Length));
         int size = Compress(source, buffer, level, checksum);
         return buffer.AsSpan(0, size).ToArray();
     }
@@ -185,9 +185,7 @@ internal static class ZstdEncoder
         /// <summary>Buffers sized for the largest block of the input, so that small inputs stay cheap.</summary>
         public BlockCompressor(int inputLength, int windowSize, LevelParameters parameters)
         {
-            // A hash much larger than the input only costs memory: keep it a little above the number of positions.
-            int hashLog = Math.Clamp(System.Numerics.BitOperations.Log2((uint)inputLength) + 2, 10, parameters.HashLog);
-            _finder = new ZstdMatchFinder(inputLength, windowSize, hashLog, parameters.SearchDepth, parameters.LazyDepth);
+            _finder = new ZstdMatchFinder(inputLength, windowSize, parameters.Matches);
             _customTables = parameters.CustomTables;
             int maxBlock = Math.Min(inputLength, ZstdTables.MaxBlockSize);
             int maxSequences = maxBlock / ZstdMatchFinder.MinMatch + 1;

@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Eleris.XisfNet.Compression;
 
@@ -27,12 +29,14 @@ internal static class XxHash64
             ulong v2 = seed + Prime2;
             ulong v3 = seed;
             ulong v4 = seed - Prime1;
+            // i + 32 <= length in the loop: the four reads are inside the data, without the checks of slicing.
+            ref byte start = ref MemoryMarshal.GetReference(data);
             for (; i <= length - 32; i += 32)
             {
-                v1 = Round(v1, BinaryPrimitives.ReadUInt64LittleEndian(data[i..]));
-                v2 = Round(v2, BinaryPrimitives.ReadUInt64LittleEndian(data[(i + 8)..]));
-                v3 = Round(v3, BinaryPrimitives.ReadUInt64LittleEndian(data[(i + 16)..]));
-                v4 = Round(v4, BinaryPrimitives.ReadUInt64LittleEndian(data[(i + 24)..]));
+                v1 = Round(v1, ReadUInt64(ref start, i));
+                v2 = Round(v2, ReadUInt64(ref start, i + 8));
+                v3 = Round(v3, ReadUInt64(ref start, i + 16));
+                v4 = Round(v4, ReadUInt64(ref start, i + 24));
             }
 
             h = BitOperations.RotateLeft(v1, 1) + BitOperations.RotateLeft(v2, 7) + BitOperations.RotateLeft(v3, 12)
@@ -73,6 +77,13 @@ internal static class XxHash64
         h *= Prime3;
         h ^= h >> 32;
         return h;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong ReadUInt64(ref byte start, int index)
+    {
+        ulong value = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref start, index));
+        return BitConverter.IsLittleEndian ? value : BinaryPrimitives.ReverseEndianness(value);
     }
 
     private static ulong Round(ulong accumulator, ulong input)

@@ -106,7 +106,9 @@ public class ZstdEncoderTests
             rle.AddRange(first.AsSpan(rng.Next(100_000), 30 + rng.Next(30)).ToArray());
         }
 
-        ZstdDecoder.Decompress(ZstdEncoder.Compress(rle.ToArray()), new byte[rle.Count], statistics);
+        // At a level that hashes every position (the fast levels skip through the random first block, so some excerpts are not
+        // found from their first byte).
+        ZstdDecoder.Decompress(ZstdEncoder.Compress(rle.ToArray(), ZstdEncoder.MaxLevel), new byte[rle.Count], statistics);
 
         // No sequences, and direct Huffman weights: every 4-byte string of the symbols 0 to 3 once (a de Bruijn sequence), so no
         // match, and four symbols whose weights are smaller written as they are than compressed.
