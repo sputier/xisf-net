@@ -85,6 +85,7 @@ public readonly record struct Variant(bool Async, bool FromPath, bool ForwardOnl
         WithResolver: random.Next(3) == 0,
         AllowOtherDirectory: random.Next(5) == 0,
         Distributed: random.Next(4) == 0,
+        // Non-short-circuit: the random sequence must not change with the environment variable.
         DefaultLimits: random.Next(10) == 0 | Harness.UntrustedRun,
         // A damaged block with a checksum is refused before it is decoded: without the check, the decoders see the damage.
         NoChecksums: random.Next(2) == 0);
@@ -133,7 +134,7 @@ public sealed class Harness : IDisposable
     /// The budget of an input read with the untrusted set: about twenty reads of the three blocks of 256 MiB that one read may hold, a
     /// block read at a time and each result also copied.
     /// </summary>
-    public const long UntrustedBudget = 16L << 30;
+    public const long UntrustedBudget = 2L << 30;
 
     public const string CanaryName = "fuzz-canary.xisb";
 

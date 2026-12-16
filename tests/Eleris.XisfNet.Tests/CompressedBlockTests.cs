@@ -270,7 +270,7 @@ public class CompressedBlockTests
     }
 
     private static byte[] Decompress((byte[] Data, BlockCompression Compression) block) =>
-        BlockCompression.Parse(block.Compression.Format(), block.Compression.FormatSubblocks(), "test", new XisfReadOptions()).Decompress(block.Data, "test");
+        BlockCompression.Parse(block.Compression.Format(), block.Compression.FormatSubblocks(), "test", new XisfReadOptions()).Decompress(block.Data, "test", XisfReadOptions.Default);
 
     [Theory]
     [InlineData("zlib", false, 1)]
@@ -343,7 +343,7 @@ public class CompressedBlockTests
         byte[] stored = pieces.SelectMany(p => p).ToArray();
         string subblocks = string.Join(':', pieces.Zip(cuts, (p, u) => $"{p.Length},{u}"));
         var parsed = BlockCompression.Parse($"{codec}+sh:1003:4", subblocks, "test", new XisfReadOptions());
-        Assert.Equal(data, parsed.Decompress(stored, "test"));
+        Assert.Equal(data, parsed.Decompress(stored, "test", XisfReadOptions.Default));
     }
 
     [Theory]
@@ -358,7 +358,7 @@ public class CompressedBlockTests
         byte[] first = c.Compress(new byte[200], c.DefaultLevel);
         byte[] stored = [.. first, .. raw];
         var parsed = BlockCompression.Parse($"{codec}:264", $"{first.Length},200:64,64", "test", new XisfReadOptions());
-        Assert.Equal([.. new byte[200], .. raw], parsed.Decompress(stored, "test"));
+        Assert.Equal([.. new byte[200], .. raw], parsed.Decompress(stored, "test", XisfReadOptions.Default));
     }
 
     [Fact]
@@ -504,7 +504,7 @@ public class CompressedBlockTests
             IBlockCodec codec = BlockCodecs.Find(name)!;
             byte[] compressed = codec.Compress(zeros, codec.MaxLevel);
             Assert.True(codec.MaxDecompressedSize(compressed.Length) >= zeros.Length, name);
-            Assert.Equal(zeros, BlockCompression.Parse($"{name}:{zeros.Length}", null, "t", new XisfReadOptions()).Decompress(compressed, "t"));
+            Assert.Equal(zeros, BlockCompression.Parse($"{name}:{zeros.Length}", null, "t", new XisfReadOptions()).Decompress(compressed, "t", XisfReadOptions.Default));
         }
         // lz4: about 255 to 1; zstd: 4 bytes of a run-length block stand for 128 KiB.
         Assert.Equal(255_000, BlockCodecs.Find("lz4")!.MaxDecompressedSize(1000));

@@ -51,7 +51,7 @@ using var file = XisfFile.Open(path, XisfReadOptions.Untrusted);
 
 The memory that a file can make a read take with `Untrusted`:
 
-- A block takes at most `max(16 MiB, 1000 times its stored size)` once decompressed, and never more than 256 MiB. The 16 MiB floor is also why a file of a few kilobytes cannot make one block take more than 16 MiB, and a 21 KB file no more than about 21 MiB (a block is read in at most three copies: the stored bytes, the decompressed ones, and the unshuffled ones).
+- A compressed block takes at most `max(16 MiB, 1000 times its stored size)` once decompressed, and never more than 256 MiB. The 16 MiB floor is also why a file of a few kilobytes cannot make one block take more than 16 MiB, and a 21 KB file no more than about 21 MiB per copy. A block exists in up to three copies while it is read (the stored bytes, the decompressed ones, and, for a shuffled block, the unshuffled ones), so allow about three times these figures for the peak.
 - The blocks that `Read` loads together take at most 512 MiB, counted by their decompressed size, whatever the number of blocks.
 - A read of the pixels of a file opened with `Open` returns one block at a time, so it takes the above, once.
 - With the defaults, the same 21 KB file made the reads of one input allocate 4.7 GB in all and take 14 s. Measured with the fuzzer on `Untrusted` (below), the worst input of about 270 000 allocated 154 MiB in all its reads and took 0.9 s.

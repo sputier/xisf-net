@@ -67,17 +67,17 @@ public sealed record XisfReadOptions(
     /// The largest ratio between the decompressed size of a compressed block and its compressed size, so that a few bytes cannot make the
     /// reader allocate a lot: a block whose decompressed size exceeds this many times its stored size (all its sub-blocks together)
     /// is refused with an <see cref="XisfLimitExceededException"/> before anything is allocated for it. A block that decompresses to
-    /// <see cref="MinRatioCheckedSize"/> bytes or less is never refused by this limit, whatever its ratio. Valid data refused by it
+    /// 16 MiB or less is never refused by this limit, whatever its ratio. Valid data refused by it
     /// is data more compressible than the ratio: an image of a single value compresses with Zstandard by more than 10 000 times, and
     /// with zlib or LZ4 by about 1000 and 255 times at most. Zero, the default, disables the cap; <see cref="Untrusted"/> sets 1000.
     /// </summary>
     public long MaxDecompressionRatio { get; init; }
 
     /// <summary>
-    /// The decompressed size, 16 MiB, up to which <see cref="MaxDecompressionRatio"/> does not refuse a block: the memory it can take is
+    /// The decompressed size, 16 MiB (not configurable), up to which <see cref="MaxDecompressionRatio"/> does not refuse a block: the memory it can take is
     /// small, and the constant calibration images that are the likeliest to exceed the ratio are mostly that small.
     /// </summary>
-    public const long MinRatioCheckedSize = 16L * 1024 * 1024;
+    internal const long RatioFloor = 16L * 1024 * 1024;
 
     /// <summary>
     /// Fetches the resources of the <c>url(...)</c> locations of a distributed unit. The library never accesses a network or a URL by

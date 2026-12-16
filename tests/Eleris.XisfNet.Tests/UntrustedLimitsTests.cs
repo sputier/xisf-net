@@ -104,7 +104,7 @@ public class UntrustedLimitsTests
     [Fact]
     public void A_block_up_to_16_MiB_is_never_refused_by_the_ratio()
     {
-        long size = XisfReadOptions.MinRatioCheckedSize;
+        long size = (16L << 20);
         var limit = XisfReadOptions.Default with { MaxDecompressionRatio = 2 };
         Assert.Throws<XisfCompressionException>(() =>
             Raw.Read(ImageFile($"zlib:{size}", "", new byte[20_000], size), limit).Images[0].ReadPixels<byte>());
@@ -195,6 +195,18 @@ public class UntrustedLimitsTests
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal("MaxTotalDecodedBytes", e.LimitName);
         // The total limit (512 MiB), the block being read and its copy: not the 640 MiB announced, and not more than a few blocks over.
-        Assert.True(allocated < 512L * 1024 * 1024 + 4 * XisfReadOptions.MinRatioCheckedSize + (64 << 20), $"{allocated >> 20} MiB allocated");
+        Assert.True(allocated < 512L * 1024 * 1024 + 4 * (16L << 20) + (64 << 20), $"{allocated >> 20} MiB allocated");
+    }
+
+    [Fact]
+    public async Task The_ratio_refuses_a_bomb_in_every_read_of_the_pixels()
+    {
+        byte[] bomb = ImageFile("zlib:41000000", "", new byte[40_000], 41_000_000);
+        using var open = XisfFile.Open(new MemoryStream(bomb), XisfReadOptions.Untrusted);
+        var image = open.Images[0];
+        Assert.Equal("MaxDecompressionRatio", (await Assert.ThrowsAsync<XisfLimitExceededException>(async () => await image.ReadPixelsAsync<byte>())).LimitName);
+        Assert.Equal("MaxDecompressionRatio", (await Assert.ThrowsAsync<XisfLimitExceededException>(async () => await image.ReadChannelAsync<byte>(0))).LimitName);
+        Assert.Throws<XisfLimitExceededException>(() => image.ReadChannel<byte>(0));
+        Assert.Throws<XisfLimitExceededException>(() => image.ReadRows<byte>(0, 0, 1));
     }
 }

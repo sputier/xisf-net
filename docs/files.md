@@ -164,7 +164,7 @@ var wider = XisfReadOptions.Untrusted with { MaxPixelCount = 500_000_000, MaxBlo
 | `MaxExternalResources` | 16 | 256 |
 | `MaxDecompressionRatio` | 1000 | 0 (no cap) |
 
-The checksums are verified, as by default. The defaults themselves do not change. An image fits when it has at most 128 Mi samples (pixels times channels) and its pixels take at most 256 MiB: a monochrome image of 61 megapixels with 16 bits per sample (8 000 by 7 600 pixels), or a 4 096 by 4 096 colour image of 32-bit floats. A larger image is refused with an `XisfLimitExceededException`: raise `MaxPixelCount` and `MaxBlockSize` together, as above. What a file can still make a read allocate is bounded by the figures of [Reliability and limits](reliability.md#memory-and-time).
+The checksums are verified, as by default. The defaults themselves do not change. An image fits when it has at most 128 Mi samples (pixels times channels) and its pixels take at most 256 MiB when they are compressed or loaded by `Read` (an uncompressed image read by `Open` is bound by the size of the file and `MaxPixelCount`): a monochrome image of 61 megapixels with 16 bits per sample (8 000 by 7 600 pixels), or a 4 096 by 4 096 colour image of 32-bit floats. A larger image is refused with an `XisfLimitExceededException`: raise `MaxPixelCount` and `MaxBlockSize` together, as above. What a file can still make a read allocate is bounded by the figures of [Reliability and limits](reliability.md#memory-and-time).
 
 `MaxDecompressionRatio` bounds how many times larger than its stored bytes a compressed block may decompress. It is what ties the memory a block takes to the size of the file: without it, a block of 20 KB can announce 2 GB. What it refuses, exactly:
 
