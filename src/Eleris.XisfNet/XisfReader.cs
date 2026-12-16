@@ -31,6 +31,8 @@ internal static class XisfReader
     public static XisfFile Read(ByteSource source, string? headerDirectory, XisfReadOptions options, CancellationToken cancellationToken)
     {
         var task = ReadCore(source, headerDirectory, options, sync: true, cancellationToken);
+        // With sync, ReadCore never awaits anything incomplete: the task is done when it returns.
+        System.Diagnostics.Debug.Assert(task.IsCompleted);
         return task.IsCompleted ? task.Result : task.AsTask().GetAwaiter().GetResult();
     }
 
