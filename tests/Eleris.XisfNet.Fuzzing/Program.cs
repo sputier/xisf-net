@@ -251,7 +251,14 @@ internal static class Campaign
             {
                 int seed = firstSeed + w;
                 var process = processes[w];
-                if (process is { HasExited: false }) continue;
+                if (process is { HasExited: false })
+                {
+                    // A bug that holds gigabytes must stop its worker, not exhaust the machine (a GC heap limit would slow the workers
+                    // tenfold): the worker is killed, and the input recorded as a crash.
+                    process.Refresh();
+                    if (process.WorkingSet64 > MaxWorkingSet) process.Kill();
+                    continue;
+                }
                 if (process is not null)
                 {
                     Finish(process);
@@ -289,7 +296,7 @@ internal static class Campaign
                 processes[w] = Start(output, corpus, seed, starts[w], minutes);
             }
             if (processes.All(p => p is null) && (timeUp || starts.All(s => s < 0))) break;
-            Thread.Sleep(2000);
+            Thread.Sleep(500);
             if (DateTime.UtcNow - lastStatus > TimeSpan.FromMinutes(1))
             {
                 lastStatus = DateTime.UtcNow;
@@ -312,8 +319,6 @@ internal static class Campaign
                      "--start", start.ToString(CultureInfo.InvariantCulture), "--minutes", minutes.ToString("R", CultureInfo.InvariantCulture),
                      "--parent", Environment.ProcessId.ToString(CultureInfo.InvariantCulture) })
             info.ArgumentList.Add(a);
-        // A bug that asks for huge arrays must fail in its worker, not exhaust the machine.
-        info.Environment["DOTNET_GCHeapHardLimit"] = "0xC0000000";
         var process = Process.Start(info)!;
         string stdout = Path.Combine(output, "work", seed.ToString(CultureInfo.InvariantCulture), "stdout.txt");
         string stderr = Path.Combine(output, "work", seed.ToString(CultureInfo.InvariantCulture), "stderr.txt");
@@ -327,6 +332,8 @@ internal static class Campaign
         process.BeginErrorReadLine();
         return process;
     }
+
+    private const long MaxWorkingSet = 4L << 30;
 
     /// <summary>The log files of each worker, closed once it has exited and its output is read through.</summary>
     private static readonly Dictionary<Process, (StreamWriter Out, StreamWriter Error)> Writers = [];
