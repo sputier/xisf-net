@@ -2,18 +2,21 @@ namespace Eleris.XisfNet;
 
 /// <summary>
 /// Options of <see cref="XisfFile.Open(string, XisfReadOptions?, CancellationToken)"/>, <see cref="XisfFile.Read(string, XisfReadOptions?, CancellationToken)"/> and their
-/// overloads. The limits protect a program that reads files it does not control: every size announced by a file is checked against them
-/// before anything is allocated for it. Set them with an object initializer, or derive them from <see cref="Default"/> or
-/// <see cref="Untrusted"/> with a <c>with</c> expression. They are checked when they are passed to a method: a value out of its range
-/// throws an <see cref="ArgumentException"/> named <c>options</c>.
+/// overloads. The limits protect a program from the files it reads: every size announced by a file is checked against them before
+/// anything is allocated for it. The defaults are safe without options: the sizes of blocks and images are large, so that the masters
+/// of PixInsight open (an uncompressed block is bound by the size of the file anyway), while what a few bytes can make the reader
+/// allocate is capped: the decompression ratio of a compressed block, and the header (its size, depth, references, tables, block index
+/// and external files). <see cref="Untrusted"/> also bounds the sizes, for files you do not control. Set the options with an object
+/// initializer, or derive them from <see cref="Default"/> or <see cref="Untrusted"/> with a <c>with</c> expression. They are checked
+/// when they are passed to a method: a value out of its range throws an <see cref="ArgumentException"/> named <c>options</c>.
 /// </summary>
 public sealed record XisfReadOptions
 {
     /// <summary>
-    /// The largest XML header, in bytes. The default is 16 MiB; the header of a PixInsight file with a long processing history is about
+    /// The largest XML header, in bytes. The default is 4 MiB; the header of a PixInsight file with a long processing history is about
     /// 1 MiB.
     /// </summary>
-    public int MaxHeaderSize { get; init; } = 16 * 1024 * 1024;
+    public int MaxHeaderSize { get; init; } = 4 * 1024 * 1024;
 
     /// <summary>
     /// The largest data block that is held in memory at once, in bytes: an inline or embedded block, a compressed block, the uncompressed
@@ -51,16 +54,21 @@ public sealed record XisfReadOptions
 
     /// <summary>
     /// The deepest nesting of elements accepted in the XML header, refused as soon as the parser reaches it. XISF headers use 4 or 5
-    /// levels; the default is 256.
+    /// levels; the default is 32.
     /// </summary>
-    public int MaxXmlDepth { get; init; } = 256;
+    public int MaxXmlDepth { get; init; } = 32;
 
-    /// <summary>The default options.</summary>
+    /// <summary>
+    /// The default options. The sizes are as large as .NET allows (2 GB per block, 4 GiB for the blocks of a file), the header is bounded
+    /// (4 MiB, 32 levels, 4 Mi characters added by references, 256 Ki table cells, 4096 block index elements, 16 external files) and a
+    /// compressed block of more than 16 MiB may not decompress to more than 1000 times its stored size. A limit exceeded throws an
+    /// <see cref="XisfLimitExceededException"/> that names it; raise it with <c>XisfReadOptions.Default with { MaxXmlDepth = 64 }</c>.
+    /// </summary>
     public static XisfReadOptions Default { get; } = new();
 
     /// <summary>
-    /// Limits for files that you do not control. Every limit is far below the default and bounds the memory and the time of a read by
-    /// a figure that does not depend on what the file announces: at most 256 MiB for a block, 512 MiB for the blocks of a file
+    /// Limits for files that you do not control. The sizes are far below the default too, and every limit bounds the memory and the time
+    /// of a read by a figure that does not depend on what the file announces: at most 256 MiB for a block, 512 MiB for the blocks of a file
     /// together, and, through <see cref="MaxDecompressionRatio"/>, a block that decompresses to more than 16 MiB must not exceed 1000
     /// times its compressed size. The values are 4 MiB for <see cref="MaxHeaderSize"/>, 32 for <see cref="MaxXmlDepth"/>, 256 MiB for
     /// <see cref="MaxBlockSize"/> and <see cref="MaxInputBytes"/>, 128 Mi samples for <see cref="MaxPixelCount"/> (a monochrome
@@ -93,9 +101,10 @@ public sealed record XisfReadOptions
     /// is refused with an <see cref="XisfLimitExceededException"/> before anything is allocated for it. A block that decompresses to
     /// 16 MiB or less is never refused by this limit, whatever its ratio. Valid data refused by it
     /// is data more compressible than the ratio: an image of a single value compresses with Zstandard by more than 10 000 times, and
-    /// with zlib or LZ4 by about 1000 and 255 times at most. Zero, the default, disables the cap; <see cref="Untrusted"/> sets 1000.
+    /// with zlib or LZ4 by about 1000 and 255 times at most. The default is 1000; zero disables the cap, to read a nearly constant image
+    /// compressed further.
     /// </summary>
-    public long MaxDecompressionRatio { get; init; }
+    public long MaxDecompressionRatio { get; init; } = 1000;
 
     /// <summary>
     /// The decompressed size, 16 MiB (not configurable), up to which <see cref="MaxDecompressionRatio"/> does not refuse a block: the memory it can take is
@@ -123,32 +132,32 @@ public sealed record XisfReadOptions
 
     /// <summary>
     /// The most elements read from the block index of an XISF data blocks file (<c>.xisb</c>), free elements included; it also bounds the
-    /// number of nodes of the index. The default is 65536.
+    /// number of nodes of the index. The default is 4096.
     /// </summary>
-    public int MaxBlockIndexElements { get; init; } = 65536;
+    public int MaxBlockIndexElements { get; init; } = 4096;
 
     /// <summary>
     /// The most external files and resources of a distributed unit open at once: a header that points to more distinct files cannot
     /// exhaust the file handles of the process. <c>Read</c> closes the files that hold a single block once it is loaded, so it is bound
     /// by the data blocks files only, and so are the property values read by <c>Open</c>; the images of a file opened with <c>Open</c>
-    /// keep their files open until it is disposed. The default is 256.
+    /// keep their files open until it is disposed. The default is 16.
     /// </summary>
-    public int MaxExternalResources { get; init; } = 256;
+    public int MaxExternalResources { get; init; } = 16;
 
     /// <summary>
     /// The most characters that resolving the <c>Reference</c> elements of the header may add to it, counting every copy of a referenced
     /// element (its names, attribute values and text, and a small fixed weight per element). A header of a few kilobytes cannot make
-    /// the reader build a tree of gigabytes by pointing many references at one large element. The default is 64 Mi characters.
+    /// the reader build a tree of gigabytes by pointing many references at one large element. The default is 4 Mi characters.
     /// </summary>
-    public long MaxReferenceExpansion { get; init; } = 64L * 1024 * 1024;
+    public long MaxReferenceExpansion { get; init; } = 4L * 1024 * 1024;
 
     /// <summary>
     /// The most cells of the tables of a file (<c>Table</c> elements, section 11.3), all tables together. Each cell becomes an object in
     /// memory: the limit keeps a header made of many small cells, or of References that copy a table many times, from taking more
     /// memory than its size suggests. The values in data blocks are also bound by <see cref="MaxTotalDecodedBytes"/>. The default is
-    /// 4 Mi cells.
+    /// 256 Ki cells.
     /// </summary>
-    public long MaxTableCells { get; init; } = 4L * 1024 * 1024;
+    public long MaxTableCells { get; init; } = 256L * 1024;
 
     /// <summary>
     /// Whether the read fails with an <see cref="XisfSignatureException"/> unless the header is signed and its signature is

@@ -60,4 +60,4 @@ for (int row = 0; row < catalog.RowCount; row++)
 - `rows` and `columns`, when present, must match the rows and the fields. Each row must have one cell per field, and nothing but cells. Field identifiers must be unique; a field of type `Table` is refused. These errors throw an `XisfException` that names the table, the row and the cell.
 - A field type name is read with its alternate names (`ByteArray` is `UI8Vector`); `XisfTableField.TypeName` keeps the name read, and a save writes it back.
 - A table with a field of a type that this version does not know is not interpreted: it is kept as an unknown element, with its blocks, and written back as it was.
-- `XisfReadOptions.MaxTableCells` (4 Mi by default) bounds the cells of all the tables of a file, copies made by references included; the data blocks of cells count in `MaxTotalDecodedBytes`, as those of properties do.
+- `XisfReadOptions.MaxTableCells` (256 Ki by default) bounds the cells of all the tables of a file, copies made by references included; the data blocks of cells count in `MaxTotalDecodedBytes`, as those of properties do.

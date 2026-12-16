@@ -2,7 +2,7 @@ using Eleris.XisfNet.Compression;
 
 namespace Eleris.XisfNet.Tests;
 
-/// <summary>Issue #40: the ready-made limits for untrusted files and the cap on the decompression ratio.</summary>
+/// <summary>Issues #40 and #49: the default limits, the ready-made limits for untrusted files and the cap on the decompression ratio.</summary>
 public class UntrustedLimitsTests
 {
     private const int Side = 4096;   // 4096 x 4096 x 2 bytes = 32 MiB, above the 16 MiB below which the ratio is not checked
@@ -31,17 +31,87 @@ public class UntrustedLimitsTests
     }
 
     [Fact]
-    public void The_untrusted_set_is_stricter_than_the_defaults_and_the_defaults_are_unchanged()
+    public void The_defaults_cap_the_header_and_the_ratio_and_keep_the_sizes_large()
     {
+        // Issue #49: safe by default, without refusing the masters of PixInsight (blocks over 256 MiB).
         var d = XisfReadOptions.Default;
         var u = XisfReadOptions.Untrusted;
-        Assert.Equal(0, d.MaxDecompressionRatio);
-        Assert.Equal(16 * 1024 * 1024, d.MaxHeaderSize);
-        Assert.Equal(2_147_483_591L, d.MaxBlockSize);
-        Assert.True(u.MaxHeaderSize < d.MaxHeaderSize && u.MaxBlockSize < d.MaxBlockSize && u.MaxPixelCount < d.MaxPixelCount
-            && u.MaxInputBytes < d.MaxInputBytes && u.MaxTotalDecodedBytes < d.MaxTotalDecodedBytes && u.MaxXmlDepth < d.MaxXmlDepth
-            && u.MaxBlockIndexElements < d.MaxBlockIndexElements && u.MaxExternalResources < d.MaxExternalResources
-            && u.MaxReferenceExpansion < d.MaxReferenceExpansion && u.MaxTableCells < d.MaxTableCells);
+        Assert.Equal(new XisfReadOptions(), d);
+        Assert.Equal(1000, d.MaxDecompressionRatio);
+        Assert.Equal(4 * 1024 * 1024, d.MaxHeaderSize);
+        Assert.Equal(32, d.MaxXmlDepth);
+        Assert.Equal(4L << 20, d.MaxReferenceExpansion);
+        Assert.Equal(256L << 10, d.MaxTableCells);
+        Assert.Equal(4096, d.MaxBlockIndexElements);
+        Assert.Equal(16, d.MaxExternalResources);
+        Assert.Equal(Array.MaxLength, d.MaxBlockSize);
+        Assert.Equal(Array.MaxLength, d.MaxPixelCount);
+        Assert.Equal(Array.MaxLength, d.MaxInputBytes);
+        Assert.Equal(4L << 30, d.MaxTotalDecodedBytes);
+        Assert.True(d.VerifyChecksums);
+        // Untrusted bounds the sizes as well, and is otherwise the same.
+        Assert.Equal(d with { MaxBlockSize = u.MaxBlockSize, MaxPixelCount = u.MaxPixelCount, MaxInputBytes = u.MaxInputBytes,
+            MaxTotalDecodedBytes = u.MaxTotalDecodedBytes }, u);
+        Assert.True(u.MaxBlockSize < d.MaxBlockSize && u.MaxPixelCount < d.MaxPixelCount && u.MaxInputBytes < d.MaxInputBytes
+            && u.MaxTotalDecodedBytes < d.MaxTotalDecodedBytes);
+    }
+
+    [Fact]
+    public void A_master_with_a_block_over_256_MiB_opens_with_the_defaults()
+    {
+        // Issue #49: a 6248 x 4176 RGB master of 32-bit floats, 313 MB in one attached block. The file is sparse: only the header and the
+        // last bytes are written, and a channel is read.
+        const int width = 6248, height = 4176, channels = 3;
+        long size = (long)width * height * channels * sizeof(float);
+        using var folder = new TempFolder();
+        string path = folder.File("master.xisf");
+        byte[] header = Raw.File($"<Image geometry=\"{width}:{height}:{channels}\" sampleFormat=\"Float32\" bounds=\"0:1\" colorSpace=\"RGB\" location=\"attachment:4096:{size}\"/>");
+        using (var stream = new FileStream(path, FileMode.CreateNew))
+        {
+            stream.Write(header);
+            stream.SetLength(4096 + size);
+            stream.Position = 4096 + size - sizeof(float);
+            stream.Write(BitConverter.GetBytes(0.5f));
+        }
+        using var file = XisfFile.Open(path);
+        var image = file.Images[0];
+        Assert.Equal(size, image.DataBlock!.Size);
+        float[] blue = image.ReadChannel<float>(2);
+        Assert.Equal(0.5f, blue[^1]);
+        Assert.Equal(0f, blue[0]);
+    }
+
+    [Fact]
+    public void A_drizzled_master_of_more_than_a_gigabyte_opens_with_the_defaults()
+    {
+        // Issue #49: a 2x drizzle of the master above, 1.25 GB in one block. Opened, and its last row read; the file is sparse.
+        const int width = 12496, height = 8352, channels = 3;
+        long size = (long)width * height * channels * sizeof(float);
+        using var folder = new TempFolder();
+        string path = folder.File("drizzle.xisf");
+        byte[] header = Raw.File($"<Image geometry=\"{width}:{height}:{channels}\" sampleFormat=\"Float32\" bounds=\"0:1\" colorSpace=\"RGB\" location=\"attachment:4096:{size}\"/>");
+        using (var stream = new FileStream(path, FileMode.CreateNew))
+        {
+            stream.Write(header);
+            stream.SetLength(4096 + size);
+        }
+        using var file = XisfFile.Open(path);
+        Assert.Equal(size, file.Images[0].DataBlock!.Size);
+        Assert.Equal(width, file.Images[0].ReadRows<float>(2, height - 1, 1).Length);
+    }
+
+    [Fact]
+    public void A_limit_error_says_how_to_raise_the_limit()
+    {
+        var file = new XisfFile();
+        file.Images.Add(XisfImage.Create<byte>(new byte[64 * 64], 64, 64));
+        byte[] bytes = Raw.Save(file);
+        var e = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, XisfReadOptions.Default with { MaxPixelCount = 100 }));
+        Assert.Equal("MaxPixelCount", e.LimitName);
+        Assert.Contains("MaxPixelCount (100)", e.Message);
+        Assert.EndsWith("raise the limit: XisfReadOptions.Default with { MaxPixelCount = ... }.", e.Message);
+        Assert.EndsWith("XisfReadOptions.Default with { MaxDecompressionRatio = 0 }.",
+            new XisfLimitExceededException("Too compressible.", "MaxDecompressionRatio").Message);
     }
 
     [Fact]
@@ -74,8 +144,11 @@ public class UntrustedLimitsTests
     {
         byte[] bomb = ImageFile($"{codec}:{announced}", "", new byte[storedLength], announced);
         // Without the cap the bytes are read and found not to be zlib or zstd data: the block was within the limits.
-        Assert.Throws<XisfCompressionException>(() => Raw.Read(bomb).Images[0].ReadPixels<byte>());
-        Assert.Throws<XisfCompressionException>(() => XisfFile.Open(new MemoryStream(bomb)).Images[0].ReadPixels<byte>());
+        var noCap = XisfReadOptions.Default with { MaxDecompressionRatio = 0 };
+        Assert.Throws<XisfCompressionException>(() => Raw.Read(bomb, noCap).Images[0].ReadPixels<byte>());
+        Assert.Throws<XisfCompressionException>(() => XisfFile.Open(new MemoryStream(bomb), noCap).Images[0].ReadPixels<byte>());
+        // The cap is on by default (#49).
+        Assert.Equal("MaxDecompressionRatio", Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bomb)).LimitName);
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         var read = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bomb, XisfReadOptions.Untrusted));
@@ -158,14 +231,15 @@ public class UntrustedLimitsTests
         var samples = new ushort[Side * Side];
         Array.Fill(samples, (ushort)1234);
         byte[] bytes = Written(samples, Side, codec, shuffle);
-        // Whatever the codec, the defaults read it.
-        Assert.Equal(samples, Raw.Read(bytes).Images[0].ReadPixels<ushort>());
+        // Whatever the codec, the defaults without the cap read it.
+        Assert.Equal(samples, Raw.Read(bytes, XisfReadOptions.Default with { MaxDecompressionRatio = 0 }).Images[0].ReadPixels<ushort>());
         long stored = XisfFile.Open(new MemoryStream(bytes)).Images[0].DataBlock!.Size;
         bool refused = stored < (long)Side * Side * 2 / 1000;
         if (refused)
         {
             var e = Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes, XisfReadOptions.Untrusted));
             Assert.Equal("MaxDecompressionRatio", e.LimitName);
+            Assert.Equal("MaxDecompressionRatio", Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes)).LimitName);
         }
         else
         {

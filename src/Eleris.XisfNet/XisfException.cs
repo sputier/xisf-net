@@ -104,17 +104,29 @@ public sealed class XisfCompressionException : XisfException
 
 /// <summary>
 /// Thrown when a file asks for more than a limit of <see cref="XisfReadOptions"/> allows: a header, a data block or an image larger than
-/// the limit. The file may be valid; raise the limit if you trust it.
+/// the limit. The file may be valid: the message names the limit and says how to raise it, and <see cref="LimitName"/> gives its name.
 /// </summary>
 public sealed class XisfLimitExceededException : XisfException
 {
-    /// <summary>Creates the exception for a limit.</summary>
+    /// <summary>
+    /// Creates the exception for a limit. The message is followed by how to raise the limit, with a <c>with</c> expression on
+    /// <see cref="XisfReadOptions.Default"/>.
+    /// </summary>
     /// <param name="message">The message that describes the error.</param>
     /// <param name="limitName">The name of the option of <see cref="XisfReadOptions"/> that was exceeded.</param>
-    public XisfLimitExceededException(string message, string limitName) : base(message)
+    public XisfLimitExceededException(string message, string limitName) : this(message, limitName, raisable: true) { }
+
+    /// <summary>Creates the exception; <paramref name="raisable"/> is false when no option can let the file through (the size of an array).</summary>
+    internal XisfLimitExceededException(string message, string limitName, bool raisable)
+        : base(raisable && limitName is not null ? message + Advice(limitName) : message)
     {
-        LimitName = limitName;
+        LimitName = limitName!;
     }
+
+    /// <summary>How to raise a limit, after the message.</summary>
+    private static string Advice(string limitName) => limitName == nameof(XisfReadOptions.MaxDecompressionRatio)
+        ? $" If the file is expected (an image of nearly one value compresses that much), raise the limit or turn it off: XisfReadOptions.Default with {{ {limitName} = 0 }}."
+        : $" If the file is expected, raise the limit: XisfReadOptions.Default with {{ {limitName} = ... }}.";
 
     /// <summary>The name of the option of <see cref="XisfReadOptions"/> that was exceeded, such as <c>MaxHeaderSize</c>.</summary>
     public string LimitName { get; }

@@ -115,3 +115,9 @@
   an `ArgumentNullException`. Unchanged and documented: the read and write signature options keep the names of their types
   (`SignatureVerification`, `Signing`), and `XisfFitsKeyword` keeps empty texts for an absent value or comment, where the optional texts
   of properties and table fields are null.
+- Reading is safe by default (#49). New defaults of `XisfReadOptions`: `MaxDecompressionRatio` is 1000 (with its 16 MiB floor), and
+  the header limits take the values of `Untrusted`: `MaxHeaderSize` 4 MiB, `MaxXmlDepth` 32, `MaxReferenceExpansion` 4 Mi characters,
+  `MaxTableCells` 256 Ki, `MaxBlockIndexElements` 4096, `MaxExternalResources` 16. The size limits (`MaxBlockSize`, `MaxPixelCount`,
+  `MaxInputBytes`, `MaxTotalDecodedBytes`) stay large, so that PixInsight masters with blocks over 256 MiB and files over a gigabyte
+  open without options; `XisfReadOptions.Untrusted` stays the tighter set. The message of an `XisfLimitExceededException` now ends
+  with how to raise the limit (`XisfReadOptions.Default with { ... }`; `MaxDecompressionRatio = 0` for a nearly constant image).

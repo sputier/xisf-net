@@ -255,7 +255,7 @@ internal static class OptionalElements
         int size = SampleFormats.Size(format);
         long expected = samples * size;
         if (expected > Array.MaxLength)
-            throw new XisfLimitExceededException($"{context}: the thumbnail holds {expected} bytes, more than an array can hold.", nameof(options.MaxBlockSize));
+            throw new XisfLimitExceededException($"{context}: the thumbnail holds {expected} bytes, more than an array can hold.", nameof(options.MaxBlockSize), raisable: false);
         block.CheckSizeForMemory(expected);
         if (block.DataSize != expected)
             throw new XisfException($"{context}: the geometry '{XisfText.Shorten(geometry)}' of {format} samples needs {expected} bytes, but the data block holds {block.DataSize}.");

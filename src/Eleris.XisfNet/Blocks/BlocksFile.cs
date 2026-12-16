@@ -106,7 +106,7 @@ internal static class BlocksFile
             // Bounded by MaxBlockIndexElements and by the size of the file, checked above.
             long size = count * (long)ElementSize;
             if (size > Array.MaxLength)
-                throw new XisfLimitExceededException($"The block index node of '{name}' at {position} is larger than an array.", nameof(XisfReadOptions.MaxBlockIndexElements));
+                throw new XisfLimitExceededException($"The block index node of '{name}' at {position} is larger than an array.", nameof(XisfReadOptions.MaxBlockIndexElements), raisable: false);
             var bytes = new byte[size];
             await Read(source, position + NodeHeaderSize, bytes, sync, cancellationToken).ConfigureAwait(false);
             for (int i = 0; i < bytes.Length; i += ElementSize)

@@ -697,7 +697,16 @@ public sealed class Harness : IDisposable
         /// The options of the second reading: the defaults, with no limit on the header, which a save makes longer when it writes the
         /// References expanded.
         /// </summary>
-        private static XisfReadOptions Reread { get; } = new() { MaxHeaderSize = int.MaxValue };
+        private static XisfReadOptions Reread { get; } = new()
+        {
+            MaxHeaderSize = int.MaxValue,
+            MaxXmlDepth = 256,
+            MaxReferenceExpansion = long.MaxValue,
+            MaxTableCells = long.MaxValue,
+            MaxBlockIndexElements = int.MaxValue,
+            MaxExternalResources = 256,
+            MaxDecompressionRatio = 0,
+        };
 
         private void SaveAndCompare(XisfFile file, List<ImageRead> reads)
         {

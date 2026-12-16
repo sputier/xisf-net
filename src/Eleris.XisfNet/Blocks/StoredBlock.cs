@@ -360,7 +360,7 @@ internal sealed class StoredBlock
             throw new XisfLimitExceededException($"{Context}: the block holds {size} bytes, more than MaxBlockSize ({_options.MaxBlockSize}).",
                 nameof(_options.MaxBlockSize));
         if (size > Array.MaxLength)
-            throw new XisfLimitExceededException($"{Context}: the block holds {size} bytes, more than an array can hold.", nameof(_options.MaxBlockSize));
+            throw new XisfLimitExceededException($"{Context}: the block holds {size} bytes, more than an array can hold.", nameof(_options.MaxBlockSize), raisable: false);
     }
 
     /// <summary>
