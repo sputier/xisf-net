@@ -28,6 +28,10 @@ internal static class Endian
                 var u64 = MemoryMarshal.Cast<byte, ulong>(data);
                 BinaryPrimitives.ReverseEndianness(u64, u64);
                 return;
+            case 16:
+                var u128 = MemoryMarshal.Cast<byte, UInt128>(data);
+                BinaryPrimitives.ReverseEndianness(u128, u128);
+                return;
             default:
                 throw new ArgumentOutOfRangeException(nameof(componentSize));
         }

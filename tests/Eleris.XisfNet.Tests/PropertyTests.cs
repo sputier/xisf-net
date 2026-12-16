@@ -54,6 +54,19 @@ public class PropertyTests
         { new double[,] { { 1.25, 2 }, { 3, 4 } }, XisfPropertyType.F64Matrix },
         { new XisfComplex32[,] { { new(1, 2) } }, XisfPropertyType.C32Matrix },
         { new Complex[,] { { new(1, 2), new(3, 4) } }, XisfPropertyType.C64Matrix },
+        { Int128.MinValue, XisfPropertyType.Int128 },
+        { UInt128.MaxValue, XisfPropertyType.UInt128 },
+        { XisfFloat128.Parse("0.1"), XisfPropertyType.Float128 },
+        { XisfFloat128.NegativeInfinity, XisfPropertyType.Float128 },
+        { new XisfComplex128(XisfFloat128.Parse("1e-4000"), -2.5), XisfPropertyType.Complex128 },
+        { new Int128[] { Int128.MinValue, 1, Int128.MaxValue }, XisfPropertyType.I128Vector },
+        { new UInt128[] { UInt128.MaxValue }, XisfPropertyType.UI128Vector },
+        { new XisfFloat128[] { XisfFloat128.Parse("3.14159265358979323846264338327950288"), XisfFloat128.NaN }, XisfPropertyType.F128Vector },
+        { new XisfComplex128[] { new(1.5, -1) }, XisfPropertyType.C128Vector },
+        { new Int128[,] { { 1, -2 }, { 3, -4 } }, XisfPropertyType.I128Matrix },
+        { new UInt128[,] { { 1 }, { 2 } }, XisfPropertyType.UI128Matrix },
+        { new XisfFloat128[,] { { 1.25, 2 } }, XisfPropertyType.F128Matrix },
+        { new XisfComplex128[,] { { new(1, 2) }, { new(3, 4) } }, XisfPropertyType.C128Matrix },
     };
 
     [Theory]
@@ -239,8 +252,8 @@ public class PropertyTests
     [Fact]
     public void Properties_of_unknown_types_are_kept_and_written_back()
     {
-        string body = "<Property id=\"Q:Quad\" type=\"Float128\" value=\"1.5\" comment=\"c\"/>"
-            + "<Property id=\"Q:Bytes\" type=\"Int128\" location=\"inline:hex\" byteOrder=\"big\">0102030405</Property>"
+        string body = "<Property id=\"Q:Quad\" type=\"Float256\" value=\"1.5\" comment=\"c\"/>"
+            + "<Property id=\"Q:Bytes\" type=\"Int256\" location=\"inline:hex\" byteOrder=\"big\">0102030405</Property>"
             + "<Property id=\"Q:Text\" type=\"IsoString\">some text</Property>";
         using var file = Raw.Read(Raw.File(body));
         Assert.All(file.Properties, p => Assert.Equal(XisfPropertyType.Unknown, p.Type));
@@ -249,7 +262,7 @@ public class PropertyTests
         Assert.Equal("some text", file.Properties.Get<string>("Q:Text"));
 
         using var read = Raw.RoundTrip(file, new XisfWriteOptions(MaxInlineBlockSize: 0));
-        Assert.Equal("Float128", read.Properties.Find("Q:Quad")!.TypeName);
+        Assert.Equal("Float256", read.Properties.Find("Q:Quad")!.TypeName);
         Assert.Equal("c", read.Properties.Find("Q:Quad")!.Comment);
         Assert.Equal("1.5", read.Properties.Get<string>("Q:Quad"));
         Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, read.Properties.Get<byte[]>("Q:Bytes"));

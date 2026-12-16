@@ -17,4 +17,15 @@ internal sealed class ReadBudget(long limit)
             throw new XisfLimitExceededException(
                 $"{context}: the blocks of the file need more than MaxTotalDecodedBytes ({limit}) bytes in memory.", nameof(XisfReadOptions.MaxTotalDecodedBytes));
     }
+
+    private long _cells;
+
+    /// <summary>Counts cells of tables, all tables of the file together, or throws when they are more than <paramref name="maxCells"/>.</summary>
+    public void CountCells(long cells, long maxCells, string context)
+    {
+        long count = Interlocked.Add(ref _cells, cells);
+        if (count > maxCells)
+            throw new XisfLimitExceededException(
+                $"{context}: the tables of the file have more than MaxTableCells ({maxCells}) cells.", nameof(XisfReadOptions.MaxTableCells));
+    }
 }

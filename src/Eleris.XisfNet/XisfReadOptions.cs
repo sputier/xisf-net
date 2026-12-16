@@ -74,6 +74,14 @@ public sealed record XisfReadOptions(
     public long MaxReferenceExpansion { get; init; } = 64L * 1024 * 1024;
 
     /// <summary>
+    /// The most cells of the tables of a file (<c>Table</c> elements, section 11.3), all tables together. Each cell becomes an object in
+    /// memory: the limit keeps a header made of many small cells, or of References that copy a table many times, from taking more
+    /// memory than its size suggests. The values in data blocks are also bound by <see cref="MaxTotalDecodedBytes"/>. The default is
+    /// 4 Mi cells.
+    /// </summary>
+    public long MaxTableCells { get; init; } = 4L * 1024 * 1024;
+
+    /// <summary>
     /// Whether the read fails with an <see cref="XisfSignatureException"/> unless the header is signed and its signature is
     /// <see cref="XisfSignatureStatus.Valid"/>, checked with <see cref="SignatureVerification"/>, before any data block is read. Since
     /// valid needs a trusted key, set <see cref="XisfSignatureVerificationOptions.PublicKey"/> or
@@ -102,6 +110,7 @@ public sealed record XisfReadOptions(
         if (options.MaxInputBytes < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxInputBytes cannot be negative.");
         if (options.MaxBlockIndexElements < 1) throw new ArgumentOutOfRangeException(nameof(options), "MaxBlockIndexElements must be at least 1.");
         if (options.MaxReferenceExpansion < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxReferenceExpansion cannot be negative.");
+        if (options.MaxTableCells < 0) throw new ArgumentOutOfRangeException(nameof(options), "MaxTableCells cannot be negative.");
         if (options.MaxExternalResources < 1) throw new ArgumentOutOfRangeException(nameof(options), "MaxExternalResources must be at least 1.");
         if (options.AllowedBlockDirectories is { } directories)
             foreach (string directory in directories)

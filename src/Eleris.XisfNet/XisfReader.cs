@@ -273,6 +273,11 @@ internal static class XisfReader
             {
                 pending.Add(PropertyCodec.Parse(element, "Standalone properties", source, resources, options, budget, attachments, file.Properties.AddRaw));
             }
+            else if (XisfNames.Is(element, "Table")
+                && TableCodec.TryParse(element, "Standalone properties", source, resources, options, budget, attachments, pending, file.Properties.AddRaw))
+            {
+                // A standalone table property (section 11.3), now typed; one with a field of an unknown type is kept as an unknown element.
+            }
             else if (XisfNames.Is(element, "Metadata"))
             {
                 foreach (var child in element.Elements().Where(e => XisfNames.Is(e, "Property")))
@@ -399,6 +404,11 @@ internal static class XisfReader
             else if (XisfNames.Is(child, "Property"))
             {
                 pending.Add(PropertyCodec.Parse(child, context, source, resources, options, budget, attachments, image.Properties.AddRaw));
+            }
+            else if (XisfNames.Is(child, "Table")
+                && TableCodec.TryParse(child, context, source, resources, options, budget, attachments, pending, image.Properties.AddRaw))
+            {
+                // A table property of the image (section 11.3).
             }
             else if (XisfNames.Is(child, "Data") && block.Info.Location == XisfBlockLocation.Embedded)
             {

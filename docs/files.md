@@ -153,6 +153,7 @@ Files opened with `Open` are read through a handle opened for synchronous I/O, w
 | `MaxBlockIndexElements` | 65536 | The most elements (and nodes) read from the block index of a data blocks file. |
 | `MaxExternalResources` | 256 | The most external files and resources of a distributed unit open at once. |
 | `MaxReferenceExpansion` | 64 Mi | The most characters that resolving the `Reference` elements may add to the header, every copy counted. See [References](#references). |
+| `MaxTableCells` | 4 Mi | The most cells of all the tables of the file, copies made by references included. See [Tables](tables.md). |
 
 ```csharp
 var careful = new XisfReadOptions(MaxHeaderSize: 4 << 20, MaxBlockSize: 512 << 20, MaxPixelCount: 100_000_000);

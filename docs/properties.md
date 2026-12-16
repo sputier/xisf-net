@@ -28,7 +28,7 @@ properties.Set(new XisfProperty("Processing:Rejected", XisfPropertyType.UInt16, 
 
 Identifiers are tokens separated by colons, each a letter or an underscore followed by letters, digits or underscores (`Observation:Object:Name`). A property created by the program must follow the rule (`XisfProperty.IsValidId`); one read from a file is accepted as it is.
 
-XISF 1.0 reserves identifiers, with their types: the `XISF:` metadata properties (section 11.4) and the astronomical properties of the `Observer`, `Organization`, `Observation`, `Instrument`, `Image` and `Processing` namespaces (section 11.5.3), such as `Instrument:ExposureTime` (`Float32`) or `Observation:Time:Start` (`TimePoint`). A property created with one of them gets the type of the specification, the value converted when it fits; an explicit other type throws an `ArgumentException`. A property read from a file keeps the type it was written with. The `AstrometricSolution` namespace (section 11.5.3.7) is kept as ordinary properties.
+XISF 1.0 reserves identifiers, with their types: the `XISF:` metadata properties (section 11.4) and the astronomical properties of the `Observer`, `Organization`, `Observation`, `Instrument`, `Image` and `Processing` namespaces (section 11.5.3), such as `Instrument:ExposureTime` (`Float32`) or `Observation:Time:Start` (`TimePoint`), and the `AstrometricSolution` properties of section 11.5.3.7, such as `AstrometricSolution:LinearTransformationMatrix` (`F64Matrix`) or `AstrometricSolution:DistortionModel:ImageToProjection:Order` (`Int32`). A property created with one of them gets the type of the specification, the value converted when it fits; an explicit other type throws an `ArgumentException`. A property read from a file keeps the type it was written with. An astrometric solution is stored as its properties: the library does not evaluate it, nor check that its layers are complete.
 
 The `format` attribute is a property format specifier of section 8.4.3 (tokens such as `width:8;align:center`), kept as text: the library does not format values with it.
 
@@ -44,12 +44,35 @@ The `format` attribute is a property format specifier of section 8.4.3 (tokens s
 | `TimePoint` | `DateTimeOffset` | ISO 8601, with its fraction of second and its offset (`Z` for UTC) |
 | `I8Vector` ... `UI64Vector`, `F32Vector`, `F64Vector`, `C32Vector`, `C64Vector` | `sbyte[]` ... `Complex[]` | `length` attribute and a data block |
 | `I8Matrix` ... `C64Matrix` | `sbyte[,]` ... `Complex[,]`, rows first | `rows` and `columns` attributes and a data block |
+| `Int128`, `UInt128` | `Int128`, `UInt128` | `value` attribute, in decimal; the other integer forms are read |
+| `Float128` | `XisfFloat128` | `value` attribute, shortest text that reads back the same (at most 36 digits) |
+| `Complex128` | `XisfComplex128` | `value="(real,imaginary)"` |
+| `I128Vector` ... `C128Vector`, `I128Matrix` ... `C128Matrix` | `Int128[]` ... `XisfComplex128[,]` | as the other vectors and matrices |
+| `Table` | `XisfTable` | a `Table` element; see [Tables](tables.md) |
 
 The data block of a vector or a matrix can be inline, embedded or attached, in either byte order; it is written inline when it is small (`MaxInlineBlockSize`), attached otherwise. The values of properties are read when the file is opened, within `MaxBlockSize` each.
 
-The alternate names of XISF 1.0 are read: `Byte`, `Short`, `UShort`, `Int`, `UInt`, `Float`, `Double`, `Complex` for scalars, `ByteArray`, `IVector`, `UIVector`, `Vector` for vectors, `ByteMatrix`, `IMatrix`, `UIMatrix`, `Matrix` for matrices. The property has the canonical `Type` (`ByteArray` is `UI8Vector`), and keeps the name read in `TypeName`, with which it is written back.
+The alternate names of XISF 1.0 are read: `Byte`, `Short`, `UShort`, `Int`, `UInt`, `Float`, `Double`, `Complex` for scalars, `ByteArray`, `IVector`, `UIVector`, `Vector` for vectors, `ByteMatrix`, `IMatrix`, `UIMatrix`, `Matrix` for matrices, and `Quad` for `Float128`. The property has the canonical `Type` (`ByteArray` is `UI8Vector`), and keeps the name read in `TypeName`, with which it is written back.
 
-A property of a type that this version does not know (the 128-bit types `Int128`, `Float128`...) is read with the type `Unknown`, its name in `TypeName`, and its raw value: the bytes of its data block, or its text. It is written back as it was read.
+A property of a type that this version does not know (a type of a later version of XISF, or of another program) is read with the type `Unknown`, its name in `TypeName`, and its raw value: the bytes of its data block, or its text. It is written back as it was read.
+
+## 128-bit types
+
+The 128-bit types are optional in XISF 1.0 (sections 8.1 and 8.4.4); the library reads and writes them all. `Int128` and `UInt128` are the .NET types. .NET has no quadruple precision number: a `Float128` value is an `XisfFloat128`, which holds the 16 bytes of the IEEE 754 binary128 number exactly as stored, so a value read from a file is written back bit for bit. It does no arithmetic; it converts:
+
+```csharp
+XisfFloat128 quad = XisfFloat128.Parse("3.14159265358979323846264338327950288");   // rounded to nearest, ties to even
+double d = quad.ToDouble();          // rounded to the nearest double
+decimal m = quad.ToDecimal();        // rounded to 28 decimal places; OverflowException beyond the range of decimal
+XisfFloat128 exact = 0.1;            // every double converts exactly; (XisfFloat128)someLong too, (XisfFloat128)someInt128 rounded
+string text = quad.ToString();       // "3.141592653589793238462643383279503": the fewest digits that read back the same
+UInt128 bits = quad.Bits;            // or GetBytes() / FromBytes(), little-endian
+
+properties.Set("Lab:Constant", quad).Set("Lab:Counter", (Int128)1 << 100);
+double value = properties.Get<double>("Lab:Constant");   // numbers convert when they fit, as for the other types
+```
+
+Two `XisfFloat128` are equal when their bits are: a NaN equals the same NaN, and `+0` differs from `-0`. An `XisfComplex128` is a pair of them, real part first; it converts from `System.Numerics.Complex` exactly, and to it by rounding each part.
 
 ## Metadata
 
