@@ -63,7 +63,7 @@ dotnet test -c Release
 ## Safe by default
 
 The default limits read the largest masters of PixInsight (blocks of more than a gigabyte) and still cap what a few bytes can make a read
-allocate: the compressed blocks of a file may not decompress to more than 1000 times their size, together and each, beyond 16 MiB, and the header is bounded (4 MiB, 32 levels,
+allocate: the compressed blocks of a file may not decompress to more than 1000 times their size, each and all together, above 16 MiB, and the header is bounded (4 MiB, 32 levels,
 4 Mi characters added by references). A limit exceeded throws an `XisfLimitExceededException` that names it and says how to raise it. For
 an upload or a download, the ready-made `Untrusted` set also bounds the sizes of blocks and images:
 

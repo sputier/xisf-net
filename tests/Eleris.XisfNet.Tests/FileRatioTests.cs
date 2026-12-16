@@ -1,3 +1,5 @@
+using Eleris.XisfNet.Blocks;
+
 namespace Eleris.XisfNet.Tests;
 
 /// <summary>
@@ -141,7 +143,7 @@ public class FileRatioTests
     }
 
     [Fact]
-    public void Stored_bytes_shared_by_References_count_once()
+    public void Stored_bytes_shared_by_References_count_for_at_most_the_size_of_the_file()
     {
         // A block of 1 MiB stored as it is (ratio 1) and copied 60 times by References, then three tiny blocks of 16 MiB. If each copy
         // counted its stored bytes, the copies would make room for the tiny blocks (60 MiB stored, ratio 2: 120 MiB allowed, 108 MiB
@@ -185,6 +187,122 @@ public class FileRatioTests
         Assert.Throws<XisfLimitExceededException>(() => open.Images[1].ReadPixels<ushort>());
         using var noCap = XisfFile.Read(folder.File("u.xish"), XisfReadOptions.Default with { MaxDecompressionRatio = 0 });
         Assert.All(noCap.Images, image => Assert.Equal(9, image.ReadPixels<ushort>()[0]));
+    }
+
+    /// <summary>Makes a hard link, with the tool of the system (.NET has no API for it); false when the file system refuses.</summary>
+    private static bool TryCreateHardLink(string link, string target)
+    {
+        var info = OperatingSystem.IsWindows()
+            ? new System.Diagnostics.ProcessStartInfo("cmd.exe") { ArgumentList = { "/c", "mklink", "/H", link, target } }
+            : new System.Diagnostics.ProcessStartInfo("ln") { ArgumentList = { target, link } };
+        info.RedirectStandardOutput = info.RedirectStandardError = true;
+        using var process = System.Diagnostics.Process.Start(info)!;
+        process.StandardOutput.ReadToEnd();
+        process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        return process.ExitCode == 0 && File.Exists(link);
+    }
+
+    [Fact]
+    public void Hard_links_to_one_file_count_its_stored_bytes_once()
+    {
+        // 60 images in a distributed unit, each through its own hard link to one file of 1 MiB stored as it is (ratio 1, a "zstd" block
+        // whose two sizes are equal). Counted per link, the stored bytes would be 60 MiB, and the 60 MiB of data within a ratio of 2;
+        // counted for the one file, 1 MiB: the floor of 16 MiB is reached by the sixteenth image. (Symbolic links are followed when the
+        // path is resolved, so they name one file already.)
+        using var folder = new TempFolder();
+        byte[] data = new byte[1 << 20];
+        new Random(5).NextBytes(data);
+        File.WriteAllBytes(folder.File("data.bin"), data);
+        for (int i = 0; i < 60; i++)
+            Assert.True(TryCreateHardLink(folder.File($"l{i}.bin"), folder.File("data.bin")), "A hard link could not be created.");
+        string body = string.Concat(Enumerable.Range(0, 60).Select(i =>
+            $"<Image geometry=\"1024:1024:1\" sampleFormat=\"UInt8\" location=\"path(@header_dir/l{i}.bin)\" compression=\"zstd:{data.Length}\"/>"));
+        File.WriteAllBytes(folder.File("u.xish"), Raw.HeaderFile(body));
+        var options = XisfReadOptions.Default with { MaxDecompressionRatio = 2, MaxExternalResources = 64 };
+
+        Assert.Equal("MaxDecompressionRatio", Assert.Throws<XisfLimitExceededException>(() => XisfFile.Read(folder.File("u.xish"), options)).LimitName);
+        using var open = XisfFile.Open(folder.File("u.xish"), options);
+        int read = 0;
+        var e = Assert.Throws<XisfLimitExceededException>(() => { foreach (var image in open.Images) { Assert.Equal(data, image.ReadPixels<byte>()); read++; } });
+        Assert.Equal("MaxDecompressionRatio", e.LimitName);
+        Assert.Equal(16, read);
+        using var noCap = XisfFile.Read(folder.File("u.xish"), options with { MaxDecompressionRatio = 0 });
+        Assert.Equal(60, noCap.Images.Count);
+    }
+
+    [Fact]
+    public void Inline_blocks_count_against_the_header()
+    {
+        var (stored, compression) = Tiny.Value;
+        string body = string.Concat(Enumerable.Range(0, 3).Select(_ =>
+            $"<Image geometry=\"{Width}:{Height}:1\" sampleFormat=\"UInt16\" location=\"inline:base64\" compression=\"{compression}\">{Convert.ToBase64String(stored)}</Image>"));
+        byte[] bytes = Raw.File(body);
+        Assert.Equal("MaxDecompressionRatio", Assert.Throws<XisfLimitExceededException>(() => Raw.Read(bytes)).LimitName);
+        using var open = XisfFile.Open(new MemoryStream(bytes));
+        Assert.Equal(7, open.Images[0].ReadPixels<ushort>()[0]);
+        Assert.Throws<XisfLimitExceededException>(() => open.Images[1].ReadPixels<ushort>());
+        using var noCap = Raw.Read(bytes, XisfReadOptions.Default with { MaxDecompressionRatio = 0 });
+        Assert.All(noCap.Images, image => Assert.Equal(7, image.ReadPixels<ushort>()[0]));
+    }
+
+    [Fact]
+    public void The_block_of_an_unknown_element_is_kept_as_stored_and_not_counted()
+    {
+        // An unknown element whose compression could not decompress: the reader keeps its bytes for a save, it never decodes them.
+        byte[] stored = new byte[64];
+        byte[] bytes = Raw.File(
+            $"<Future location=\"attachment:4096:{stored.Length}\" compression=\"zstd:1000000000\"/>"
+            + $"<Image geometry=\"{Width}:{Height}:1\" sampleFormat=\"UInt16\" location=\"attachment:8192:{Tiny.Value.Stored.Length}\" compression=\"{Tiny.Value.Compression}\"/>",
+            (4096, stored), (8192, Tiny.Value.Stored));
+        using var file = Raw.Read(bytes);
+        Assert.Equal(7, file.Images[0].ReadPixels<ushort>()[0]);
+        using var again = Raw.RoundTrip(file);
+        Assert.Single(again.UnknownElements);
+        Assert.Equal(7, again.Images[0].ReadPixels<ushort>()[0]);
+    }
+
+    /// <summary>Distinct blocks of a file, as the ledger keys them.</summary>
+    private static XisfDataBlock[] Blocks(int count)
+    {
+        using var file = XisfFile.Open(new MemoryStream(Bomb(count)));
+        return [.. file.Images.Select(i => i.DataBlock!)];
+    }
+
+    [Fact]
+    public void The_ledger_admits_up_to_the_floor_then_the_ratio_exactly()
+    {
+        var b = Blocks(6);
+        var budget = new ReadBudget(long.MaxValue);
+        object file = new();
+        budget.AdmitDecompression(b[0], file, 1 << 30, 10, Floor, 1000, "zstd", "a");          // at the floor: admitted
+        Assert.Throws<XisfLimitExceededException>(() => budget.AdmitDecompression(b[1], file, 1 << 30, 10, 1, 1000, "zstd", "b"));
+        // 16 MiB + 1 000 000 bytes need 17 778 bytes stored at 1000 (rounded up): 10 + 17 768 is exactly enough, 10 + 17 767 is not; a
+        // refusal counts nothing.
+        Assert.Throws<XisfLimitExceededException>(() => budget.AdmitDecompression(b[2], file, 1 << 30, 17_767, 1_000_000, 1000, "zstd", "c"));
+        budget.AdmitDecompression(b[2], file, 1 << 30, 17_768, 1_000_000, 1000, "zstd", "c");
+        // Admitted once: the same block again costs nothing, even with other sizes.
+        budget.AdmitDecompression(b[2], file, 1 << 30, 1, long.MaxValue, 1000, "zstd", "c");
+        // A ratio of 0 admits everything.
+        budget.AdmitDecompression(b[3], file, 1 << 30, 0, long.MaxValue, 0, "zstd", "d");
+    }
+
+    [Fact]
+    public void The_ledger_counts_the_stored_bytes_of_a_resource_up_to_its_length()
+    {
+        var b = Blocks(4);
+        var budget = new ReadBudget(long.MaxValue);
+        object small = new(), other = new();
+        budget.AdmitDecompression(b[0], small, 20_000, 20_000, 20_000, 1000, "zstd", "a");
+        // The resource is full: 20 MB more cannot be paid by its 20 000 bytes again, but can by another resource.
+        Assert.Throws<XisfLimitExceededException>(() => budget.AdmitDecompression(b[1], small, 20_000, 20_000, 20_000_000, 1000, "zstd", "b"));
+        budget.AdmitDecompression(b[1], other, 20_000, 20_000, 20_000_000, 1000, "zstd", "b");
+        // A resource of no length pays nothing, whatever the block says it stores.
+        var fresh = new ReadBudget(long.MaxValue);
+        Assert.Throws<XisfLimitExceededException>(() => fresh.AdmitDecompression(b[3], new object(), -5, 100, Floor + 1, long.MaxValue / 2, "zstd", "d"));
+        // Sizes near the limits saturate instead of wrapping around to a negative total that would admit anything.
+        budget.AdmitDecompression(b[2], other, long.MaxValue, long.MaxValue, long.MaxValue, 1, "zstd", "c");
+        Assert.Throws<XisfLimitExceededException>(() => fresh.AdmitDecompression(b[2], new object(), 10, 10, long.MaxValue, 1, "zstd", "c"));
     }
 
     public static TheoryData<XisfCompressionCodec, bool> Codecs()

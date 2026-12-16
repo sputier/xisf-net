@@ -64,7 +64,7 @@ public sealed record XisfReadOptions
     /// <summary>
     /// The default options. The sizes are as large as .NET allows (2 GB per block, 4 GiB for the blocks of a file), the header is bounded
     /// (4 MiB, 32 levels, 4 Mi characters added by references, 256 Ki table cells, 4096 block index elements, 16 external files) and a
-    /// compressed blocks of a file may not decompress to more than 1000 times their stored size beyond 16 MiB, together and each. A limit exceeded throws an
+    /// compressed blocks of a file may not decompress to more than 1000 times their stored size, each and all together, above 16 MiB. A limit exceeded throws an
     /// <see cref="XisfLimitExceededException"/> that names it; raise it with <c>XisfReadOptions.Default with { MaxXmlDepth = 64 }</c>.
     /// </summary>
     public static XisfReadOptions Default { get; } = new();

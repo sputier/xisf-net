@@ -345,6 +345,7 @@ internal sealed class StoredBlock
     private void Admit(BlockCompression compression)
     {
         if (_admitted || _budget is null) return;
+        // An InMemory copy (whose bytes would count against the header) is only made of a block already admitted, or never decompressed.
         var (resource, length) = _encoded is not null ? (_budget.HeaderResource, _budget.HeaderLength)
             : IsExternal ? (_resolved!.Resource, _resolved.Source.Length)
             : ((object)_source!, _source!.Length);
@@ -354,7 +355,7 @@ internal sealed class StoredBlock
 
     /// <summary>
     /// Checks and admits the block (<see cref="CheckFeasible"/>) when its codec is available and its size known, before the blocks of the
-    /// file are loaded: <c>Read</c> refuses a file whose blocks together exceed the ratio before it decompresses any of them.
+    /// file are loaded: <c>Read</c> refuses a file whose image blocks together exceed the ratio before it decompresses any of them.
     /// </summary>
     public void AdmitAhead()
     {
@@ -464,13 +465,15 @@ internal sealed class StoredBlock
     /// Takes from the budget of the file the bytes that loading the block holds: its data, and its stored bytes when they are compressed
     /// (only the stored bytes when its codec is not available, since they are kept as they are).
     /// </summary>
-    public void ChargeForLoad()
+    /// <param name="decompresses">False when the block is only kept as stored (an unknown element, written back as it is): it is then
+    /// neither checked nor counted in the ratio of the file.</param>
+    public void ChargeForLoad(bool decompresses = true)
     {
         if (_budget is null) return;
         // The callers resolve an external block first, asynchronously when they are: resolving here would block on the URL resolver.
         if (IsExternal && _resolved is null) throw new InvalidOperationException($"{Context}: the external block must be resolved before it is loaded.");
         // The ratio first: a block the file cannot afford is refused as such, not as the total limit it would have exceeded.
-        if (Compression is { IsAvailable: true }) CheckFeasible();
+        if (decompresses && Compression is { IsAvailable: true }) CheckFeasible();
         long stored = _encoded is null ? StoredSize : 0;
         long data = Compression is null ? 0 : Math.Max(0, Compression.UncompressedSize);
         _budget.Charge(Compression is { IsAvailable: false } ? stored : stored + data, Context);
@@ -485,7 +488,7 @@ internal sealed class StoredBlock
     private byte[] Finish(byte[] stored)
     {
         if (Compression is null) return stored;
-        CheckFeasible();   // admitted before the output is allocated, whoever reads the block
+        CheckFeasibleOnce();   // admitted before the output is allocated, whoever reads the block
         return Compression.Decompress(stored, Context, _options);
     }
 

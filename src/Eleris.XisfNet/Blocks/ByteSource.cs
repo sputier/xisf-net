@@ -74,6 +74,18 @@ internal sealed class FileByteSource : ByteSource
 
     public override string FilePath { get; }
 
+    /// <summary>
+    /// What tells this file from another whatever the path it was opened by: its length and its times, read from the open handle, so the
+    /// same for every link to it (symbolic or hard). Two names of one file are one resource in the ratio of the file
+    /// (<see cref="ReadBudget.AdmitDecompression"/>); two distinct files are told apart unless their lengths and times agree to the tick,
+    /// which only makes the count stricter.
+    /// </summary>
+    public object Identity => _identity ??= new FileIdentity(_length, File.GetLastWriteTimeUtc(_handle), File.GetCreationTimeUtc(_handle));
+
+    private FileIdentity? _identity;
+
+    private sealed record FileIdentity(long Length, DateTime LastWrite, DateTime Creation);
+
     protected override int ReadAt(long position, Span<byte> buffer)
     {
         ObjectDisposedException.ThrowIf(_handle.IsClosed, this);

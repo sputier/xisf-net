@@ -39,9 +39,10 @@ internal sealed class ReadBudget(long limit)
     /// Admits a compressed block before anything is allocated for its output: the compressed blocks of the file admitted so far, this one
     /// included, may not decompress to more than <c>max(16 MiB, ratio x their stored bytes)</c> together. Each block element is counted
     /// once, however often it is read, so reading an image again costs nothing here; a block refused is not counted. The stored bytes of a
-    /// resource (the file, an external file, the header) count at most its length: blocks that share bytes (References, overlapping
-    /// regions of an external file) add their decompressed sizes, not stored bytes the file does not have. Thread-safe: the reads of
-    /// one file may run concurrently.
+    /// resource (the file, an external file whatever the link it is reached by, the header) count at most its length: blocks that share
+    /// bytes (References, overlapping regions of an external file, links to one file) add their decompressed sizes, not stored bytes the
+    /// unit does not have. A URL is a resource of its own: its bytes are fetched for it. Thread-safe: the reads of one file may run
+    /// concurrently.
     /// </summary>
     /// <param name="block">The block, as read from the header: the copies of a block in memory share it.</param>
     /// <param name="resource">What holds the stored bytes: the file, an external resource, or <see cref="HeaderResource"/>.</param>
@@ -58,7 +59,8 @@ internal sealed class ReadBudget(long limit)
         {
             _admittedBlocks ??= new HashSet<XisfDataBlock>(ReferenceEqualityComparer.Instance);
             if (_admittedBlocks.Contains(block)) return;
-            _storedByResource ??= new Dictionary<object, long>(ReferenceEqualityComparer.Instance);
+            // By equality: the identity of a file is a value, the same for every link to it; the other resources are compared by reference.
+            _storedByResource ??= [];
             _storedByResource.TryGetValue(resource, out long held);
             long counted = Math.Clamp(Math.Max(0, resourceLength) - held, 0, Math.Max(0, stored));
             // Saturated: the sums are only ever compared, and stay far from overflowing (stored bytes are bounded by the resources).

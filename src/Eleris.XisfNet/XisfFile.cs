@@ -421,8 +421,8 @@ public sealed class XisfFile : IDisposable
 
     /// <summary>
     /// Counts the compressed blocks of the images in the ratio of the file before any is loaded (those of other files of a unit are
-    /// counted when they are resolved): a file whose blocks together exceed <see cref="XisfReadOptions.MaxDecompressionRatio"/> is refused
-    /// before anything is decompressed.
+    /// counted when they are resolved; the values of properties were read with the header): a file whose image blocks together exceed
+    /// <see cref="XisfReadOptions.MaxDecompressionRatio"/> is refused before any of them is decompressed.
     /// </summary>
     private void AdmitAhead()
     {
@@ -431,7 +431,7 @@ public sealed class XisfFile : IDisposable
 
     private static StoredBlock Charged(StoredBlock block)
     {
-        block.ChargeForLoad();
+        block.ChargeForLoad(decompresses: false);
         return block;
     }
 
