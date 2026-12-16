@@ -786,6 +786,7 @@ public sealed partial class XisfImage
     /// <summary>All the samples as bytes in the machine's byte order, in a given order. Limited to the size of an array.</summary>
     internal byte[] GetBytes(XisfPixelStorage layout, CancellationToken cancellationToken)
     {
+        if (IsCompressedIn(layout)) return Adopt(_stored!.ReadAll(cancellationToken));
         var result = AllocateBytes();
         switch (SampleFormats.Size(SampleFormat))
         {
@@ -803,6 +804,7 @@ public sealed partial class XisfImage
     {
         if (!IsLazy) return GetBytes(layout, cancellationToken);
         if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));
+        if (IsCompressedIn(layout)) return Adopt(await _stored!.ReadAllAsync(cancellationToken).ConfigureAwait(false));
         // The samples are placed as items of their size straight into the array of bytes, seen as a span of items after each read: no
         // typed copy of the image is made.
         var result = AllocateBytes();
@@ -833,8 +835,11 @@ public sealed partial class XisfImage
         if (_stored.IsAvailable && _stored.Compression is null) _stored.CheckSizeForMemory(_stored.DataSize);
     }
 
+    /// <summary>Whether the pixels are in a compressed block of a file, stored in the order asked for: decompressing it gives them.</summary>
+    private bool IsCompressedIn(XisfPixelStorage layout) => _stored is { Compression: not null } && layout == _dataLayout;
+
     /// <summary>
-    /// Keeps the decompressed bytes of the block as the pixels in memory, in their stored order, instead of copying them into another
+    /// Takes the decompressed bytes of the block as the pixels, in their stored order, instead of copying them into another
     /// array: a decompressed block is a new array that nothing else holds (see <see cref="StoredBlock.ReadAll"/>). Only their byte order
     /// is changed, in place, when the block is not in the order of the machine.
     /// </summary>
@@ -857,7 +862,7 @@ public sealed partial class XisfImage
             return;
         }
         _stored.CheckSizeForMemory(_stored.DataSize);
-        _memory = _stored.Compression is not null ? Adopt(_stored.ReadAll(cancellationToken)) : GetBytes(_dataLayout, cancellationToken);
+        _memory = GetBytes(_dataLayout, cancellationToken);
         _stored = null;
     }
 
@@ -874,9 +879,7 @@ public sealed partial class XisfImage
             return;
         }
         _stored.CheckSizeForMemory(_stored.DataSize);
-        _memory = _stored.Compression is not null
-            ? Adopt(await _stored.ReadAllAsync(cancellationToken).ConfigureAwait(false))
-            : await GetBytesAsync(_dataLayout, cancellationToken).ConfigureAwait(false);
+        _memory = await GetBytesAsync(_dataLayout, cancellationToken).ConfigureAwait(false);
         _stored = null;
     }
 

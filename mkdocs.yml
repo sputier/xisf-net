@@ -34,3 +34,4 @@ nav:
     - Signatures: signatures.md
   - Compatibility: compatibility.md
   - Standard coverage: standard-coverage.md
+  - Performance: performance.md
