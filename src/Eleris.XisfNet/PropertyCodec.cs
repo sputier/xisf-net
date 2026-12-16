@@ -26,8 +26,7 @@ internal static class PropertyCodec
     }
 
     /// <summary>Reads the header part of a property element. The value is built by <see cref="Pending.Complete"/>.</summary>
-    public static Pending Parse(XElement element, string owner, ByteSource? source, BlockResources? resources, XisfReadOptions options, ReadBudget budget,
-        List<StoredBlock> attachments, Action<XisfProperty> store)
+    public static Pending Parse(XElement element, string owner, HeaderParse parse, Action<XisfProperty> store)
     {
         string id = (string?)element.Attribute("id") ?? throw new XisfException($"{owner}: a Property element has no id attribute.");
         string context = $"{owner}, property '{id}'";
@@ -35,8 +34,8 @@ internal static class PropertyCodec
         var type = PropertyTypes.FromName(typeName.Trim());
         // Section 11.1: a Property element is of any type but Table (a table is a Table element). Kept as written, not interpreted.
         if (type == XisfPropertyType.Table) type = XisfPropertyType.Unknown;
-        var block = StoredBlock.Parse(element, context, source, options, budget, resources);
-        if (block?.Info.Location == XisfBlockLocation.Attachment) attachments.Add(block);
+        var block = parse.ParseBlock(element, context, mayBeExternal: true);
+        parse.AddIfAttached(block);
         return new Pending(block, bytes => store(Build(element, id, typeName, type, block, bytes, context)));
     }
 

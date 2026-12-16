@@ -37,8 +37,7 @@ internal static class OptionalElements
     /// Reads a child of an image if it is one of the optional elements and has nothing this version does not know. Returns false when the
     /// child is something else, to be kept as an unknown element.
     /// </summary>
-    public static bool TryRead(XElement child, XisfImage image, HashSet<string> seen, string context, ByteSource? source, XisfReadOptions options,
-        ReadBudget budget, List<StoredBlock> attachments, List<PendingBlock> blocks)
+    public static bool TryRead(XElement child, XisfImage image, HashSet<string> seen, string context, HeaderParse parse)
     {
         if (!XisfNames.IsXisf(child.Name)) return false;
         string name = child.Name.LocalName;
@@ -68,10 +67,10 @@ internal static class OptionalElements
             case "DisplayFunction": image.DisplayFunction = ReadDisplayFunction(child, where); break;
             case "RGBWorkingSpace": image.RgbWorkingSpace = ReadWorkingSpace(child, where); break;
             case "ICCProfile":
-                if (!ReadIccProfile(child, image, where, source, options, budget, attachments, blocks)) return false;
+                if (!ReadIccProfile(child, image, where, parse)) return false;
                 break;
             default:
-                if (!ReadThumbnail(child, image, where, source, options, budget, attachments, blocks)) return false;
+                if (!ReadThumbnail(child, image, where, parse)) return false;
                 break;
         }
         return true;
@@ -203,36 +202,33 @@ internal static class OptionalElements
     }
 
     /// <summary>The block of an element, or null when its data cannot be decoded by this version (a codec not available): it is then kept as it is.</summary>
-    private static StoredBlock? ReadBlock(XElement e, string context, ByteSource? source, XisfReadOptions options, ReadBudget budget,
-        List<StoredBlock> attachments)
+    private static StoredBlock? ReadBlock(XElement e, string context, HeaderParse parse)
     {
-        var block = StoredBlock.Parse(e, context, source, options, budget)
+        var block = parse.ParseBlock(e, context)
             ?? throw new XisfException($"{context}: the element has no location attribute: where its data is is not said.");
         // Data in another file of a distributed unit is not read with the header: the element is kept as it is, its property null.
         if (!block.IsAvailable || block.IsExternal) return null;
-        if (block.Info.Location == XisfBlockLocation.Attachment) attachments.Add(block);
+        parse.AddIfAttached(block);
         // The size announced, or that of the data once decompressed, must be allowed before anything is read.
         block.CheckSizeForMemory(block.DataSize);
         return block;
     }
 
-    private static bool ReadIccProfile(XElement e, XisfImage image, string context, ByteSource? source, XisfReadOptions options, ReadBudget budget,
-        List<StoredBlock> attachments, List<PendingBlock> blocks)
+    private static bool ReadIccProfile(XElement e, XisfImage image, string context, HeaderParse parse)
     {
-        var block = ReadBlock(e, context, source, options, budget, attachments);
+        var block = ReadBlock(e, context, parse);
         if (block is null) return false;
         if (block.DataSize == 0) throw new XisfException($"{context}: the profile has no data.");
-        blocks.Add(new PendingBlock(block, bytes => image.IccProfile = new XisfIccProfile(bytes)));
+        parse.Blocks.Add(new PendingBlock(block, bytes => image.IccProfile = new XisfIccProfile(bytes)));
         return true;
     }
 
-    private static bool ReadThumbnail(XElement e, XisfImage image, string context, ByteSource? source, XisfReadOptions options, ReadBudget budget,
-        List<StoredBlock> attachments, List<PendingBlock> blocks)
+    private static bool ReadThumbnail(XElement e, XisfImage image, string context, HeaderParse parse)
     {
         string geometry = Required(e, "geometry", context);
         string[] parts = geometry.Split(':');
         if (parts.Length != 3) throw new XisfException($"{context}: the geometry '{XisfText.Shorten(geometry)}' is not width:height:channel-count: a thumbnail has two dimensions.");
-        int[] sizes = ImageAttributes.ParseSizes(parts, geometry, context, options.MaxPixelCount, out long samples);
+        int[] sizes = ImageAttributes.ParseSizes(parts, geometry, context, parse.Options.MaxPixelCount, out long samples);
         int width = sizes[0], height = sizes[1], channels = sizes[2];
 
         string formatText = Required(e, "sampleFormat", context);
@@ -250,17 +246,17 @@ internal static class OptionalElements
             bounds = new XisfBounds(low, high);
         }
 
-        var block = ReadBlock(e, context, source, options, budget, attachments);
+        var block = ReadBlock(e, context, parse);
         if (block is null) return false;
         int size = SampleFormats.Size(format);
         long expected = samples * size;
         if (expected > Array.MaxLength)
-            throw new XisfLimitExceededException($"{context}: the thumbnail holds {expected} bytes, more than an array can hold.", nameof(options.MaxBlockSize), raisable: false);
+            throw new XisfLimitExceededException($"{context}: the thumbnail holds {expected} bytes, more than an array can hold.", nameof(XisfReadOptions.MaxBlockSize), raisable: false);
         block.CheckSizeForMemory(expected);
         if (block.DataSize != expected)
             throw new XisfException($"{context}: the geometry '{XisfText.Shorten(geometry)}' of {format} samples needs {expected} bytes, but the data block holds {block.DataSize}.");
 
-        blocks.Add(new PendingBlock(block, bytes =>
+        parse.Blocks.Add(new PendingBlock(block, bytes =>
         {
             if (bytes.Length != expected)
                 throw new XisfException($"{context}: the geometry '{XisfText.Shorten(geometry)}' of {format} samples needs {expected} bytes, but the data block holds {bytes.Length}.");

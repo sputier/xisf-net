@@ -9,12 +9,11 @@ internal static class TableCodec
 {
     /// <summary>
     /// Reads a table element: its structure, its rows and the cells that are in the header; the cells whose value is in a data block are
-    /// added to <paramref name="pending"/>, then the table, stored by <paramref name="store"/> once they are read. Returns false, having
+    /// added to <see cref="HeaderParse.Pending"/>, then the table, stored by <paramref name="store"/> once they are read. Returns false, having
     /// read nothing, when a field has a type that this version does not know: the table is then kept as an unknown element.
     /// </summary>
     /// <exception cref="XisfException">The table breaks a rule of the specification.</exception>
-    public static bool TryParse(XElement element, string owner, ByteSource? source, BlockResources? resources, XisfReadOptions options, ReadBudget budget,
-        List<StoredBlock> attachments, List<PropertyCodec.Pending> pending, Action<XisfProperty> store)
+    public static bool TryParse(XElement element, string owner, HeaderParse parse, Action<XisfProperty> store)
     {
         string id = (string?)element.Attribute("id") ?? throw new XisfException($"{owner}: a Table element has no id attribute.");
         string context = $"{owner}, table '{id}'";
@@ -55,7 +54,7 @@ internal static class TableCodec
                     throw new XisfException($"{rowContext}: the Row element holds a '{cell.Name.LocalName}' element; it holds only Cell elements (section 11.3).");
             if (cells.Count != structure.Count)
                 throw new XisfException($"{rowContext}: the row has {cells.Count} cells, but the structure has {structure.Count} fields.");
-            budget.CountCells(cells.Count, options.MaxTableCells, rowContext);
+            parse.Budget.CountCells(cells.Count, parse.Options.MaxTableCells, rowContext);
 
             var values = new object[cells.Count];
             for (int j = 0; j < cells.Count; j++)
@@ -63,21 +62,21 @@ internal static class TableCodec
                 var field = structure[j];
                 var cell = cells[j];
                 string cellContext = $"{rowContext}, cell '{field.Id}'";
-                var block = StoredBlock.Parse(cell, cellContext, source, options, budget, resources);
+                var block = parse.ParseBlock(cell, cellContext, mayBeExternal: true);
                 if (block is null)
                 {
                     values[j] = PropertyCodec.Value(cell, field.Type, null, null, cellContext);
                     continue;
                 }
-                if (block.Info.Location == XisfBlockLocation.Attachment) attachments.Add(block);
+                parse.AddIfAttached(block);
                 int column = j;
-                pending.Add(new PropertyCodec.Pending(block, bytes => values[column] = PropertyCodec.Value(cell, field.Type, block, bytes, cellContext)));
+                parse.Pending.Add(new PropertyCodec.Pending(block, bytes => values[column] = PropertyCodec.Value(cell, field.Type, block, bytes, cellContext)));
             }
             table.AddRowRaw(values);
         }
 
         var property = new XisfProperty(id, XisfPropertyType.Table, "Table", table, (string?)element.Attribute("comment"), null, null, null);
-        pending.Add(new PropertyCodec.Pending(null, _ => store(property)));
+        parse.Pending.Add(new PropertyCodec.Pending(null, _ => store(property)));
         return true;
     }
 
