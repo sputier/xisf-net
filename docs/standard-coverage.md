@@ -33,12 +33,12 @@ The rule of the library is the one of section 7: what it writes satisfies every 
 | 11.5.3.1 to 11.5.3.6 Astronomical image properties | Supported: the reserved identifiers get their types |
 | 11.5.3.7 AstrometricSolution namespace | The reserved identifiers get their types; solutions are not evaluated |
 | 11.6 FITSKeyword | Supported |
-| 11.7 ICCProfile | Supported; the profile is not interpreted |
-| 11.8 RGBWorkingSpace | Supported |
-| 11.9 DisplayFunction | Supported |
-| 11.10 ColorFilterArray | Supported |
-| 11.11 Resolution | Supported |
-| 11.12 Thumbnail | Supported |
+| 11.7 ICCProfile | Supported; the profile is not interpreted; verified on files saved by PixInsight |
+| 11.8 RGBWorkingSpace | Supported; not verified against files saved by PixInsight |
+| 11.9 DisplayFunction | Supported; verified on files saved by PixInsight |
+| 11.10 ColorFilterArray | Supported; not verified against files saved by PixInsight |
+| 11.11 Resolution | Supported; verified on files saved by PixInsight |
+| 11.12 Thumbnail | Supported; verified on files saved by PixInsight |
 | 11.13 Reference | Supported on read; a save writes the references expanded |
 
 ## Scalars, text and properties (sections 8.1 to 8.4, 11.1)
