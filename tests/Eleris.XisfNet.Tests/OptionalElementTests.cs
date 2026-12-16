@@ -537,7 +537,7 @@ public class OptionalElementTests
         {
             var image = Gray();
             byte[] bytes = [10, 20, 30, 40, 50, 60];
-            image.Thumbnail = XisfThumbnail.Create<byte>(bytes, 2, 1, 3, samplesLayout: storage);
+            image.Thumbnail = XisfThumbnail.Create<byte>(bytes, 2, 1, 3, layout: storage);
             var back = Saved(image).Thumbnail!;
             Assert.Equal(bytes, back.ReadPixels<byte>());
             Assert.Equal(storage, back.PixelStorage);
@@ -545,7 +545,7 @@ public class OptionalElementTests
             Assert.Equal(XisfSampleFormat.UInt8, back.SampleFormat);
 
             ushort[] words = [1000, 2000, 65535, 0];
-            image.Thumbnail = XisfThumbnail.Create<ushort>(words, 2, 2, colorSpace: XisfColorSpace.Gray, samplesLayout: storage);
+            image.Thumbnail = XisfThumbnail.Create<ushort>(words, 2, 2, colorSpace: XisfColorSpace.Gray, layout: storage);
             image.Thumbnail.Bounds = new XisfBounds(0, 65535);
             var wordsBack = Saved(image).Thumbnail!;
             Assert.Equal(words, wordsBack.ReadPixels<ushort>());
@@ -577,7 +577,7 @@ public class OptionalElementTests
     public void A_thumbnail_keeps_its_attributes_in_the_header()
     {
         var image = Gray();
-        image.Thumbnail = XisfThumbnail.Create<ushort>([1, 2, 3, 4, 5, 6], 2, 1, 3, samplesLayout: XisfPixelStorage.Normal);
+        image.Thumbnail = XisfThumbnail.Create<ushort>([1, 2, 3, 4, 5, 6], 2, 1, 3, layout: XisfPixelStorage.Normal);
         var header = Child(HeaderOf(image), "Thumbnail");
         Assert.Equal("2:1:3", (string)header.Attribute("geometry")!);
         Assert.Equal("UInt16", (string)header.Attribute("sampleFormat")!);
