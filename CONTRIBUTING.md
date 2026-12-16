@@ -35,6 +35,18 @@ XISFNET_PYTHON=.venv/bin/python dotnet test tests/Eleris.XisfNet.Tests -c Releas
 * The Python side is `Interop/xisf_interop.py`. When the packages are updated (dependabot proposes it), change the versions in
   `Interop/requirements.txt` and in [docs/compatibility.md](docs/compatibility.md) together.
 
+### Writing tests
+
+* **Helpers.** Build test files with the helpers that exist before writing new ones: `Seeds` (in `tests/Eleris.XisfNet.Fuzzing`, shared with
+  the fuzzer: `Xml`, `Preamble`, `Monolithic`, `Save`, `Zlib`, `Noise` for seeded random bytes, `Interleave`, `Samples`) and `Raw` and
+  `TempFolder` (in `tests/Eleris.XisfNet.Tests/TestSupport.cs`). A helper used by two test files goes there, not in a copy in each.
+* **No wall-clock bounds.** A test never asserts that something takes less than a number of seconds: it fails on a busy machine.
+  Compare two pieces of work of the same run with `Timing.AssertScales` (four times the size must not cost sixteen times as much) or
+  `Timing.AssertNoMoreThan`; both take the best of several runs. Anything slower belongs to `benchmarks/`.
+* **The guide runs.** The examples of `docs/getting-started.md` are between `<!-- example: name -->` markers, and `GuideExampleTests` holds
+  the same code, compiled and run; it fails when the two differ. Change both together.
+* **No test code in the library.** A reference implementation or a counter that only tests use lives in the test project.
+
 ### Fuzzing
 
 `tests/Eleris.XisfNet.Fuzzing` is the fuzzer of the reader. A short, deterministic campaign of it runs with the tests (`FuzzingTests`);
