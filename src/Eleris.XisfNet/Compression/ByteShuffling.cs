@@ -14,8 +14,7 @@ namespace Eleris.XisfNet.Compression;
 /// <remarks>
 /// Items of 2, 4 and 8 bytes (the sample formats of images) go through a vectorised path when the processor has a byte shuffle
 /// instruction (SSSE3, or AdvSimd on 64-bit Arm); other sizes go through a scalar path that works on tiles of items small enough to
-/// stay in the first-level cache. <see cref="ShuffleScalar"/> and <see cref="UnshuffleScalar"/> are the reference implementations
-/// the tests compare the fast paths with.
+/// stay in the first-level cache.
 /// </remarks>
 internal static class ByteShuffling
 {
@@ -80,44 +79,6 @@ internal static class ByteShuffling
             }
             : 0;
         UnshuffleTiles(source, destination, itemSize, count, done);
-        int shuffled = count * itemSize;
-        source[shuffled..].CopyTo(destination[shuffled..]);
-    }
-
-    /// <summary>The reference implementation of <see cref="Shuffle"/>: one byte at a time, plane after plane.</summary>
-    internal static void ShuffleScalar(ReadOnlySpan<byte> source, Span<byte> destination, int itemSize)
-    {
-        Validate(source, destination, itemSize);
-        int count = source.Length / itemSize;
-        if (count == 0)
-        {
-            source.CopyTo(destination);
-            return;
-        }
-        for (int plane = 0; plane < itemSize; plane++)
-        {
-            var target = destination.Slice(plane * count, count);
-            for (int i = 0; i < count; i++) target[i] = source[i * itemSize + plane];
-        }
-        int shuffled = count * itemSize;
-        source[shuffled..].CopyTo(destination[shuffled..]);
-    }
-
-    /// <summary>The reference implementation of <see cref="Unshuffle"/>: one byte at a time, plane after plane.</summary>
-    internal static void UnshuffleScalar(ReadOnlySpan<byte> source, Span<byte> destination, int itemSize)
-    {
-        Validate(source, destination, itemSize);
-        int count = source.Length / itemSize;
-        if (count == 0)
-        {
-            source.CopyTo(destination);
-            return;
-        }
-        for (int plane = 0; plane < itemSize; plane++)
-        {
-            var bytes = source.Slice(plane * count, count);
-            for (int i = 0; i < count; i++) destination[i * itemSize + plane] = bytes[i];
-        }
         int shuffled = count * itemSize;
         source[shuffled..].CopyTo(destination[shuffled..]);
     }

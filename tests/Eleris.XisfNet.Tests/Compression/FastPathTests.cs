@@ -21,11 +21,11 @@ public class FastPathTests
             var source = Seeds.Noise(length, length * 31 + itemSize);
             var expected = new byte[length];
             var actual = new byte[length];
-            ByteShuffling.ShuffleScalar(source, expected, itemSize);
+            ReferenceShuffling.Shuffle(source, expected, itemSize);
             ByteShuffling.Shuffle(source, actual, itemSize);
             Assert.True(expected.AsSpan().SequenceEqual(actual), $"shuffle, item size {itemSize}, length {length}");
 
-            ByteShuffling.UnshuffleScalar(source, expected, itemSize);
+            ReferenceShuffling.Unshuffle(source, expected, itemSize);
             ByteShuffling.Unshuffle(source, actual, itemSize);
             Assert.True(expected.AsSpan().SequenceEqual(actual), $"unshuffle, item size {itemSize}, length {length}");
         }
@@ -61,7 +61,7 @@ public class FastPathTests
             var slice = source.AsSpan(0, source.Length - 3);
             var expected = new byte[slice.Length];
             var actual = new byte[slice.Length];
-            ByteShuffling.ShuffleScalar(slice, expected, itemSize);
+            ReferenceShuffling.Shuffle(slice, expected, itemSize);
             ByteShuffling.Shuffle(slice, actual, itemSize);
             Assert.True(expected.AsSpan().SequenceEqual(actual), $"item size {itemSize}");
             ByteShuffling.Unshuffle(actual, expected, itemSize);
