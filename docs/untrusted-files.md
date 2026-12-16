@@ -4,7 +4,7 @@ A file that comes from elsewhere (an upload, a download, a shared folder, a head
 
 ## Read with the untrusted limits
 
-The defaults of `XisfReadOptions` are safe: they cap what a few bytes can make a read allocate (the decompression ratio and the header), and keep the sizes of blocks and images as large as .NET allows, so that the masters of PixInsight open. For a file you do not control, also bound the sizes, with `XisfReadOptions.Untrusted`:
+The defaults of `XisfReadOptions` are safe: they cap what a few bytes can make a read allocate (the decompression ratio of the compressed blocks, each and all those of a file together, and the header), and keep the sizes of blocks and images as large as .NET allows, so that the masters of PixInsight open. For a file you do not control, also bound the sizes, with `XisfReadOptions.Untrusted`:
 
 <!-- example: untrusted-open -->
 ```csharp
