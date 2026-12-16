@@ -1,4 +1,4 @@
-namespace Eleris.XisfNet.Compression;
+namespace Eleris.XisfNet;
 
 /// <summary>
 /// Thrown when the compressed data of a block is malformed and cannot be decoded: the file is damaged. It is an
