@@ -24,6 +24,7 @@ dotnet add package Eleris.XisfNet
 * [Compression](compression.md)
 * [Distributed units](distributed.md): header files (`.xish`), data blocks files (`.xisb`), safe paths and URLs
 * [Signatures](signatures.md): detect, verify and write XML signatures of the header
+* [Reliability and limits](reliability.md): what a damaged or hostile file can do, the limits, and the fuzzing of the reader
 * [Compatibility](compatibility.md): what is checked against other implementations
 * [Standard coverage](standard-coverage.md): each section of the XISF 1.0 specification, and how the library follows it
 * [Performance](performance.md): what reading and writing cost, measured, and how to keep it low

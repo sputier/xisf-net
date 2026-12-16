@@ -296,6 +296,30 @@ internal sealed class StoredBlock
         Interlocked.CompareExchange(ref _resolved, resolved, null);
     }
 
+    /// <summary>
+    /// Checks, before the caller allocates for the data, that the block can deliver it: its codec is available, an external block is
+    /// found and of the size announced, and a compressed block can decompress to its size. Reads nothing of the data.
+    /// </summary>
+    public void Preflight(CancellationToken cancellationToken)
+    {
+        EnsureReadable();
+        Resolve(cancellationToken);
+        CheckFeasible();
+    }
+
+    /// <summary>The asynchronous version of <see cref="Preflight"/>.</summary>
+    public async ValueTask PreflightAsync(CancellationToken cancellationToken)
+    {
+        EnsureReadable();
+        await ResolveAsync(cancellationToken).ConfigureAwait(false);
+        CheckFeasible();
+    }
+
+    private void CheckFeasible()
+    {
+        if (Compression is { } compression && StoredSize >= 0) compression.CheckFeasible(StoredSize, Context);
+    }
+
     private void EnsureReadable()
     {
         if (Compression is { IsAvailable: false } c) c.ThrowUnavailable(Context);

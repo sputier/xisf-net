@@ -406,10 +406,16 @@ internal static class XisfWriter
         foreach (var property in image.Properties)
             e.Add(PropertyCodec.ToElement(property, addBlock));
         OptionalElements.Write(e, image, addBlock);
+        // When an unknown optional element (a second Thumbnail, a profile with something unknown) is left out, the ones of its kind
+        // that follow are left out too: the next one would otherwise be the first of its kind, and be read in its place.
+        // The kinds by local name, as the reader matches them (an element without namespace is an XISF one).
+        var leftOut = new HashSet<string>(StringComparer.Ordinal);
         foreach (var unknown in image.UnknownElements)
         {
-            var clone = CloneUnknown(unknown, image.UnknownBlocks, blocks);
+            bool kind = OptionalElements.IsKind(unknown);
+            var clone = kind && leftOut.Contains(unknown.Name.LocalName) ? null : CloneUnknown(unknown, image.UnknownBlocks, blocks);
             if (clone is not null) e.Add(clone);
+            else if (kind) leftOut.Add(unknown.Name.LocalName);
         }
         return e;
     }
@@ -440,7 +446,7 @@ internal static class XisfWriter
             throw new InvalidOperationException($"The image offset {image.Offset.ToString(CultureInfo.InvariantCulture)} must be a finite number of at least 0 (section 11.5.2).");
     }
 
-    private static string Shorten(string text) => text.Length <= 64 ? text : text[..64] + "...";
+    private static string Shorten(string text) => XisfException.Bounded(text.Length <= 64 ? text : text[..64] + "...");
 
     /// <summary>
     /// The attributes of a FITS keyword as section 11.6 wants them: the name without padding and in upper case, and the value of
@@ -459,32 +465,26 @@ internal static class XisfWriter
 
     /// <summary>
     /// Copies an element that the library does not interpret. Its attached blocks, and those of its descendants, are written again at
-    /// their new place; an attached block that could not be read from the file cannot be: its element is left out.
+    /// their new place; an attached block that could not be read from the file cannot be: the whole element is left out, since what would
+    /// be left of it could be read as something else (a Thumbnail without the child that made it unknown is then validated as one).
     /// </summary>
     private static XElement? CloneUnknown(XElement original, Dictionary<XElement, StoredBlock> stored, List<Block> blocks)
     {
         var clone = new XElement(original);
         var originals = original.DescendantsAndSelf().ToList();
         var clones = clone.DescendantsAndSelf().ToList();
-        var removed = new List<XElement>();
         var planned = new List<Block>();
         for (int i = 0; i < originals.Count; i++)
         {
             string? location = (string?)originals[i].Attribute("location");
             if (location is null || !location.TrimStart().StartsWith("attachment", StringComparison.Ordinal)) continue;
-            if (!stored.TryGetValue(originals[i], out var block))
-            {
-                removed.Add(clones[i]);
-                continue;
-            }
+            if (!stored.TryGetValue(originals[i], out var block)) return null;
             // The bytes are copied as they are stored: compressed or not, in their byte order. Their attributes are written again.
             foreach (string name in PropertyCodec.BlockAttributes)
                 clones[i].Attribute(name)?.Remove();
             planned.Add(new Block(clones[i]) { Unknown = block });
         }
-        if (removed.Contains(clone)) return null;
-        foreach (var e in removed) e.Remove();
-        blocks.AddRange(planned.Where(b => b.Element == clone || b.Element.Ancestors().Contains(clone)));
+        blocks.AddRange(planned);
         return clone;
     }
 
@@ -681,6 +681,8 @@ internal static class XisfWriter
                 string text = Convert.ToBase64String(block.Data);
                 if (e.HasElements || XisfNames.Is(e, "Image") || XisfNames.Is(e, "Thumbnail"))
                 {
+                    // A Data element read with the element, where it meant nothing (its block was not embedded), would be taken for this one.
+                    e.Elements().Where(child => XisfNames.Is(child, "Data")).Remove();
                     e.SetAttributeValue("location", "embedded");
                     var data = new XElement(XisfNames.Ns + "Data", new XAttribute("encoding", "base64"));
                     if (compression is { } c)

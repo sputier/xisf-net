@@ -280,6 +280,7 @@ public sealed partial class XisfImage
     public T[] ReadPixels<T>(XisfPixelStorage layout = XisfPixelStorage.Planar, CancellationToken cancellationToken = default) where T : unmanaged
     {
         CheckType<T>();
+        _stored?.Preflight(cancellationToken);
         var result = new T[ArrayLength(SampleCount)];
         Fill(result.AsSpan(), layout, -1, cancellationToken);
         return result;
@@ -293,6 +294,7 @@ public sealed partial class XisfImage
         where T : unmanaged
     {
         CheckType<T>();
+        if (_stored is not null) await _stored.PreflightAsync(cancellationToken).ConfigureAwait(false);
         var result = new T[ArrayLength(SampleCount)];
         await FillAsync<T>(result, layout, -1, cancellationToken).ConfigureAwait(false);
         return result;
@@ -323,6 +325,7 @@ public sealed partial class XisfImage
     {
         CheckType<T>();
         CheckChannel(channel);
+        _stored?.Preflight(cancellationToken);
         var result = new T[ArrayLength(PixelCount)];
         Fill(result.AsSpan(), XisfPixelStorage.Planar, channel, cancellationToken);
         return result;
@@ -336,6 +339,7 @@ public sealed partial class XisfImage
     {
         CheckType<T>();
         CheckChannel(channel);
+        if (_stored is not null) await _stored.PreflightAsync(cancellationToken).ConfigureAwait(false);
         var result = new T[ArrayLength(PixelCount)];
         await FillAsync<T>(result, XisfPixelStorage.Planar, channel, cancellationToken).ConfigureAwait(false);
         return result;
@@ -455,6 +459,7 @@ public sealed partial class XisfImage
     public T[] ReadRows<T>(int channel, long firstRow, int rowCount, CancellationToken cancellationToken = default) where T : unmanaged
     {
         var range = CheckRows<T>(channel, firstRow, rowCount, null);
+        _stored?.Preflight(cancellationToken);
         var result = new T[range.Count];
         CopyRows<T>(channel, firstRow, rowCount, result, cancellationToken);
         return result;
@@ -509,6 +514,7 @@ public sealed partial class XisfImage
     public async Task<T[]> ReadRowsAsync<T>(int channel, long firstRow, int rowCount, CancellationToken cancellationToken = default) where T : unmanaged
     {
         var range = CheckRows<T>(channel, firstRow, rowCount, null);
+        if (_stored is not null) await _stored.PreflightAsync(cancellationToken).ConfigureAwait(false);
         var result = new T[range.Count];
         await CopyRowsAsync<T>(channel, firstRow, rowCount, result, cancellationToken).ConfigureAwait(false);
         return result;

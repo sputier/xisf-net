@@ -7,13 +7,56 @@ namespace Eleris.XisfNet;
 public class XisfException : Exception
 {
     /// <summary>Creates the exception with a message.</summary>
-    /// <param name="message">The message that describes the error.</param>
-    public XisfException(string message) : base(message) { }
+    /// <param name="message">The message that describes the error. A message longer than 1024 characters is shortened in the middle,
+    /// and its control, separator and format characters are escaped.</param>
+    public XisfException(string message) : base(Bounded(message)) { }
 
     /// <summary>Creates the exception with a message and the exception that caused it.</summary>
-    /// <param name="message">The message that describes the error.</param>
+    /// <param name="message">The message that describes the error, shortened and escaped as by <see cref="XisfException(string)"/>.</param>
     /// <param name="innerException">The exception that caused this one.</param>
-    public XisfException(string message, Exception innerException) : base(message, innerException) { }
+    public XisfException(string message, Exception innerException) : base(Bounded(message), innerException) { }
+
+    /// <summary>The longest message, in characters.</summary>
+    internal const int MaxMessageLength = 1024;
+
+    /// <summary>
+    /// The messages quote the file (an attribute value, an element name, a digest): a hostile file must not flood a log through them, nor
+    /// forge lines in it. A long message keeps its start and its end, where what went wrong is said; control, separator and format
+    /// characters and lone surrogates are written as <c>\uXXXX</c>.
+    /// </summary>
+    internal static string Bounded(string message)
+    {
+        if (message is null) return null!;
+        bool clean = message.Length <= MaxMessageLength;
+        for (int i = 0; i < message.Length && clean; i++) clean = !IsUnsafe(message, i);
+        if (clean) return message;
+        var text = new System.Text.StringBuilder(message.Length);
+        for (int i = 0; i < message.Length; i++)
+        {
+            if (IsUnsafe(message, i)) text.Append($"\\u{(int)message[i]:x4}");
+            else text.Append(message[i]);
+        }
+        if (text.Length <= MaxMessageLength) return text.ToString();
+        // The cuts never split a surrogate pair: what is left stays valid UTF-16.
+        int head = 640, tail = 320;
+        if (char.IsHighSurrogate(text[head - 1])) head--;
+        if (char.IsLowSurrogate(text[text.Length - tail])) tail--;
+        return $"{text.ToString(0, head)} [... {text.Length - head - tail} characters ...] {text.ToString(text.Length - tail, tail)}";
+    }
+
+    /// <summary>
+    /// Whether a character of a message must be escaped: a control character, a line or paragraph separator, a format character (the
+    /// bidirectional overrides that reorder a line), or half of a surrogate pair that has lost the other half.
+    /// </summary>
+    private static bool IsUnsafe(string text, int i)
+    {
+        char c = text[i];
+        if (char.IsControl(c)) return true;
+        if (char.IsHighSurrogate(c)) return i + 1 >= text.Length || !char.IsLowSurrogate(text[i + 1]);
+        if (char.IsLowSurrogate(c)) return i == 0 || !char.IsHighSurrogate(text[i - 1]);
+        return char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.LineSeparator
+            or System.Globalization.UnicodeCategory.ParagraphSeparator or System.Globalization.UnicodeCategory.Format;
+    }
 }
 
 /// <summary>Thrown when the checksum of a data block does not match its content: the file is damaged.</summary>

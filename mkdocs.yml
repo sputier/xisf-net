@@ -32,6 +32,7 @@ nav:
     - Compression: compression.md
     - Distributed units: distributed.md
     - Signatures: signatures.md
+  - Reliability and limits: reliability.md
   - Compatibility: compatibility.md
   - Performance: performance.md
   - Standard coverage: standard-coverage.md

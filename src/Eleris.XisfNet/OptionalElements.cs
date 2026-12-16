@@ -28,6 +28,11 @@ internal static class OptionalElements
 
     // ---- Reading ----
 
+    /// <summary>Whether an element is one of the optional elements of an image, which only the first of its kind is read as.</summary>
+    public static bool IsKind(XElement element) =>
+        XisfNames.IsXisf(element.Name)
+        && element.Name.LocalName is "ColorFilterArray" or "Resolution" or "DisplayFunction" or "RGBWorkingSpace" or "ICCProfile" or "Thumbnail";
+
     /// <summary>
     /// Reads a child of an image if it is one of the optional elements and has nothing this version does not know. Returns false when the
     /// child is something else, to be kept as an unknown element.
@@ -49,9 +54,11 @@ internal static class OptionalElements
             case "Thumbnail": attributes = ThumbnailAttributes; hasBlock = true; break;
             default: return false;
         }
-        if (!IsUnderstood(child, attributes, hasBlock)) return false;
-        // A second element of a kind is not an error of a reader: the first is typed, the others are kept as they are.
+        // A second element of a kind is not an error of a reader: only the first is interpreted, the others are kept as they are. When the
+        // first cannot be interpreted (something unknown in it, its data in another file, a codec not available), the next ones are not
+        // either: a save, which writes the typed element first, would otherwise read back as another element, or as one now refused.
         if (!seen.Add(name)) return false;
+        if (!IsUnderstood(child, attributes, hasBlock)) return false;
         string where = $"{context}, {name}";
 
         switch (name)
@@ -61,10 +68,10 @@ internal static class OptionalElements
             case "DisplayFunction": image.DisplayFunction = ReadDisplayFunction(child, where); break;
             case "RGBWorkingSpace": image.RgbWorkingSpace = ReadWorkingSpace(child, where); break;
             case "ICCProfile":
-                if (!ReadIccProfile(child, image, where, source, options, budget, attachments, blocks)) { seen.Remove(name); return false; }
+                if (!ReadIccProfile(child, image, where, source, options, budget, attachments, blocks)) return false;
                 break;
             default:
-                if (!ReadThumbnail(child, image, where, source, options, budget, attachments, blocks)) { seen.Remove(name); return false; }
+                if (!ReadThumbnail(child, image, where, source, options, budget, attachments, blocks)) return false;
                 break;
         }
         return true;

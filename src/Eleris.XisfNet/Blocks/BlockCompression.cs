@@ -102,33 +102,43 @@ internal sealed class BlockCompression
     /// <summary>Throws the <see cref="NotSupportedException"/> that says why the block cannot be decompressed.</summary>
     public void ThrowUnavailable(string context)
     {
+        // The codec comes from the file: its name is shortened and escaped as in the messages of XisfException.
         if (UncompressedSize < 0)
-            throw new NotSupportedException($"{context}: the compression codec '{Codec}' is not a codec of XISF 1.0.");
-        throw new NotSupportedException($"{context}: the compression codec '{Codec}' is not supported by this version of the library.");
+            throw new NotSupportedException(XisfException.Bounded($"{context}: the compression codec '{Codec}' is not a codec of XISF 1.0."));
+        throw new NotSupportedException(XisfException.Bounded($"{context}: the compression codec '{Codec}' is not supported by this version of the library."));
     }
 
     /// <summary>The size above which the writer splits a block into sub-blocks: 1 GiB, below the input limit of every codec.</summary>
     public const int MaxSubblockSize = 1 << 30;
 
-    /// <summary>Decompresses the stored bytes of a block.</summary>
-    public byte[] Decompress(ReadOnlySpan<byte> stored, string context)
+    /// <summary>
+    /// Checks, from the sizes alone, that <paramref name="storedLength"/> bytes can decompress to the size announced: the sub-blocks add up
+    /// to the block, and each asks no more than its codec can produce. Called before anything is allocated for the output, also by the
+    /// readers of pixels before they allocate their result: a few bytes cannot make them ask for gigabytes.
+    /// </summary>
+    public void CheckFeasible(long storedLength, string context)
     {
         if (!IsAvailable) ThrowUnavailable(context);
         IBlockCodec codec = BlockCodecs.Find(Codec)!;
         if (UncompressedSize > Array.MaxLength)
             throw new XisfException($"{context}: the block decompresses to {UncompressedSize} bytes, more than an array can hold.");
-        // The sizes of the stored sub-blocks must be those of the block, before anything is allocated for the output.
         long held = 0;
-        foreach (var (compressed, _) in Subblocks ?? [(stored.Length, 0L)])
+        foreach (var (compressed, _) in Subblocks ?? [(storedLength, 0L)])
         {
-            if (compressed > stored.Length - held) throw new XisfException($"{context}: the sub-blocks hold more bytes than the block.");
+            if (compressed > storedLength - held) throw new XisfException($"{context}: the sub-blocks hold more bytes than the block.");
             held += compressed;
         }
-        if (held != stored.Length) throw new XisfException($"{context}: the sub-blocks hold {held} bytes, but the block has {stored.Length}.");
-        // Every sub-block is checked against what its codec can produce, before the output is allocated.
-        foreach (var (compressed, uncompressed) in Subblocks ?? [(stored.Length, UncompressedSize)])
+        if (held != storedLength) throw new XisfException($"{context}: the sub-blocks hold {held} bytes, but the block has {storedLength}.");
+        foreach (var (compressed, uncompressed) in Subblocks ?? [(storedLength, UncompressedSize)])
             if (compressed != uncompressed && uncompressed > codec.MaxDecompressedSize(compressed))
                 throw new XisfCompressionException($"{context}: {compressed} bytes of {Codec} data cannot decompress to the {uncompressed} bytes announced.");
+    }
+
+    /// <summary>Decompresses the stored bytes of a block.</summary>
+    public byte[] Decompress(ReadOnlySpan<byte> stored, string context)
+    {
+        CheckFeasible(stored.Length, context);
+        IBlockCodec codec = BlockCodecs.Find(Codec)!;
         // The sizes fit in an int: they add up to UncompressedSize, at most Array.MaxLength, and the compressed ones to stored.Length.
         // Not cleared: every codec fills its destination exactly or throws (an incomplete block is an error), and a sub-block stored
         // as it is is copied over its whole length, so every byte is written before the array is returned.

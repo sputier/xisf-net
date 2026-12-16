@@ -104,8 +104,9 @@ internal sealed class ZlibBlockCodec : IBlockCodec
             if (zlib.Read(probe) != 0)
                 throw new XisfCompressionException($"The zlib data holds more than the {destination.Length} bytes announced.");
         }
-        catch (InvalidDataException e)
+        catch (Exception e) when (e is InvalidDataException or IOException)
         {
+            // The stream reads from memory: an IOException is the zlib library refusing the data (ZLibException, "unexpected error code").
             throw new XisfCompressionException($"The zlib data is damaged: {e.Message}", e);
         }
     }

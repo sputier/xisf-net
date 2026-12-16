@@ -25,6 +25,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Eleris.XisfNet\Eleris.XisfNet.csproj" />
+    <!-- The fuzzer: a short, deterministic campaign runs with the tests (FuzzingTests). -->
+    <ProjectReference Include="..\Eleris.XisfNet.Fuzzing\Eleris.XisfNet.Fuzzing.csproj" />
   </ItemGroup>
 
 </Project>
