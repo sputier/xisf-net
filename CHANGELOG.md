@@ -101,3 +101,17 @@
   method of `XisfFile` and the pixel methods of `XisfImage` list their exceptions in their XML documentation; the docs
   (`reliability.md`, `files.md`, `CONTRIBUTING.md`) state the same rule, and the reading options table of `files.md` lists
   `RequireValidSignature` and `SignatureVerification`.
+- Public names and validation settled before 0.1.0 (#43). Breaking changes: `XisfReadOptions` and `XisfWriteOptions` have no positional
+  parameters any more, and `XisfSignatureVerificationOptions` and `XisfSigningOptions` are records: all four are set with init
+  properties (`new XisfReadOptions { MaxHeaderSize = ... }`) and derived with `with`. `XisfWriteOptions.Checksum` is renamed
+  `ChecksumAlgorithm` (`Checksum` is the digest, as in `XisfDataBlock`). `XisfDataBlock.Compression` is an `XisfCompression?` (codec and
+  shuffling; null for an uncompressed block or a codec unknown to XISF 1.0), the type of `XisfImage.Compression`; the attributes as
+  written move to `CompressionAttribute` and `SubblocksAttribute` (was `Subblocks`). `XisfPropertyCollection.Get<T>` and
+  `XisfTable.Get<T>` are renamed `GetValue<T>`, as `XisfProperty.GetValue<T>` and the pair of `TryGetValue<T>`.
+  `XisfCompressionCodec.Lz4HC` and `XisfCompression.Lz4HC` are renamed `Lz4Hc`. `XisfSignatureSigner.Certificates` is an
+  `IReadOnlyList<X509Certificate2>` instead of a mutable `X509Certificate2Collection`. Setting `XisfImage.Id`, `Uuid`, `ImageType` or
+  `Offset` outside the rules of section 11.5.2 throws an `ArgumentException` (values read from a file are still kept as written and
+  refused by a save). `XisfFile.Images` and `UnknownElements`, `XisfImage.FitsKeywords` and `UnknownElements` refuse a null item with
+  an `ArgumentNullException`. Unchanged and documented: the read and write signature options keep the names of their types
+  (`SignatureVerification`, `Signing`), and `XisfFitsKeyword` keeps empty texts for an absent value or comment, where the optional texts
+  of properties and table fields are null.
