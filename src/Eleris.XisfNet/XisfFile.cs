@@ -131,6 +131,8 @@ public sealed class XisfFile : IDisposable
     internal void SetHeader(int size, IReadOnlyList<string> comments, IReadOnlyDictionary<string, string> namespaces, XDocument document)
     {
         HeaderSize = size;
+        // The inline and embedded blocks are in the header: their stored bytes count for at most its length in the ratio of the file.
+        if (_budget is not null) _budget.HeaderLength = size;
         _headerComments = comments;
         _namespaces = namespaces;
         HeaderDocument = document;
@@ -393,6 +395,7 @@ public sealed class XisfFile : IDisposable
     /// </summary>
     internal void LoadAll(CancellationToken cancellationToken, BlockResources? releasing = null)
     {
+        AdmitAhead();
         foreach (var image in Images)
         {
             image.Load(cancellationToken);
@@ -404,6 +407,7 @@ public sealed class XisfFile : IDisposable
 
     private async Task LoadAllAsync(CancellationToken cancellationToken, BlockResources? releasing = null)
     {
+        AdmitAhead();
         foreach (var image in Images)
         {
             await image.LoadAsync(cancellationToken).ConfigureAwait(false);
@@ -413,6 +417,16 @@ public sealed class XisfFile : IDisposable
         }
         foreach (var (element, block) in UnknownBlocks.ToList())
             UnknownBlocks[element] = block.InMemory(await Charged(block).ReadStoredAsync(cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Counts the compressed blocks of the images in the ratio of the file before any is loaded (those of other files of a unit are
+    /// counted when they are resolved): a file whose blocks together exceed <see cref="XisfReadOptions.MaxDecompressionRatio"/> is refused
+    /// before anything is decompressed.
+    /// </summary>
+    private void AdmitAhead()
+    {
+        foreach (var image in Images) image.StoredData?.AdmitAhead();
     }
 
     private static StoredBlock Charged(StoredBlock block)

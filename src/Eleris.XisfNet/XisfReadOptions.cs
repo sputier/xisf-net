@@ -64,7 +64,7 @@ public sealed record XisfReadOptions
     /// <summary>
     /// The default options. The sizes are as large as .NET allows (2 GB per block, 4 GiB for the blocks of a file), the header is bounded
     /// (4 MiB, 32 levels, 4 Mi characters added by references, 256 Ki table cells, 4096 block index elements, 16 external files) and a
-    /// compressed block of more than 16 MiB may not decompress to more than 1000 times its stored size. A limit exceeded throws an
+    /// compressed blocks of a file may not decompress to more than 1000 times their stored size beyond 16 MiB, together and each. A limit exceeded throws an
     /// <see cref="XisfLimitExceededException"/> that names it; raise it with <c>XisfReadOptions.Default with { MaxXmlDepth = 64 }</c>.
     /// </summary>
     public static XisfReadOptions Default { get; } = new();
@@ -99,10 +99,12 @@ public sealed record XisfReadOptions
     };
 
     /// <summary>
-    /// The largest ratio between the decompressed size of a compressed block and its compressed size, so that a few bytes cannot make the
+    /// The largest ratio between the decompressed size of compressed blocks and their compressed size, so that a few bytes cannot make the
     /// reader allocate a lot: a block whose decompressed size exceeds this many times its stored size (all its sub-blocks together)
-    /// is refused with an <see cref="XisfLimitExceededException"/> before anything is allocated for it. A block that decompresses to
-    /// 16 MiB or less is never refused by this limit, whatever its ratio. Valid data refused by it
+    /// is refused with an <see cref="XisfLimitExceededException"/> before anything is allocated for it, and so are the compressed blocks of
+    /// a file together: the blocks that the reads of one file decompress, each counted once by the first read that needs it, may not
+    /// exceed this many times their stored bytes (which count for at most the size of the file). Up to 16 MiB of decompressed data, a
+    /// block or the blocks of a file together are never refused by this limit, whatever their ratio. Valid data refused by it
     /// is data more compressible than the ratio: an image of a single value compresses with Zstandard by more than 10 000 times, and
     /// with zlib or LZ4 by about 1000 and 255 times at most. The default is 1000; zero disables the cap, to read a nearly constant image
     /// compressed further.
@@ -110,8 +112,8 @@ public sealed record XisfReadOptions
     public long MaxDecompressionRatio { get; init; } = 1000;
 
     /// <summary>
-    /// The decompressed size, 16 MiB (not configurable), up to which <see cref="MaxDecompressionRatio"/> does not refuse a block: the memory it can take is
-    /// small, and the constant calibration images that are the likeliest to exceed the ratio are mostly that small.
+    /// The decompressed size, 16 MiB (not configurable), up to which <see cref="MaxDecompressionRatio"/> does not refuse a block, nor the
+    /// blocks of a file together: the memory they can take is small, and the constant calibration images that are the likeliest to exceed the ratio are mostly that small.
     /// </summary>
     internal const long RatioFloor = 16L * 1024 * 1024;
 
