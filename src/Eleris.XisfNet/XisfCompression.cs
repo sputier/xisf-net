@@ -72,6 +72,21 @@ public sealed record XisfCompression(XisfCompressionCodec Codec, int? Level = nu
 
     internal bool IsActive => Codec != XisfCompressionCodec.None;
 
+    /// <summary>The compression of a block read from a file, for <see cref="XisfDataBlock.Compression"/>; null for a codec unknown to XISF 1.0.</summary>
+    internal static XisfCompression? FromStored(Blocks.BlockCompression? stored)
+    {
+        if (stored is null || stored.UncompressedSize < 0) return null;
+        XisfCompressionCodec? codec = stored.Codec switch
+        {
+            "zlib" => XisfCompressionCodec.Zlib,
+            "lz4" => XisfCompressionCodec.Lz4,
+            "lz4hc" => XisfCompressionCodec.Lz4Hc,
+            "zstd" => XisfCompressionCodec.Zstd,
+            _ => null,
+        };
+        return codec is { } c ? new XisfCompression(c, Shuffle: stored.Shuffled) : null;
+    }
+
     internal static void Validate(XisfCompression? compression, string parameterName)
     {
         if (compression is null) return;

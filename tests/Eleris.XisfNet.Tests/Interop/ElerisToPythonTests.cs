@@ -51,10 +51,10 @@ public class ElerisToPythonTests
                 for (int i = 0; i < images.Count; i++)
                 {
                     var block = read.Images[i].DataBlock!;
-                    string? codec = block.Compression?.Split(':')[0];
+                    string? codec = block.CompressionAttribute?.Split(':')[0];
                     if (expectedCodec is not null) Assert.True((expectedCodec == "" ? null : expectedCodec) == codec, $"{name}: the codec is {codec ?? "none"}, expected {(expectedCodec == "" ? "none" : expectedCodec)}.");
                     images[i]["codec"] = codec;
-                    images[i]["subblocks"] = block.Subblocks is not null;
+                    images[i]["subblocks"] = block.SubblocksAttribute is not null;
                     images[i]["checksum"] = ChecksumName(options.ChecksumAlgorithm);
                 }
                 if (damage)

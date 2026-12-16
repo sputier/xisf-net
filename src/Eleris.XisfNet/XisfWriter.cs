@@ -540,7 +540,7 @@ internal static class XisfWriter
     {
         block.Data = stored;
         block.StoredByteOrder = source.Info.ByteOrder;
-        if (source.Info.Compression is { } compression) block.StoredCompression = (compression, source.Info.Subblocks);
+        if (source.Info.CompressionAttribute is { } compression) block.StoredCompression = (compression, source.Info.SubblocksAttribute);
         block.UncompressedSize = Math.Max(0, source.Compression?.UncompressedSize ?? 0);
     }
 

@@ -231,7 +231,7 @@ public class DataBlockTests
             (4096, compressed));
 
         using var file = XisfFile.Open(new MemoryStream(bytes));
-        Assert.Equal("zlib:800", file.Images[0].DataBlock!.Compression);
+        Assert.Equal("zlib:800", file.Images[0].DataBlock!.CompressionAttribute);
         Assert.Equal(samples, file.Images[0].ReadPixels<ushort>());
         Assert.Equal(samples.Take(400).ToArray(), file.Images[0].ReadChannel<ushort>(0));
     }
@@ -319,7 +319,8 @@ public class DataBlockTests
         {
             using var saved = Raw.Read(Raw.Save(file, new XisfWriteOptions { MaxInlineBlockSize = 0, ChecksumAlgorithm = XisfChecksumAlgorithm.Sha1 }));
             var block = saved.Images[0].DataBlock!;
-            Assert.Equal("lzma+sh:8:2", block.Compression);
+            Assert.Equal("lzma+sh:8:2", block.CompressionAttribute);
+            Assert.Null(block.Compression);
             Assert.Equal(XisfByteOrder.BigEndian, block.ByteOrder);
             Assert.Equal(5, block.Size);
             Assert.Throws<XisfCompressionException>(() => saved.Images[0].ReadPixels<ushort>());
@@ -378,7 +379,7 @@ public class DataBlockTests
         byte[] bytes = Raw.Save(file, new XisfWriteOptions { ChecksumAlgorithm = XisfChecksumAlgorithm.Sha256, Compression = new XisfCompression(XisfCompressionCodec.Zlib, 100) });
 
         using var read = Raw.Read(bytes);
-        Assert.Equal("zlib:20000", read.Images[0].DataBlock!.Compression);
+        Assert.Equal("zlib:20000", read.Images[0].DataBlock!.CompressionAttribute);
         Assert.True(read.Images[0].DataBlock!.Size < 20000);
         Assert.Equal(samples, read.Images[0].ReadPixels<ushort>());
     }

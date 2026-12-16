@@ -73,7 +73,7 @@ Section 11.13 uses `Reference` elements in images, to point to elements defined 
 
 ## Data blocks
 
-Every block of the file is described by an `XisfDataBlock` (the `DataBlock` of an image or a property): its `Location`, `Position` and `Size`, its `Encoding`, `ByteOrder`, `ChecksumAlgorithm` and `Checksum`, its `Compression`. All the locations of XISF 1.0 are read:
+Every block of the file is described by an `XisfDataBlock` (the `DataBlock` of an image or a property): its `Location`, `Position` and `Size`, its `Encoding`, `ByteOrder`, `ChecksumAlgorithm` and `Checksum` (the digest), its `Compression` (an `XisfCompression`, null when the block is not compressed or its codec is not one of XISF 1.0), and the `compression` and `subblocks` attributes as written in `CompressionAttribute` and `SubblocksAttribute`. All the locations of XISF 1.0 are read:
 
 | Location | Where the bytes are |
 | --- | --- |

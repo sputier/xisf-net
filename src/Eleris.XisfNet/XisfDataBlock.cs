@@ -64,8 +64,8 @@ public enum XisfChecksumAlgorithm
 public sealed class XisfDataBlock
 {
     internal XisfDataBlock(XisfBlockLocation location, long position, long size, string? encoding, XisfByteOrder byteOrder,
-        XisfChecksumAlgorithm checksumAlgorithm, string? checksum, string? compression, string? subblocks, string? reference,
-        ulong? blockIndexId = null)
+        XisfChecksumAlgorithm checksumAlgorithm, string? checksum, XisfCompression? compression, string? compressionAttribute,
+        string? subblocksAttribute, string? reference, ulong? blockIndexId = null)
     {
         Location = location;
         Position = position;
@@ -75,7 +75,8 @@ public sealed class XisfDataBlock
         ChecksumAlgorithm = checksumAlgorithm;
         Checksum = checksum;
         Compression = compression;
-        Subblocks = subblocks;
+        CompressionAttribute = compressionAttribute;
+        SubblocksAttribute = subblocksAttribute;
         Reference = reference;
         BlockIndexId = blockIndexId;
     }
@@ -104,11 +105,22 @@ public sealed class XisfDataBlock
     /// <summary>The digest of the stored bytes, in lowercase hexadecimal, or null.</summary>
     public string? Checksum { get; }
 
-    /// <summary>The <c>compression</c> attribute as written (<c>codec:uncompressed-size[:item-size]</c>), or null when the block is not compressed.</summary>
-    public string? Compression { get; }
+    /// <summary>
+    /// How the block is compressed: its codec and whether its bytes are shuffled, with a null <see cref="XisfCompression.Level"/> (a file
+    /// does not record the level). Null when the block is not compressed, and when its codec is not one of XISF 1.0: then only
+    /// <see cref="CompressionAttribute"/> says how it is stored. It is the type of <see cref="XisfImage.Compression"/>: an image can be
+    /// written as it was stored with <c>image.Compression = image.DataBlock?.Compression</c>.
+    /// </summary>
+    public XisfCompression? Compression { get; }
+
+    /// <summary>
+    /// The <c>compression</c> attribute as written (<c>codec:uncompressed-size[:item-size]</c>), or null when the block is not compressed.
+    /// It is set for every compressed block, including one whose codec this version does not know.
+    /// </summary>
+    public string? CompressionAttribute { get; }
 
     /// <summary>The <c>subblocks</c> attribute of a compressed block as written, or null.</summary>
-    public string? Subblocks { get; }
+    public string? SubblocksAttribute { get; }
 
     /// <summary>The URL or path of a block of a distributed unit, as written between the parentheses, or null.</summary>
     public string? Reference { get; }

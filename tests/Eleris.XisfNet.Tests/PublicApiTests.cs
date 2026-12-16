@@ -27,4 +27,22 @@ public class PublicApiTests
         Assert.Same(key, signing.PrivateKey);
         Assert.Equal(HashAlgorithmName.SHA384, signing.HashAlgorithm);
     }
+
+    [Fact]
+    public void An_image_is_written_with_the_compression_it_was_read_with()
+    {
+        var file = new XisfFile();
+        file.Images.Add(XisfImage.Create<ushort>(new ushort[64 * 64], 64, 64));
+        file.Images[0].Compression = XisfCompression.Lz4Hc;
+        using var read = Raw.Read(Raw.Save(file));
+        var image = read.Images[0];
+        Assert.Equal(new XisfCompression(XisfCompressionCodec.Lz4Hc, Shuffle: true), image.DataBlock!.Compression);
+        Assert.StartsWith("lz4hc+sh:8192:2", image.DataBlock.CompressionAttribute);
+        Assert.Null(image.DataBlock.SubblocksAttribute);
+
+        image.Compression = image.DataBlock.Compression;
+        using var again = Raw.Read(Raw.Save(read));
+        Assert.Equal(image.DataBlock.Compression, again.Images[0].DataBlock!.Compression);
+        Assert.Null(Raw.Read(Raw.Save(new XisfFile { Images = { XisfImage.Create<byte>(new byte[4], 2, 2) } })).Images[0].DataBlock!.Compression);
+    }
 }

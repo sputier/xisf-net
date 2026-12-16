@@ -188,7 +188,8 @@ internal sealed class StoredBlock
         BlockCompression? compression = compressionText is null ? null : BlockCompression.Parse(compressionText, subblocksText, context, options);
 
         XisfDataBlock Info(XisfBlockLocation kind, long position, long size, string? encoding, string? reference, ulong? id = null) =>
-            new(kind, position, size, encoding, byteOrder, algorithm, digest, compressionText, subblocksText, reference, id);
+            new(kind, position, size, encoding, byteOrder, algorithm, digest, XisfCompression.FromStored(compression), compressionText,
+                subblocksText, reference, id);
 
         if (location.StartsWith("url(", StringComparison.Ordinal) || location.StartsWith("path(", StringComparison.Ordinal))
         {

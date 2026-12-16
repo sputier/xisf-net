@@ -11,7 +11,7 @@ file.Save("m42.xisf", new XisfWriteOptions { Compression = XisfCompression.Zstd 
 file.Save("m42.xisf", new XisfWriteOptions { Compression = new XisfCompression(XisfCompressionCodec.Zlib, Level: 90) });
 ```
 
-A single image can differ from the file with `XisfImage.Compression`: `image.Compression = XisfCompression.None` stores this image uncompressed whatever the file does, and a codec set on an image applies even when the options of the file have none. The setting is a choice for writing; an image that was read does not carry the compression of the file it came from (its `DataBlock.Compression` tells how it was stored). Blocks of unknown elements (an ICC profile, a thumbnail...) are copied as they were read.
+A single image can differ from the file with `XisfImage.Compression`: `image.Compression = XisfCompression.None` stores this image uncompressed whatever the file does, and a codec set on an image applies even when the options of the file have none. The setting is a choice for writing; an image that was read does not carry the compression of the file it came from (its `DataBlock.Compression` tells how it was stored, with the same type: `image.Compression = image.DataBlock?.Compression` writes it the same way, at the default level of the codec, since a file does not record the level). Blocks of unknown elements (an ICC profile, a thumbnail...) are copied as they were read.
 
 `XisfCompression` has three parts:
 

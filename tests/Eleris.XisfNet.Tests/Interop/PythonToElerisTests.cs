@@ -133,7 +133,7 @@ public class PythonToElerisTests(PythonFiles files) : IClassFixture<PythonFiles>
             if (expected["colorSpace"] is { } space && image.ColorSpace != (space.GetValue<string>() == "RGB" ? XisfColorSpace.Rgb : XisfColorSpace.Gray))
                 problems.Add($"{where}: color space {image.ColorSpace}, expected {space}");
 
-            string? codec = image.DataBlock!.Compression?.Split(':')[0];
+            string? codec = image.DataBlock!.CompressionAttribute?.Split(':')[0];
             if (codec != expected["codec"]?.GetValue<string>()) problems.Add($"{where}: codec {codec ?? "none"}, expected {expected["codec"]?.ToString() ?? "none"}");
             string? checksum = expected["checksum"]?.GetValue<string>();
             var algorithm = checksum switch
